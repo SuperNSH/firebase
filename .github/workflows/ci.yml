@@ -295,7 +295,7 @@ jobs:
       matrix:
         include:
           # Desktop builds come out for the runner's own processor, so each architecture gets its own runner.
-          # NSH's v0.7.1 release ships a prebuilt CLI for every one of them, so all install it the same way.
+          # NSH's v0.8.0 release ships a prebuilt CLI for every one of them, so all install it the same way.
           - { os: macos-latest, target: macos, name: macos-arm64 }
           - { os: macos-15-intel, target: macos, name: macos-x86_64 }
           - { os: ubuntu-latest, target: linux, name: linux-x86_64 }
@@ -334,11 +334,11 @@ jobs:
       - uses: ./.github/actions/setup-siblings
         with:
           with-demo-links: "true"
-      - name: Build NSH's crates from the v0.7.1 source for the iOS package
+      - name: Build NSH's crates from the v0.8.0 source for the iOS package
         if: matrix.target == 'ios-simulator'
         # Added because 0.4.0's crates.io nsh-platform-ios did not package; a local 0.5.0 ios-simulator package built without it.
         run: |
-          git clone --quiet --depth 1 --branch v0.7.1 https://github.com/longbridge/nsh "$RUNNER_TEMP/nsh-src"
+          git clone --quiet --depth 1 --branch v0.8.0 https://github.com/longbridge/nsh "$RUNNER_TEMP/nsh-src"
           mkdir -p examples/demo/.cargo
           {
             echo "[patch.crates-io]"
