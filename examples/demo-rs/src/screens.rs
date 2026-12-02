@@ -43,7 +43,7 @@ fn pushed() -> AnyElement {
 }
 
 /// One page of the stack: its title for the system header, its header for the desktops and the web.
-fn page(route: Route) -> nsh_core::element::Screen {
+fn page(route: Route) -> nsh_core::element::NavPage {
     nav_page()
         .key(route.key())
         .test_id(route.test_id())
@@ -52,7 +52,7 @@ fn page(route: Route) -> nsh_core::element::Screen {
         .child(content(route))
 }
 
-fn home() -> nsh_core::element::Screen {
+fn home() -> nsh_core::element::NavPage {
     let home = Route::Home;
     nav_page()
         .key(home.key())
