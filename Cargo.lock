@@ -807,8 +807,8 @@ checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
 name = "demo-rs"
 version = "0.1.0"
 dependencies = [
- "nsh-base 0.7.1",
- "nsh-core 0.8.0",
+ "nsh-base",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-analytics",
  "nsh-firebase-auth",
@@ -924,7 +924,7 @@ dependencies = [
  "ed25519",
  "rand_core 0.10.1",
  "serde",
- "sha2 0.11.1",
+ "sha2",
  "signature",
  "subtle",
  "zeroize",
@@ -2100,31 +2100,6 @@ dependencies = [
 
 [[package]]
 name = "nsh-base"
-version = "0.7.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f921a5c7c9cb251d4ebb45a462705e33235d6897ee97c21fc55687bb02144338"
-dependencies = [
- "chrono",
- "html5ever",
- "imara-diff",
- "log",
- "markdown",
- "markup5ever_rcdom",
- "nsh-core 0.7.2",
- "regex",
- "ropey",
- "rustc-hash 2.1.3",
- "serde",
- "serde_json",
- "syntect",
- "two-face",
- "unicode-segmentation",
- "unicode-width",
- "vte",
-]
-
-[[package]]
-name = "nsh-base"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b10a3d1c9d55fb34516d7d7d32d0c5b97f4c6822501d53a165f905c691a6631"
@@ -2135,7 +2110,7 @@ dependencies = [
  "log",
  "markdown",
  "markup5ever_rcdom",
- "nsh-core 0.8.0",
+ "nsh-core",
  "regex",
  "ropey",
  "rustc-hash 2.1.3",
@@ -2147,38 +2122,6 @@ dependencies = [
  "unicode-segmentation",
  "unicode-width",
  "vte",
-]
-
-[[package]]
-name = "nsh-core"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6c93bd7a0ef317f294937b3a758383ad25bd48f58b8e07058b57bc3b9aa35757"
-dependencies = [
- "cap-std",
- "chrono",
- "crc32fast",
- "httpdate",
- "imagesize",
- "libc",
- "log",
- "nsh-macros 0.7.2",
- "ordered-float",
- "percent-encoding",
- "rust-i18n",
- "rustc-hash 2.1.3",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "slab",
- "taffy",
- "tokio",
- "ttf-parser",
- "unicode-linebreak",
- "unicode-properties",
- "url",
- "windows-sys 0.61.2",
- "wuff",
 ]
 
 [[package]]
@@ -2197,7 +2140,7 @@ dependencies = [
  "libc",
  "log",
  "naga",
- "nsh-macros 0.8.0",
+ "nsh-macros",
  "ordered-float",
  "percent-encoding",
  "resvg",
@@ -2207,7 +2150,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2",
  "simplecss",
  "skrifa",
  "slab",
@@ -2232,7 +2175,7 @@ dependencies = [
  "env_filter",
  "libc",
  "log",
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-js",
  "nsh-package",
  "nsh-updater",
@@ -2250,7 +2193,7 @@ dependencies = [
 name = "nsh-firebase-analytics"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2262,7 +2205,7 @@ dependencies = [
 name = "nsh-firebase-app-check"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-firebase-core",
  "serde_json",
  "tokio",
@@ -2272,7 +2215,7 @@ dependencies = [
 name = "nsh-firebase-auth"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2283,7 +2226,7 @@ dependencies = [
 name = "nsh-firebase-core"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-testing",
  "serde_json",
@@ -2303,7 +2246,7 @@ dependencies = [
 name = "nsh-firebase-database"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2314,7 +2257,7 @@ dependencies = [
 name = "nsh-firebase-firestore"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2326,7 +2269,7 @@ dependencies = [
 name = "nsh-firebase-functions"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2338,7 +2281,7 @@ dependencies = [
 name = "nsh-firebase-installations"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2359,7 +2302,7 @@ dependencies = [
 name = "nsh-firebase-perf"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2381,7 +2324,7 @@ dependencies = [
 name = "nsh-firebase-storage"
 version = "0.1.0"
 dependencies = [
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "nsh-firebase-core",
  "nsh-testing",
@@ -2393,8 +2336,8 @@ name = "nsh-form"
 version = "0.1.0"
 dependencies = [
  "freeoxide-gpui-form-core",
- "nsh-base 0.8.0",
- "nsh-core 0.8.0",
+ "nsh-base",
+ "nsh-core",
  "regex",
 ]
 
@@ -2413,7 +2356,7 @@ dependencies = [
  "getrandom 0.4.3",
  "libc",
  "log",
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-i18n",
  "percent-encoding",
  "quickjs-jit",
@@ -2424,20 +2367,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "url",
-]
-
-[[package]]
-name = "nsh-macros"
-version = "0.7.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e1559228144cc1c201563601257df0b10ef4d0f233069bef09e3c84eb4191f3"
-dependencies = [
- "imagesize",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "ttf-parser",
- "wuff",
 ]
 
 [[package]]
@@ -2465,7 +2394,7 @@ dependencies = [
  "getrandom 0.3.4",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2",
  "thiserror",
 ]
 
@@ -2474,7 +2403,7 @@ name = "nsh-query"
 version = "0.1.0"
 dependencies = [
  "gpui-query",
- "nsh-core 0.8.0",
+ "nsh-core",
 ]
 
 [[package]]
@@ -2485,7 +2414,7 @@ checksum = "86357683f238fa2a953603c1e5683248b1f8c81dac15fd7080ec6c8bbb012242"
 dependencies = [
  "crossbeam-channel",
  "log",
- "nsh-core 0.8.0",
+ "nsh-core",
  "nsh-engine",
  "regex",
  "ureq",
@@ -2504,7 +2433,7 @@ dependencies = [
  "semver",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2",
  "tar",
  "thiserror",
  "zip",
@@ -2630,7 +2559,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2",
 ]
 
 [[package]]
@@ -2644,7 +2573,7 @@ dependencies = [
  "fiat-crypto",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2",
 ]
 
 [[package]]
@@ -2658,7 +2587,7 @@ dependencies = [
  "elliptic-curve",
  "primefield",
  "primeorder",
- "sha2 0.11.1",
+ "sha2",
 ]
 
 [[package]]
@@ -3309,7 +3238,7 @@ dependencies = [
  "pkcs1",
  "pkcs8",
  "rand_core 0.10.1",
- "sha2 0.11.1",
+ "sha2",
  "signature",
  "spki",
  "zeroize",
@@ -3661,17 +3590,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
-]
-
-[[package]]
-name = "sha2"
-version = "0.10.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7507d819769d01a365ab707794a4084392c824f54a7a6a7862f8c3d0892b283"
-dependencies = [
- "cfg-if",
- "cpufeatures 0.2.17",
- "digest 0.10.7",
 ]
 
 [[package]]
@@ -4201,12 +4119,6 @@ dependencies = [
  "serde",
  "stable_deref_trait",
 ]
-
-[[package]]
-name = "ttf-parser"
-version = "0.25.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
 
 [[package]]
 name = "tungstenite"

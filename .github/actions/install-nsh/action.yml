@@ -1,6 +1,6 @@
-# Installs the nsh 0.7.1 CLI with the upstream install scripts, on every
+# Installs the nsh 0.8.0 CLI with the upstream install scripts, on every
 # runner OS, and puts it on PATH for the later steps of the job.
-name: Install nsh 0.7.1
+name: Install nsh 0.8.0
 runs:
   using: composite
   steps:
