@@ -1,12 +1,6 @@
-// Build nsh-firebase — one fresh workflow per docs/PROMPT.md.
-// Eleven areas run their own implement→audit→tests(→device/vision) chains in one fan-out
-// with zero global barriers; then milestone docs + whole-tree smoke (until zero issues, cap 3);
-// stretch areas run only if satisfaction criteria 1-8 hold. Every subagent is GLM-5.3-Flash$high.
-
 const MODELS = { flash: model("account:zai-individual-coding-plan/GLM-5.3-Flash$high") };
 const KIT = "/Users/hmziq/ZCodeProject/ai/harness/zcode/agents";
 
-// ---------- small helpers ----------
 function deferred(): { promise: Promise<any>; resolve: (v: any) => void; reject: (e: any) => void } {
   let resolve!: (v: any) => void;
   let reject!: (e: any) => void;
@@ -38,7 +32,6 @@ function gateOk(r: any): boolean {
   return false;
 }
 
-// ---------- specialist personas: runtime read, never pasted ----------
 async function specialist(name: string, fallback: string): Promise<{ persona: string; source: string }> {
   const adapter =
     `You are the ${name} specialist for one area of a parallel workflow. ` +
@@ -48,12 +41,11 @@ async function specialist(name: string, fallback: string): Promise<{ persona: st
     try {
       const raw = await files.read(p);
       return { persona: adapter + raw.replace(/^---\n[\s\S]*?\n---\n/, "").trim(), source: p };
-    } catch { /* try next source */ }
+    } catch { }
   }
   return { persona: fallback, source: "fallback" };
 }
 
-// ---------- live board ----------
 artifact.board("areas", {
   key: "name",
   status: "phase",
@@ -61,10 +53,9 @@ artifact.board("areas", {
   notes: "summary",
 });
 function board(name: string, phaseName: string, summary: string) {
-  try { report({ name, phase: phaseName, summary }, "areas"); } catch { /* board updates never fail an area */ }
+  try { report({ name, phase: phaseName, summary }, "areas"); } catch { }
 }
 
-// ---------- hard rules that travel into every ask (from docs/PROMPT.md) ----------
 const RULES = `
 HARD RULES (docs/PROMPT.md binds every agent in this repo — read it first):
 - Never invent an API. Verify every name in ~/fo/.refs/nsh-v0.4.0 source (what is installed), in ~/.cargo/registry/src/*/nsh-core-0.4.0 for Rust, in .nsh/types after \`nsh check\` for TSX, or in ~/fo/nsh-query and ~/fo/nsh-form (read-only). The upstream nsh skill and nsh.dev docs follow main and are ahead of 0.4.0: no \`nsh update-manifest\`, no \`nsh/updater\`, no Notifications module, no \`notifications\` capability on 0.4.0.
@@ -83,7 +74,6 @@ Reply to every ask with ONLY this JSON (no prose around it):
 
 const REPORT_FORMAT = `{"done": <bool>, "summary": "...", "contractLine": "...", "blockers": [...], "evidence": "..."}`;
 
-// ---------- serialized shared resources: committer, iOS device, Android device ----------
 const committer = agent("repo committer", {
   system:
     "You commit finished work in /Users/hmziq/fo/nsh-firebase. You receive a file list (entries may be descriptive labels like 'Cargo.toml (workspace root)', 'crates/nsh-firebase-{auth,database} stubs', or globs like 'packages/nsh-firebase/tests/core*') and a Conventional Commits message. " +
@@ -123,31 +113,27 @@ function askAndroid(task: string): Promise<any> {
   return p;
 }
 
-// ---------- cross-area handoffs (resolve inside areas, never block the whole run) ----------
-const researchDone = deferred(); // native-tier API choices wait for docs/research.md
-const coreDone = deferred();     // core crate + package skeleton + emulator suite wait
-const demoShellReady = deferred();  // perfmon's monitoring screen waits for the demo shell
-const demoBundleReady = deferred(); // native device phases wait for the built demo bundle
+const researchDone = deferred();
+const coreDone = deferred();
+const demoShellReady = deferred();
+const demoBundleReady = deferred();
 const implDone: Record<string, { promise: Promise<any>; resolve: (v: any) => void; reject: (e: any) => void }> = {};
 function implFlag(name: string) {
   if (!implDone[name]) implDone[name] = deferred();
   return implDone[name];
 }
 
-// ---------- gate helpers (scoped per area; whole-tree runs only at the milestone) ----------
 type Spec = { label: string; cmd: string; args: string[]; timeoutMs: number };
 async function runSpecs(specs: Spec[]): Promise<{ ok: boolean; failures: { label: string; out: string }[] }> {
   const failures: { label: string; out: string }[] = [];
   for (const s of specs) {
     let r = await world.run(s.cmd, s.args, { timeoutMs: s.timeoutMs });
-    // A long cold build can outlive one window; the incremental retry finishes it.
     if (!gateOk(r) && /timed out|timeout/i.test(outStr(r))) r = await world.run(s.cmd, s.args, { timeoutMs: s.timeoutMs });
     if (!gateOk(r)) failures.push({ label: s.label, out: outStr(r).slice(-4000) });
   }
   return { ok: failures.length === 0, failures };
 }
 
-// ---------- per-area verification loop: audit until zero issues (cap 3), then gates (cap 3) ----------
 async function auditLoop(a: AreaDef, impl: any): Promise<{ converged: boolean; rounds: number; issues: string[] }> {
   let issues: string[] = [];
   for (let round = 1; round <= 3; round++) {
@@ -183,11 +169,10 @@ async function gateLoop(a: AreaDef, impl: any): Promise<{ converged: boolean; ro
   return { converged: false, rounds: 3, failures };
 }
 
-// ---------- the area shape ----------
 type AreaDef = {
   name: string; short: string; personaName: string | null; persona: string; owns: string[];
   auditFocus: string; gates: Spec[];
-  mid?: (a: AreaDef, impl: any) => Promise<string>; // extra work between implement and audit (handoff-driven)
+  mid?: (a: AreaDef, impl: any) => Promise<string>;
   run: (a: AreaDef, impl: any) => Promise<{ criteria?: Record<string, string>; extra?: Record<string, any> }>;
 };
 
@@ -237,14 +222,10 @@ async function runArea(a: AreaDef): Promise<any> {
 }
 function failuresStr(fs: string[]): string { return fs.slice(0, 4).join("; "); }
 
-// =====================================================================================
-// phase 1 — the fan-out
-// =====================================================================================
 phase("Research, core and every product area run their own implement-audit-test chains in parallel — no area waits for another");
 
 const areas: AreaDef[] = [];
 
-// ---------- 0. research ----------
 areas.push({
   name: "research",
   short: "research",
@@ -273,7 +254,6 @@ Do not edit any other file. Reply JSON only: ${REPORT_FORMAT}`,
   },
 });
 
-// ---------- 1. core ----------
 areas.push({
   name: "core",
   short: "core",
@@ -318,7 +298,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   },
 });
 
-// ---------- 2. auth ----------
 areas.push({
   name: "auth",
   short: "auth",
@@ -349,7 +328,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   run: async () => ({}),
 });
 
-// ---------- 3. database ----------
 areas.push({
   name: "database",
   short: "database",
@@ -378,7 +356,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   run: async () => ({}),
 });
 
-// ---------- 4. storage ----------
 areas.push({
   name: "storage",
   short: "storage",
@@ -406,7 +383,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   run: async () => ({}),
 });
 
-// ---------- 5. messaging ----------
 areas.push({
   name: "messaging",
   short: "messaging",
@@ -434,7 +410,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   run: async () => ({}),
 });
 
-// ---------- 6. analytics ----------
 areas.push({
   name: "analytics",
   short: "analytics",
@@ -463,7 +438,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   run: async () => ({}),
 });
 
-// ---------- 7. perfmon (performance + network monitoring) ----------
 areas.push({
   name: "perfmon",
   short: "perfmon",
@@ -502,7 +476,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
     return screen.done === true ? "screen landed" : "SCREEN FAILED: " + String(screen.summary ?? "") + " | " + JSON.stringify(screen.blockers ?? []);
   },
   run: async (a, impl) => {
-    // criterion 7 evidence: macos screenshot + phone screenshot + a vision judge
     const shots = asJson(await ask(impl,
       "VISION+DEVICE EVIDENCE for criterion 7 (the monitoring screen): 1) Start tools/collector with a /slow route (~1200ms) on 127.0.0.1:18742 (detached, log to docs/evidence/perfmon/collector.log, pid to docs/evidence/perfmon/collector.pid — it is your own process). 2) Add a real-platform screenshot test (tests/screenshots.macos.test.tsx, your file under packages/nsh-firebase/tests or the demo's tests dir per demo's nsh.json — ask for nothing from the demo area; if the screen lives under examples/demo, run its screenshot from examples/demo with your own new test file named tests/perfmon-shots.test.tsx and take app.screenshot() after driving the monitor route with fetched timings from /slow and two fast routes). Run it with nsh test --target macos so pixels are real; save PNGs to docs/evidence/perfmon/monitor-macos-1.png (+2 if useful) and the command log to docs/evidence/perfmon/macos.log. 3) Save the collector.jsonl copy showing the three requests with their durations to docs/evidence/perfmon/collector.jsonl. 4) Report the PNG paths. Reply JSON only: " + REPORT_FORMAT));
     const phone = await askIOS(
@@ -519,7 +492,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   },
 });
 
-// ---------- 8. native-ios ----------
 areas.push({
   name: "native-ios",
   short: "native-ios",
@@ -564,7 +536,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   },
 });
 
-// ---------- 9. native-android ----------
 areas.push({
   name: "native-android",
   short: "native-android",
@@ -610,7 +581,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
   },
 });
 
-// ---------- 10. demo ----------
 areas.push({
   name: "demo",
   short: "demo",
@@ -636,9 +606,7 @@ TASK (shell):
 5. docs/status/demo.md noting the two-pass shape.
 Reply JSON only: ${REPORT_FORMAT}`,
   mid: async (a, impl) => {
-    // unblock perfmon's screen as soon as the shell exists
     demoShellReady.resolve({ ok: true });
-    // wait for the product libraries (never hangs: bounded per dependency)
     const deps = ["core", "auth", "database", "storage", "messaging", "analytics", "perfmon"];
     const landed: string[] = [];
     const missing: string[] = [];
@@ -656,7 +624,6 @@ Reply JSON only: ${REPORT_FORMAT}`,
     return screens.done === true ? "screens + bundle landed (" + screens.bundlePath + ")" : "SCREENS FAILED: " + String(screens.summary ?? "");
   },
   run: async (a, impl) => {
-    // vision evidence: macos screenshots + phone (Android) screenshots
     const mac = asJson(await ask(impl,
       "VISION EVIDENCE (demo, macOS): write a screenshot-taking test examples/demo/tests/screenshots.test.tsx (your file; app.screenshot() only works on real-platform tests) that opens the app, walks home → auth → database → storage → analytics → monitor routes, saving PNGs to /Users/hmziq/fo/nsh-firebase/docs/evidence/demo/macos-<route>.png, and run it with nsh test --target macos (log to docs/evidence/demo/macos.log). Every screen must render real content (seeded stubs are fine on macos; say which were stubbed). The monitor route needs the collector running on 127.0.0.1:18742 (start it detached per docs/status/perfmon.md — your own process). Reply JSON only: " + REPORT_FORMAT));
     const phone = await askAndroid(
@@ -672,18 +639,11 @@ Reply JSON only: ${REPORT_FORMAT}`,
   },
 });
 
-// =====================================================================================
-// the fan-out itself
-// =====================================================================================
 const areaResults: any[] = await Promise.all(areas.map((a) => runArea(a)));
-// keep unresolved handoffs from hanging anyone (all areas already joined)
 for (const d of [researchDone, coreDone, demoShellReady, demoBundleReady, ...Object.values(implDone)]) {
-  try { d.resolve({ ok: false, cancelled: true }); } catch { /* already settled */ }
+  try { d.resolve({ ok: false, cancelled: true }); } catch { }
 }
 
-// =====================================================================================
-// phase 2 — milestone docs + whole-tree smoke, until zero issues, cap 3
-// =====================================================================================
 phase("Milestone docs and the whole-tree smoke until zero issues (cap 3)");
 
 const coreRes = areaResults.find((r) => r.name === "core") ?? {};
@@ -722,7 +682,6 @@ while (!smoke.ok && smokeRounds < 3) {
 }
 const smokeConverged = smoke.ok;
 
-// milestone docs (README, STATUS, setup, migration) written by the milestone agent
 const milestoneDocs = asJson(await ask(milestone,
   "MILESTONE DOCS in /Users/hmziq/fo/nsh-firebase — you now own four files only: README.md, docs/STATUS.md, docs/setup.md, docs/migration-rnfirebase.md.\n" +
   "1) docs/setup.md: merge docs/setup-ios.md + docs/setup-android.md into one direct setup doc (what the Expo plugin would have automated, done manually here).\n" +
@@ -736,13 +695,9 @@ const milestoneCommit = await commitRequest(
   "docs: milestone README, STATUS with evidence, setup and the RNFB migration note"
 ).catch(() => ({ done: false, summary: "commit queue lost" }));
 
-// honest clean-checkout proof for criterion 3 (one documented command from a clean clone)
 const cleanProof = await world.run("bash", ["-c",
   "rm -rf /tmp/nsh-firebase-clean && git clone -q --no-hardlinks /Users/hmziq/fo/nsh-firebase /tmp/nsh-firebase-clean && cd /tmp/nsh-firebase-clean && bun install --frozen-lockfile >/tmp/nsh-firebase-clean-install.log 2>&1 && bun run test:emulator >/tmp/nsh-firebase-clean-test.log 2>&1 && echo CLEAN_PROOF_OK || (tail -20 /tmp/nsh-firebase-clean-install.log /tmp/nsh-firebase-clean-test.log; exit 1)"], { timeoutMs: 600000 });
 
-// =====================================================================================
-// phase 3 — stretch, only once criteria 1-8 hold
-// =====================================================================================
 phase("Stretch areas, only if satisfaction criteria 1-8 hold");
 
 const c = (n: number): string => {
@@ -787,9 +742,6 @@ if (stretchAllowed) {
   board("stretch", stretchResult.status === "done" ? "done" : "failed", String(stretchResult.summary).slice(0, 120));
 }
 
-// =====================================================================================
-// final return
-// =====================================================================================
 const conclusionLines: string[] = [];
 conclusionLines.push("nsh-firebase build finished. Areas: " + areaResults.map((r) => r.name + "=" + r.status).join(", ") + ", stretch=" + stretchResult.status + ".");
 conclusionLines.push("Whole-tree smoke: " + (smokeConverged ? "converged" : "DID NOT CONVERGE after 3 rounds — failures: " + smoke.failures.map((f) => f.label).join("; ")) + ". Clean-checkout emulator proof: " + (gateOk(cleanProof) ? "passed (bun run test:emulator from a fresh clone)" : "NOT proven from a clean clone — see milestone logs") + ".");

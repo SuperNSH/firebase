@@ -1,7 +1,3 @@
-# Downloads the NSH 0.8.0 iOS embedding frameworks from the upstream release,
-# checks them against the published sha256, and outputs the directory that
-# holds NativeShell.xcframework. Pass it to xcodebuild as NSH_EMBED_IOS, which
-# overrides the Homebrew path in examples/host-ios/project.yml.
 name: Fetch NSH 0.8.0 iOS embedding frameworks
 outputs:
   dir:

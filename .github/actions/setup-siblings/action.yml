@@ -1,8 +1,3 @@
-# Clones the public sibling libraries beside the checkout at the exact
-# commits the local development gates ran against, so demo-rs's relative
-# path deps (../../../nsh-query/...) and the demo's node_modules links
-# resolve identically. The same relative layout works on a dev machine
-# where ~/fo/nsh-query sits beside ~/fo/nsh-firebase.
 name: Clone sibling libraries
 inputs:
   with-demo-links:
@@ -26,9 +21,6 @@ runs:
     - shell: bash
       if: inputs.with-demo-links == 'true'
       env:
-        # Git Bash on Windows copies instead of linking unless told to make
-        # real symlinks; a copy cannot resolve the sibling's own node_modules
-        # (@tanstack/form-core), and strict makes a failed link loud.
         MSYS: winsymlinks:nativestrict
       run: |
         cd examples/demo

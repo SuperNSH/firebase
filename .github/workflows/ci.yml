@@ -1,8 +1,3 @@
-# The compile and test gates for nsh-firebase. Every compile, test and demo
-# build runs on GitHub's runners, never on a developer's machine. kache caches
-# compiler outputs in GitHub's Actions cache; only master saves to it. A push to
-# master with every gate green replaces the `latest` release with the demo builds
-# and deploys the web build to GitHub Pages (https://supernsh.github.io/nsh-firebase/).
 name: ci
 
 on:
@@ -28,12 +23,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           components: rustfmt
-      # cargo metadata loads every member, and demo-rs path-depends on the siblings.
       - uses: ./.github/actions/setup-siblings
       - run: cargo fmt --all -- --check
 
@@ -46,12 +40,12 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           components: clippy
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -59,21 +53,18 @@ jobs:
           cache-key-prefix: kache-rust-${{ matrix.os }}
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
-      # The workspace's demo-rs member path-depends on the sibling libs.
       - uses: ./.github/actions/setup-siblings
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --no-fail-fast
 
-  # What publish.yml uploads: packaged, then built from the package.
   crates-package:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      # cargo metadata loads every member, and demo-rs path-depends on the siblings.
       - uses: ./.github/actions/setup-siblings
       - run: scripts/publish-crates.sh verify
 
@@ -88,17 +79,15 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-ios }
           - { os: macos-latest, target: aarch64-apple-ios-sim }
           - { os: ubuntu-latest, target: aarch64-linux-android }
-          # nsh-firebase-database depends on nsh-engine (the QuickJS runtime), whose
-          # getrandom 0.4 needs its wasm_js feature on wasm32-unknown-unknown.
           - { os: ubuntu-latest, target: wasm32-unknown-unknown, skip: "--exclude nsh-firebase-database" }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           components: clippy
           targets: ${{ matrix.target }}
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -117,17 +106,14 @@ jobs:
           # bindgen in quickjs-jit-sys otherwise parses the host's libc headers.
           sysroot="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24 --sysroot=$sysroot" >> "$GITHUB_ENV"
-      # demo-rs is a host app with dev-dependencies that only run on the host; the library crates are checked for the target.
       - run: cargo clippy --workspace --exclude demo-rs ${{ matrix.skip }} --lib --target ${{ matrix.target }} -- -D warnings
 
   packages:
-    # Every package area's TSX gate: nsh check, a warning-gated nsh build,
-    # then the headless UI tests (scripts/test-packages.sh skips stubs).
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.4.4"
       - uses: ./.github/actions/install-nsh
@@ -135,20 +121,17 @@ jobs:
       - run: bun run test:packages
 
   emulator:
-    # The labelled sandbox tests under project demo-nsh: sign up, sign in,
-    # refresh, database write/read/live listener, storage upload/download/
-    # delete, analytics+monitor against the collector. No real account.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.4.4"
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -156,33 +139,29 @@ jobs:
           cache-key-prefix: kache-emulator
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: "17"
       - uses: ./.github/actions/install-nsh
       - uses: ./.github/actions/setup-siblings
       - run: bun install
-      # Java 21 mis-evaluates some cloud-storage rules (see docs/evidence/
-      # core/storage-rules-fix.log); the glob form works everywhere, and 17
-      # keeps the runtime on the well-tested path.
       - run: bun tools/collector/server.ts --out docs/evidence/perfmon/collector.jsonl &
       - run: bun run test:emulator
 
   demo:
-    # The TSX demo gates plus the demo-rs crate gate.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.4.4"
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           components: rustfmt, clippy
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -199,19 +178,17 @@ jobs:
       - run: bash scripts/gate-crate.sh demo-rs
 
   clean-proof:
-    # Criterion 3: the emulator tests pass from a clean checkout with one
-    # documented command (bun install && bun run test:emulator).
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.4.4"
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -219,7 +196,7 @@ jobs:
           cache-key-prefix: kache-clean-proof
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: "17"
@@ -239,22 +216,17 @@ jobs:
           bun run test:emulator
 
   host-ios:
-    # The embedding host app builds for the simulator. The device proof that
-    # runs the app and pushes a notification is ci-macos.yml (manual).
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - run: xcodebuild -version
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             native/ios/NshFirebase/.build
             examples/host-ios/build/SourcePackages
           key: spm-${{ runner.os }}-${{ hashFiles('native/ios/NshFirebase/Package.swift') }}
-      # Not `swift build`: the manifest declares only iOS, so a macOS host build
-      # resolves to macOS 10.13 and the Firebase products need 11. The package is
-      # an iOS library, so it is built for the simulator it targets.
       - name: Build the SwiftPM package for the iOS simulator
         working-directory: native/ios/NshFirebase
         run: xcodebuild -scheme NshFirebase -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build
@@ -268,25 +240,21 @@ jobs:
           -derivedDataPath build NSH_EMBED_IOS="${{ steps.nsh-embed.outputs.dir }}" build
 
   host-android:
-    # The Firebase BoM module and the embedding host app assemble with the
-    # Android SDK preinstalled on ubuntu runners.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
           java-version: "17"
-      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
         with:
           gradle-version: "9.3.1"
       - run: echo "ANDROID_HOME=$ANDROID_HOME" && gradle -p native/android assembleDebug
       - run: gradle -p examples/host-android :app:assembleDebug
 
   package:
-    # Demo builds for every target the demo supports. Each one is uploaded as
-    # an artifact; the publish job attaches them to the `latest` release.
     name: package (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -294,8 +262,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Desktop builds come out for the runner's own processor, so each architecture gets its own runner.
-          # NSH's v0.8.0 release ships a prebuilt CLI for every one of them, so all install it the same way.
           - { os: macos-latest, target: macos, name: macos-arm64 }
           - { os: macos-15-intel, target: macos, name: macos-x86_64 }
           - { os: ubuntu-latest, target: linux, name: linux-x86_64 }
@@ -306,15 +272,15 @@ jobs:
           - { os: ubuntu-latest, target: android, name: android }
           - { os: ubuntu-latest, target: web, name: web }
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: "1.4.4"
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
           targets: ${{ matrix.target == 'android' && 'aarch64-linux-android' || matrix.target == 'web' && 'wasm32-unknown-unknown' || matrix.target == 'ios-simulator' && 'aarch64-apple-ios-sim' || '' }}
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed # v1
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.0.0
           cache-dir: ${{ runner.temp }}/kache
@@ -324,7 +290,7 @@ jobs:
           pr-comment: false
       - name: Install the wasm-bindgen CLI that NSH's web runtime needs
         if: matrix.target == 'web'
-        uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+        uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
         with:
           tool: wasm-bindgen@0.2.129
       - name: Install Linux packages
@@ -336,7 +302,6 @@ jobs:
           with-demo-links: "true"
       - name: Build NSH's crates from the v0.8.0 source for the iOS package
         if: matrix.target == 'ios-simulator'
-        # Added because 0.4.0's crates.io nsh-platform-ios did not package; a local 0.5.0 ios-simulator package built without it.
         run: |
           git clone --quiet --depth 1 --branch v0.8.0 https://github.com/longbridge/nsh "$RUNNER_TEMP/nsh-src"
           mkdir -p examples/demo/.cargo
@@ -367,7 +332,7 @@ jobs:
             web) tar -czf "$GITHUB_WORKSPACE/dist/$name.tar.gz" * ;;
           esac
           ls -la "$GITHUB_WORKSPACE/dist"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: package-${{ matrix.name }}
           path: dist/*
@@ -385,7 +350,7 @@ jobs:
       group: publish-latest
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: package-*
           path: dist
@@ -406,19 +371,17 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Job-level permissions replace the workflow's, and deploy-pages authenticates with OIDC.
     permissions:
       pages: write
       id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    # The pages group, not ci-<ref>, so a deployment from an older run is cancelled by a newer one.
     concurrency:
       group: pages
       cancel-in-progress: true
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: package-web
           path: dist
@@ -427,9 +390,9 @@ jobs:
           # NSH packages the web build inside a directory named after the app; the site root is its contents.
           mkdir -p "$RUNNER_TEMP/site"
           tar -xzf dist/firebase-demo-web.tar.gz -C "$RUNNER_TEMP/site" --strip-components=1
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
         with:
           path: ${{ runner.temp }}/site
       - id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
