@@ -1,13 +1,3 @@
-//! The database and its references: the REST verbs of
-//! <https://firebase.google.com/docs/database/rest/save-data> and the
-//! reads of <https://firebase.google.com/docs/database/rest/retrieve-data>
-//! — `get`, `set`, multi-path `update`, `remove`, client-generated
-//! `push`, conditional-write transactions (a GET with
-//! `X-Firebase-ETag: true`, a PUT with `if-match`; a `412` carries the
-//! current value and a fresh ETag, and the client rebuilds — the docs
-//! do not retry for you) — plus the live listeners of
-//! [`crate::listener`].
-
 use std::sync::{Arc, Mutex};
 
 use nsh_core::element::HttpResponse;
@@ -28,22 +18,14 @@ use crate::listener::{
 use crate::push::push_id;
 use crate::query::{Order, QueryParams, sort_children};
 
-/// A transaction's outcome.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransactionResult {
-    /// Whether the write happened. False when `apply` aborted (returning
-    /// none) or the attempts ran out.
     pub committed: bool,
-    /// The value at the ref when it ended.
     pub snapshot: Option<JsonValue>,
 }
 
-/// Conditional writes give up after this many `412` rebuilds (the SDK's
-/// own cap); the last snapshot stands, `committed` false.
 const MAX_TRANSACTION_ATTEMPTS: u32 = 25;
 
-/// One app's Realtime Database: the base URL (the emulator switch wins
-/// over `databaseUrl`) and the auth token `?auth=` carries.
 pub struct Database {
     base_url: String,
     auth_token: Mutex<Option<String>>,
@@ -51,12 +33,6 @@ pub struct Database {
 }
 
 impl Database {
-    /// The database of `app`, live listeners running on `transport`.
-    /// The app needs a database URL or a database emulator switch. Hold
-    /// the returned Arc for the app's lifetime (as `getDatabase` caches
-    /// per app in TypeScript): a second `from_app` makes a second
-    /// database, and an auth token set on one reaches only the refs of
-    /// its own Arc.
     pub fn from_app(
         app: &FirebaseApp,
         transport: Arc<dyn StreamTransport>,
@@ -74,19 +50,14 @@ impl Database {
         }))
     }
 
-    /// The id token `?auth=` carries on every request (the documented
-    /// query-parameter form, REST page "Auth"); none: the rules decide.
-    /// The auth area's refreshed tokens land here.
     pub fn set_auth_token(&self, token: Option<String>) {
         *self.auth_token.lock().expect("auth token") = token;
     }
 
-    /// The token now set, as a request builder reads it.
     fn auth(&self) -> Option<String> {
         self.auth_token.lock().expect("auth token").clone()
     }
 
-    /// A reference at `path` (relative, `/`-separated; `""` is the root).
     pub fn r#ref(self: &Arc<Self>, path: &str) -> DatabaseReference {
         DatabaseReference {
             db: Arc::clone(self),
@@ -96,7 +67,6 @@ impl Database {
     }
 }
 
-/// A location in the database, with the query its reads carry.
 #[derive(Clone)]
 pub struct DatabaseReference {
     db: Arc<Database>,
@@ -105,7 +75,6 @@ pub struct DatabaseReference {
 }
 
 impl DatabaseReference {
-    /// A reference under this one (`"a/b"` descends two levels).
     #[must_use = "a reference does nothing until a call runs"]
     pub fn child(&self, path: &str) -> Self {
         let path = path.trim_matches('/');
@@ -123,12 +92,7 @@ impl DatabaseReference {
         }
     }
 
-    /// The request URL: `<base>/<path>.json`, the query's parameters,
-    /// then `auth`.
     fn url(&self, params: &[(String, String)]) -> String {
-        // Each segment is percent-encoded (a space or a `?` is a legal
-        // RTDB key and must not break the URL); the slashes that separate
-        // segments stay.
         let path = self
             .path
             .split('/')
@@ -151,14 +115,10 @@ impl DatabaseReference {
         url
     }
 
-    /// The plain read-write URL (transactions ignore a query: they
-    /// compare whole values).
     fn plain_url(&self) -> String {
         self.url(&[])
     }
 
-    /// Reads the value, none when the location holds null. A queried
-    /// read sorts its children (the REST answers unsorted).
     pub async fn get(&self) -> Result<Option<JsonValue>, FirebaseError> {
         let params = if self.query.is_empty() {
             Vec::new()
@@ -185,7 +145,6 @@ impl DatabaseReference {
             .expect("a query with filters has an orderBy")
     }
 
-    /// Writes `value` (a `null` is a remove).
     pub async fn set(&self, value: &JsonValue) -> Result<(), FirebaseError> {
         let body = serde_json::to_string(value).expect("a JSON value serializes");
         let response = send(HttpRequest::new("PUT", self.plain_url()).body(body)).await?;
@@ -193,8 +152,6 @@ impl DatabaseReference {
         Ok(())
     }
 
-    /// Merges `value`'s keys (relative paths from this ref, `"a/b"`
-    /// descending) into what is there.
     pub async fn update(&self, value: &JsonValue) -> Result<(), FirebaseError> {
         if !value.is_object() {
             return Err(FirebaseError::new(
@@ -208,27 +165,18 @@ impl DatabaseReference {
         Ok(())
     }
 
-    /// Deletes the location.
     pub async fn remove(&self) -> Result<(), FirebaseError> {
         let response = send(HttpRequest::new("DELETE", self.plain_url())).await?;
         map_status(response)?;
         Ok(())
     }
 
-    /// Generates a push id (the timestamp of the app's clock, plus
-    /// random bits; two within one millisecond keep their order) and
-    /// writes `value` there. The id is known before the write lands,
-    /// so lists can hold it at once.
     pub async fn push(&self, value: &JsonValue) -> Result<String, FirebaseError> {
         let id = push_id(unix_ms() as i64);
         self.child(&id).set(value).await?;
         Ok(id)
     }
 
-    /// Runs a transaction: reads with an ETag, applies `apply` to the
-    /// current value (returning none aborts, committed false), and puts
-    /// with `if-match`; on the server's `412` it rebuilds from the
-    /// carried value, at most [`MAX_TRANSACTION_ATTEMPTS`] times.
     pub async fn transaction(
         &self,
         apply: impl Fn(Option<&JsonValue>) -> Option<JsonValue> + Send + Sync,
@@ -265,8 +213,6 @@ impl DatabaseReference {
                 });
             }
             if response.status() == 412 {
-                // Changed elsewhere: the next round's tagged read
-                // rebuilds from what the server holds now.
                 continue;
             }
             return Err(map_status(response).unwrap_err());
@@ -278,8 +224,6 @@ impl DatabaseReference {
         })
     }
 
-    /// The query builders: each returns a reference with one more
-    /// filter, as React Native Firebase's chain does.
     #[must_use]
     pub fn order_by_child(&self, key: &str) -> Self {
         self.with_query(|query| query.order_by = Some(key.to_owned()))
@@ -295,19 +239,16 @@ impl DatabaseReference {
         self.order_by_child(crate::query::ORDER_VALUE)
     }
 
-    /// An inclusive lower bound (a number, string, boolean or null).
     #[must_use]
     pub fn start_at(&self, value: impl Into<JsonValue>) -> Self {
         self.with_query(|query| query.start_at = Some(value.into()))
     }
 
-    /// An inclusive upper bound.
     #[must_use]
     pub fn end_at(&self, value: impl Into<JsonValue>) -> Self {
         self.with_query(|query| query.end_at = Some(value.into()))
     }
 
-    /// Exactly this value.
     #[must_use]
     pub fn equal_to(&self, value: impl Into<JsonValue>) -> Self {
         self.with_query(|query| query.equal_to = Some(value.into()))
@@ -333,20 +274,11 @@ impl DatabaseReference {
         }
     }
 
-    /// Subscribes a listener: the value and the connection state arrive
-    /// through `listener` (on the engine thread when the transport
-    /// delivers there). Off with the handle. `reconnect` schedules the
-    /// waits after a loss — [`EngineReconnect`] on an engine thread,
-    /// [`crate::listener::ThreadReconnect`] where none runs. An invalid
-    /// query is an error here, as `get` on the same ref is: subscribe
-    /// time fails loudly, no silent reconnect loop.
     pub fn listen(
         &self,
         reconnect: Arc<dyn ReconnectClock>,
         listener: Listener,
     ) -> Result<ListenHandle, FirebaseError> {
-        // The query encodes once here; the factory carries the encoded
-        // parameters, so no attempt can trip over it later.
         let params = if self.query.is_empty() {
             Vec::new()
         } else {
@@ -364,13 +296,6 @@ impl DatabaseReference {
         ))
     }
 
-    /// The value and the status as signals, so UI bindings update by
-    /// themselves: `value` holds none until the first `put`, `status`
-    /// the connection's state. On the engine thread; reconnects wait on
-    /// the app's clock (a manual test clock moves them). The listener
-    /// stops in the cleanup of the scope it was made in; [`ListenSignals::off`]
-    /// stops it before that. An invalid query is an error, as `listen`
-    /// is.
     pub fn on_value(&self) -> Result<ListenSignals, FirebaseError> {
         let value = signal::<Option<JsonValue>>(None);
         let status = signal(crate::listener::ListenStatus::Connecting);
@@ -391,17 +316,11 @@ impl DatabaseReference {
         })
     }
 
-    /// The GET a live listener holds: the read URL (its parameters
-    /// encoded at subscribe time) plus the `text/event-stream` accept
-    /// header the streaming section asks for.
     fn stream_request(&self, params: &[(String, String)]) -> HttpRequest {
         HttpRequest::get(self.url(params)).header("Accept", "text/event-stream")
     }
 }
 
-/// Maps a failed REST response to the stable codes: a `permission_denied`
-/// body is an access denial, a wrong request an invalid argument, and
-/// everything else a network failure.
 fn map_status(response: HttpResponse) -> Result<HttpResponse, FirebaseError> {
     let status = response.status();
     if (200..300).contains(&status) {
@@ -424,7 +343,6 @@ fn map_status(response: HttpResponse) -> Result<HttpResponse, FirebaseError> {
     Err(FirebaseError::new(code, format!("{message} ({status})")))
 }
 
-/// A body of `null` (an absent location) is none.
 fn parse_optional(text: &str) -> Result<Option<JsonValue>, FirebaseError> {
     if text.is_empty() || text == "null" {
         return Ok(None);
@@ -439,7 +357,6 @@ mod tests {
     use super::*;
     use nsh_firebase_core::FirebaseOptions;
 
-    /// A transport whose opening is a failure: nothing here listens.
     struct Never;
     impl crate::listener::StreamTransport for Never {
         fn open(
@@ -472,15 +389,12 @@ mod tests {
             r#ref.url(&query.encode().unwrap()),
             "http://127.0.0.1:19000/scores.json?orderBy=%22score%22&limitToFirst=2&auth=tok"
         );
-        // The transaction's URL is the plain one, no query.
         assert_eq!(
             r#ref.plain_url(),
             "http://127.0.0.1:19000/scores.json?auth=tok"
         );
     }
 
-    /// A space or a `?` is a legal RTDB key and must not break the URL;
-    /// the slashes that separate segments stay.
     #[test]
     fn a_path_with_a_space_or_a_question_mark_is_percent_encoded() {
         let db = db_with_token(None);
@@ -561,8 +475,6 @@ mod tests {
 
     #[test]
     fn an_update_of_a_non_object_is_invalid_argument() {
-        // The shape check returns before any request goes out, so one
-        // poll off the engine drives it; anything Pending is a bug here.
         let error = poll_once(async {
             db_with_token(None)
                 .r#ref("x")
@@ -573,7 +485,6 @@ mod tests {
         assert_eq!(error.code, INVALID_ARGUMENT);
     }
 
-    /// One poll with a no-op waker, for the checks that answer at once.
     fn poll_once<F: Future>(future: F) -> F::Output {
         let mut future = std::pin::pin!(future);
         let mut cx = std::task::Context::from_waker(std::task::Waker::noop());

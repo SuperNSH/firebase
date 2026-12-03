@@ -1,8 +1,3 @@
-// The crashlytics exercise UI the tests drive: every facade call on a
-// button, errors shown with their stable code, native code and message.
-// The entry that mounts it is src/crashlytics/app.tsx, whose nsh.json
-// grants the host names. Mirrors tests/messaging-app.tsx; there are no
-// host→app events — the native SDK reports crashes on its own.
 import { signal, Text, View } from "nsh";
 import { demoOptions, initializeApp, toFirebaseError } from "../src/core";
 import { getCrashlytics, type CustomKeyValue } from "../src/crashlytics";
@@ -10,9 +5,6 @@ import { getCrashlytics, type CustomKeyValue } from "../src/crashlytics";
 export function CrashlyticsExerciseApp() {
   const line = signal("ready");
 
-  // Each test opens a fresh VM: initialize before the facade's first
-  // call. The tier is the open's decision: host options play the native
-  // tier, none plays the pure tier.
   initializeApp(demoOptions());
   const crashlytics = getCrashlytics();
 
@@ -49,8 +41,6 @@ export function CrashlyticsExerciseApp() {
       }))}
       {button("key-bad", "key bad", () =>
         call("key bad", async () => {
-          // The value is not one of the SDK's custom-key types: refused
-          // before the host, whatever tier this is.
           await crashlytics.setAttribute("bad", null as unknown as CustomKeyValue);
           return "ok";
         }),

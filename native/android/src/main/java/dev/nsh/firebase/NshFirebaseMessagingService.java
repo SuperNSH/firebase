@@ -3,12 +3,6 @@ package dev.nsh.firebase;
 import com.google.firebase.messaging.FirebaseMessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
-/**
- * Routes FCM into {@link NshFirebase}: token refreshes and messages become
- * {@code firebase.messaging.tokenRefreshed} and {@code firebase.messaging.message}
- * events, queued when the app is not listening. RNFB splits this work across a
- * service and a c2dm receiver; here the service alone sees every delivery.
- */
 public class NshFirebaseMessagingService extends FirebaseMessagingService {
     @Override
     public void onNewToken(String token) {

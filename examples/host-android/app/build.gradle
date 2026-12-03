@@ -8,7 +8,6 @@ android {
 
     defaultConfig {
         applicationId 'dev.nsh.firebase.host'
-        // The fixture's package_name must keep matching this id.
         minSdk 28
         targetSdk 36
         versionCode 1

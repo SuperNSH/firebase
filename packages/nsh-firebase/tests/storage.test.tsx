@@ -1,19 +1,10 @@
-// Headless tests of storage on a manual clock with a stubbed network:
-// the resumable upload's wire traffic and progress (including an
-// interrupted-then-resumed run, pause and cancel), the download with its
-// Firebase auth header, download URLs, metadata, list paging, delete and
-// the missing object's stable error.
 import { describe, expect, open, test } from "nsh/test";
 import type { App, StubRequest, StubResponse } from "nsh/test";
 
-// The app root is the package root: a nested entry would make `nsh`
-// treat tests/ as the app and lose its nsh.json.
 const ENTRY = "./storage-app.tsx";
 
 const OBJECT_BASE = "http://127.0.0.1:19199/v0/b/demo-nsh.firebasestorage.app";
-// The start URL the client builds for the upload path (st/big.bin).
 const START_URL = `${OBJECT_BASE}/o?name=st%2Fbig.bin`;
-// The session URI the start stub hands out; what `st-resume` saves.
 const SESSION = "http://127.0.0.1:19199/upload/st-session";
 const FINAL_METADATA = {
   name: "st/big.bin",
@@ -25,7 +16,6 @@ const FINAL_METADATA = {
   downloadTokens: "st-tok",
 };
 
-// What the fake server recorded of the session so far.
 interface UploadState {
   received: number;
   uploads: { command: string; length: number; offset: number }[];
@@ -34,8 +24,6 @@ interface UploadState {
   denyFinalize: boolean;
 }
 
-// The session route: a query reports what the server holds, slices
-// record themselves and answer active (final with metadata on the last).
 function uploadRoutes(state: UploadState): Record<string, (request: StubRequest) => StubResponse> {
   return {
     [`POST ${START_URL}`]: () => ({
@@ -60,8 +48,6 @@ function uploadRoutes(state: UploadState): Record<string, (request: StubRequest)
         state.failAt = null;
         return { error: "connection reset" };
       }
-      // A denied finalize answers 403 with an `x-goog-upload-status:
-      // final` header: the HTTP status is read first.
       if (command === "upload, finalize" && state.denyFinalize) {
         return {
           status: 403,
@@ -83,15 +69,12 @@ function uploadRoutes(state: UploadState): Record<string, (request: StubRequest)
   };
 }
 
-// The engine sends fetch header names lower-cased; read them
-// case-insensitively, as HTTP means them.
 function header(request: StubRequest, name: string): string | undefined {
   const lower = name.toLowerCase();
   const found = Object.keys(request.headers).find((key) => key.toLowerCase() === lower);
   return found === undefined ? undefined : request.headers[found];
 }
 
-// The progress log line ends with the latest transition.
 function progressEndsWith(app: App, suffix: string): boolean {
   return app.texts().some((text) => text.endsWith(suffix));
 }
@@ -109,7 +92,7 @@ describe("storage", () => {
     await app.waitFor("text:st: finished ok st/big.bin size=600000");
 
     const requests = app.requests();
-    expect(requests.length).toBe(5); // start, query, three slices
+    expect(requests.length).toBe(5);
     const start = requests[0];
     expect(start.method).toBe("POST");
     expect(start.url).toBe(START_URL);
@@ -141,12 +124,9 @@ describe("storage", () => {
     await app.press("id:st-upload");
     await waitForProgress(app, "262144/600000 error");
     await app.waitFor("text:st: finished err core/network");
-    // The first slice landed server-side even though its answer was lost.
     expect(state.received).toBe(256 * 1024);
 
     state.failAt = null;
-    // Save the session URI the task got, then resume by that saved id
-    // (as a restarted process would).
     await app.press("id:st-save");
     await app.waitFor("text:st: session http://127.0.0.1:19199/upload/st-session");
     await app.press("id:st-resume");
@@ -154,7 +134,6 @@ describe("storage", () => {
     await app.waitFor("text:st: finished ok st/big.bin size=600000");
 
     const requests = app.requests();
-    // One start only; the resume opens with a query, not a new session.
     expect(requests.filter((request) => request.url === START_URL).length).toBe(1);
     expect(header(requests[4], "X-Goog-Upload-Command")).toBe("query");
     expect(state.uploads).toEqual([
@@ -172,12 +151,8 @@ describe("storage", () => {
     const state: UploadState = { received: 0, uploads: [], failAt: null, delay: 1000, denyFinalize: false };
     const app: App = await open(ENTRY, { clock: {}, network: uploadRoutes(state) });
     await app.press("id:st-upload");
-    // The first slice is in flight; pausing stops the loop at the next
-    // boundary without it ever sending a second slice.
     await app.press("id:st-pause");
     await waitForProgress(app, "262144/600000 paused");
-    // Nothing is in flight any more: the clock moving alone must not
-    // advance the upload.
     await app.wait(10000);
     expect(progressEndsWith(app, "262144/600000 paused")).toBe(true);
     expect(state.received).toBe(256 * 1024);
@@ -201,7 +176,6 @@ describe("storage", () => {
     await app.press("id:st-cancel");
     await waitForProgress(app, "262144/600000 error");
     await app.waitFor("text:st: finished err storage/canceled");
-    // The in-flight slice still landed, and nothing more was sent.
     await app.wait(10000);
     expect(state.received).toBe(256 * 1024);
     expect(state.uploads.length).toBe(1);
@@ -231,8 +205,6 @@ describe("storage", () => {
           body: "",
         }),
         [`POST ${SESSION}`]: (request: StubRequest): StubResponse => {
-          // The query omits X-Goog-Upload-Size-Received entirely: the
-          // client must not read that as "the server holds 0 bytes".
           return { status: 200, headers: { "X-Goog-Upload-Status": "active" }, body: "" };
         },
       },
@@ -240,7 +212,6 @@ describe("storage", () => {
     await app.press("id:st-upload");
     await waitForProgress(app, "0/600000 error");
     await app.waitFor("text:st: finished err storage/retry-limit-exceeded");
-    // The run stopped at the query: no slice went out.
     expect(app.requests().length).toBe(2);
   });
 

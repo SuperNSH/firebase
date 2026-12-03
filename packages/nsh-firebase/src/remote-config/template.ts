@@ -1,9 +1,3 @@
-// Parsing and validation of a Remote Config template: the REST
-// `RemoteConfig` resource shape (conditions, parameters,
-// parameterGroups, version), read from the v1 discovery document of
-// firebaseremoteconfig.googleapis.com. Mirrors
-// crates/nsh-firebase-remote-config/src/template.rs rule for rule.
-
 import { FirebaseError } from "../core/error";
 import { RC_CODES } from "./codes";
 import type {
@@ -39,8 +33,6 @@ function requiredString(object: Record<string, unknown>, key: string, what: stri
   return value;
 }
 
-// One RemoteConfigParameterValue: `{value}` resolves to its string;
-// useInAppDefault and the dynamic value objects resolve to none.
 function parameterValue(value: unknown, what: string): string | null {
   const object = asObject(value, what);
   const valueField = object["value"];
@@ -61,7 +53,6 @@ function parameterValue(value: unknown, what: string): string | null {
   ) {
     return null;
   }
-  // An empty object sets no value option: the parameter stays unset.
   if (Object.keys(object).length === 0) return null;
   throw invalid(`${what} sets no known value option`);
 }
@@ -87,9 +78,6 @@ function parseParameter(value: unknown, what: string): ParsedParameter {
   };
 }
 
-// Parses and validates the fetched document. Lenient about unknown
-// fields (the REST surface is additive) and strict about the shapes it
-// resolves, so a corrupt template is named, not silently half-applied.
 export function parseRemoteConfigTemplate(document: unknown): ParsedRemoteConfigTemplate {
   const root = asObject(document, "the template");
 
@@ -131,7 +119,6 @@ export function parseRemoteConfigTemplate(document: unknown): ParsedRemoteConfig
       for (const [key, entry] of Object.entries(
         asObject(rawGroupParameters, `${what}.parameters`),
       )) {
-        // The REST rule: a parameter appears once per template.
         if (key in parameters) {
           throw invalid(
             `parameter \`${key}\` appears both at the top level and in parameter group \`${group}\``,
@@ -145,9 +132,6 @@ export function parseRemoteConfigTemplate(document: unknown): ParsedRemoteConfig
   const rawVersion = root["version"];
   const version = rawVersion === undefined ? null : asObject(rawVersion, "version");
 
-  // The values the template resolves to for a client that evaluates no
-  // conditions: with no true condition the default value stands, and
-  // unset defaults are omitted.
   const resolvedValues: Record<string, string> = {};
   for (const [key, parameter] of Object.entries(parameters)) {
     if (parameter.defaultValue !== null) resolvedValues[key] = parameter.defaultValue;

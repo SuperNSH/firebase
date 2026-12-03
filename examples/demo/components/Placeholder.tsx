@@ -1,4 +1,3 @@
-// The honest empty state of a route whose screen has not been built yet.
 import { Text, View } from "nsh";
 
 export function Placeholder(props: { title: string; detail: string }) {

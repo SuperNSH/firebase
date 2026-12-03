@@ -1,14 +1,7 @@
-//! Client-side validation, mirroring React Native Firebase's
-//! `packages/analytics/lib/index.ts` (`ValidEventName`,
-//! `ReservedEventNamePrefixes`, `ReservedEventNames`) as recorded in
-//! docs/research.md §1.6. The same rules guard the native-tier path, so
-//! both tiers reject a bad name before anything leaves the process.
-
 use serde_json::Value as JsonValue;
 
 use nsh_firebase_core::{FirebaseError, error::INVALID_ARGUMENT};
 
-/// The names the native pipeline owns; logging one is refused.
 const RESERVED_EVENT_NAMES: [&str; 30] = [
     "ad_activeview",
     "ad_click",
@@ -44,8 +37,6 @@ const RESERVED_EVENT_NAMES: [&str; 30] = [
 
 const RESERVED_EVENT_NAME_PREFIXES: [&str; 3] = ["firebase_", "google_", "ga_"];
 
-/// RNFB's `ValidEventName`: an alphabetic first character, then 1-40
-/// alphanumeric-or-underscore characters in total.
 fn is_valid_identifier(name: &str) -> bool {
     let mut chars = name.chars();
     match chars.next() {
@@ -63,7 +54,6 @@ fn invalid(message: impl Into<String>) -> FirebaseError {
     FirebaseError::new(INVALID_ARGUMENT, message)
 }
 
-/// An event name the queue accepts.
 pub fn validate_event_name(name: &str) -> Result<(), FirebaseError> {
     if RESERVED_EVENT_NAMES.contains(&name) {
         return Err(invalid(format!(
@@ -87,9 +77,6 @@ pub fn validate_event_name(name: &str) -> Result<(), FirebaseError> {
     Ok(())
 }
 
-/// GA4 params are flat: primitive values only, keys shaped like event
-/// names. Nested objects, arrays and null are refused here rather than
-/// silently flattened by the endpoint.
 pub fn validate_params(params: Option<&JsonValue>) -> Result<(), FirebaseError> {
     let Some(params) = params else {
         return Ok(());
@@ -113,10 +100,6 @@ pub fn validate_params(params: Option<&JsonValue>) -> Result<(), FirebaseError> 
     Ok(())
 }
 
-/// A user property key is shaped like an event name; its value is a
-/// primitive. GA4 reserves the `google_` prefix for its own properties,
-/// so it is refused (the `firebase_`/`ga_` prefixes are event-name
-/// rules, not user-property ones).
 pub fn validate_user_property(key: &str, value: &JsonValue) -> Result<(), FirebaseError> {
     if key.starts_with("google_") {
         return Err(invalid(format!(

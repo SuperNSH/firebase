@@ -1,25 +1,3 @@
-//! The Firestore API of one app: documents CRUD and structured queries
-//! over the v1 REST surface (the emulator by default), or native routing
-//! through the coordinator-fixed handlers when a host is wired.
-//! `packages/nsh-firebase/src/firestore/firestore.ts` mirrors this name
-//! for name.
-//!
-//! Native handler contract (coordinator-fixed; the native-stack agent
-//! implements exactly these on both hosts):
-//! - firebase.firestore.getDoc({path}) -> {exists: bool, data: object|null}
-//! - firebase.firestore.setDoc({path, data, merge?}) -> {}
-//! - firebase.firestore.addDoc({collectionPath, data}) -> {id}
-//! - firebase.firestore.deleteDoc({path}) -> {}
-//! - firebase.firestore.runQuery({collectionPath, where?, orderBy?, limit?})
-//!   -> {docs: [{id, data}]}
-//!
-//! The REST tier is the pure tier: document reads, writes, creates,
-//! deletes and shallow structured queries, with values in the REST
-//! typed-value encoding. There are no realtime listeners here: the REST
-//! surface has none to speak of, and the contract above adds no watch
-//! handler on purpose. The native tier's hosts return JSON maps, so its
-//! replies pass through without the typed-value decode.
-
 use std::sync::{Arc, Mutex};
 
 use nsh_core::{element::HttpResponse, platform::HttpRequest};
@@ -32,8 +10,6 @@ use crate::wire::{
     snapshot_from,
 };
 
-/// The Firestore of one app. Cheap to clone; the auth token is shared
-/// across the clones.
 #[derive(Clone)]
 pub struct Firestore {
     project_id: String,
@@ -43,10 +19,6 @@ pub struct Firestore {
 }
 
 impl Firestore {
-    /// The Firestore of `app`, pointed at the suite's Firestore emulator
-    /// (127.0.0.1:18080). Wire [`Self::with_host`] to route through the
-    /// native handlers instead, or [`Self::with_rest_base`] for another
-    /// endpoint (production needs an id token via [`Self::set_auth_token`]).
     pub fn new(app: &Arc<FirebaseApp>) -> Self {
         Self {
             project_id: app.options.project_id.clone(),
@@ -56,24 +28,16 @@ impl Firestore {
         }
     }
 
-    /// Points the pure tier at `rest_base` (the endpoint root, without
-    /// `/v1`). The native tier ignores it.
     pub fn with_rest_base(mut self, rest_base: impl Into<String>) -> Self {
         self.rest_base = rest_base.into();
         self
     }
 
-    /// Routes every call through the host's `firebase.firestore.*`
-    /// handlers instead of fetch, per the native contract.
     pub fn with_host(mut self, host: Arc<dyn FirebaseHost>) -> Self {
         self.host = Some(host);
         self
     }
 
-    /// The id token `Authorization: Bearer` carries on the REST calls
-    /// (the documented REST auth; the rules then see the user). None:
-    /// the rules decide. The auth area's refreshed tokens land here. The
-    /// native tier does its own auth.
     pub fn set_auth_token(&self, token: Option<String>) {
         *self.auth_token.lock().expect("auth token") = token;
     }
@@ -82,8 +46,6 @@ impl Firestore {
         self.auth_token.lock().expect("auth token").clone()
     }
 
-    /// Reads one document. A 404 is the REST read of an absent document,
-    /// not a failure: `exists: false`, `data: none`.
     pub async fn get_doc(&self, path: &str) -> Result<DocSnapshot, FirebaseError> {
         wire::split_doc_path(path)?;
         match &self.host {
@@ -126,10 +88,6 @@ impl Firestore {
         }
     }
 
-    /// Writes `data` (a JSON object of fields) at `path`, creating the
-    /// document if absent. With `merge` only the leaf field paths of
-    /// `data` are written (the REST patch's `updateMask`); without it the
-    /// document is replaced whole.
     pub async fn set_doc(
         &self,
         path: &str,
@@ -137,8 +95,6 @@ impl Firestore {
         merge: bool,
     ) -> Result<(), FirebaseError> {
         let fields = wire::encode_fields(data)?;
-        // The mask is computed before routing, so a merge the REST patch
-        // cannot express is refused in both tiers.
         let mask = merge.then(|| wire::leaf_paths(data)).transpose()?;
         match &self.host {
             Some(host) => {
@@ -165,8 +121,6 @@ impl Firestore {
         }
     }
 
-    /// Creates a document in `collection_path` with a server-assigned id
-    /// (the REST createDocument POST) and answers it.
     pub async fn add_doc(
         &self,
         collection_path: &str,
@@ -205,8 +159,6 @@ impl Firestore {
         }
     }
 
-    /// Deletes the document at `path`. A 404 (already absent) is done,
-    /// as a Firestore delete is idempotent.
     pub async fn delete_doc(&self, path: &str) -> Result<(), FirebaseError> {
         wire::split_doc_path(path)?;
         match &self.host {
@@ -227,8 +179,6 @@ impl Firestore {
         }
     }
 
-    /// Runs the structured query: the collection's documents that match
-    /// the where filter, sorted, at most `limit` of them.
     pub async fn run_query(&self, query: &FirestoreQuery) -> Result<Vec<QueryDoc>, FirebaseError> {
         let plan = wire::run_query_plan(&self.rest_base, &self.project_id, query)?;
         match &self.host {
@@ -247,13 +197,10 @@ impl Firestore {
         }
     }
 
-    /// The documents root of the configured endpoint.
     fn documents_base(&self) -> String {
         wire::documents_base(&self.rest_base, &self.project_id)
     }
 
-    /// One native handler call; a refusal keeps the platform's code and
-    /// message.
     async fn call(
         &self,
         host: &Arc<dyn FirebaseHost>,
@@ -263,9 +210,6 @@ impl Firestore {
         host.call(name, args).await
     }
 
-    /// Sends one REST call with the auth header of the moment. Must run
-    /// on the engine thread: that is where fetch lives, and
-    /// `capabilities.network` gates the host.
     async fn send(&self, mut request: HttpRequest) -> Result<HttpResponse, FirebaseError> {
         if let Some(token) = self.auth() {
             request = request.header("Authorization", format!("Bearer {token}"));
@@ -274,7 +218,6 @@ impl Firestore {
     }
 }
 
-/// The native runQuery reply's `{docs: [{id, data}]}`, entry by entry.
 fn docs_of(reply: &JsonValue) -> Result<Vec<QueryDoc>, FirebaseError> {
     let Some(docs) = reply.get("docs").and_then(JsonValue::as_array) else {
         return Err(wire::invalid_response(
@@ -312,8 +255,6 @@ mod tests {
         .unwrap()
     }
 
-    /// Records every call and answers from a canned table, the way the
-    /// native areas' handlers do.
     struct RecordingHost {
         calls: StdMutex<Vec<(String, JsonValue)>>,
         answers: StdMutex<Vec<JsonValue>>,
@@ -435,7 +376,6 @@ mod tests {
                 json!({ "collectionPath": "cities", "data": { "pop": 500 } })
             )]
         );
-        // A reply without an id is a broken shape.
         let (firestore, _host) = host_with(vec![json!({})]);
         let error = firestore.add_doc("cities", &json!({})).await.unwrap_err();
         assert_eq!(error.code, wire::INVALID_RESPONSE);
@@ -500,7 +440,6 @@ mod tests {
 
     #[tokio::test]
     async fn both_tiers_refuse_bad_shapes_before_their_transport() {
-        // Native: the handler is never reached.
         let (firestore, host) = host_with(vec![json!({ "id": "x" })]);
         let error = firestore.get_doc("odd").await.unwrap_err();
         assert_eq!(error.code, error::INVALID_ARGUMENT);
@@ -518,8 +457,6 @@ mod tests {
             error.message,
             "a merge write needs at least one field; the REST patch mask cannot be empty"
         );
-        // Pure: no fetch can be reached in a unit test either; the plan
-        // build fails first.
         let pure = Firestore::new(&app());
         let error = pure.get_doc("cities").await.unwrap_err();
         assert_eq!(error.code, error::INVALID_ARGUMENT);

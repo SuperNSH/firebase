@@ -1,10 +1,3 @@
-//! The pluggable transports: the trait the queue sends through, the
-//! in-memory recorder tests (and the demo's console) use, the GA4
-//! Measurement Protocol transport, and the collector transport that
-//! posts NDJSON to `tools/collector`. The HTTP ones go through the
-//! engine's `fetch` (`nsh_firebase_core::send`), so they must be driven
-//! from the engine thread (a component task's `spawn`).
-
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Mutex;
@@ -14,11 +7,6 @@ use nsh_firebase_core::{FirebaseError, error::NETWORK, join_url, send};
 
 use crate::model::Batch;
 
-/// One batch, at-most-once to the caller but retried by the queue on
-/// failure. The future is deliberately not `Send`: the engine's `fetch`
-/// is single-threaded, so `send` (like [`nsh_firebase_core::send`]) must
-/// be awaited on the engine thread, never spawned across threads or
-/// blocked on.
 pub trait Transport: Send + Sync {
     fn send<'a>(
         &'a self,
@@ -26,8 +14,6 @@ pub trait Transport: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<(), FirebaseError>> + 'a>>;
 }
 
-/// Records every batch it is handed. The unit tests' transport, and a
-/// convenient stand-in for a console sink.
 #[derive(Default)]
 pub struct InMemoryTransport {
     batches: Mutex<Vec<Batch>>,
@@ -68,16 +54,11 @@ impl Transport for InMemoryTransport {
     }
 }
 
-/// The collector transport: NDJSON lines (one event per line) to
-/// `tools/collector`'s `/collect`, the sandbox's assertion sink. No
-/// Firebase account, no GA4: the collector asserts payloads locally.
 pub struct CollectorTransport {
     endpoint: String,
 }
 
 impl CollectorTransport {
-    /// `endpoint` is the collector's base, e.g.
-    /// `http://127.0.0.1:18742`.
     pub fn new(endpoint: impl Into<String>) -> Self {
         Self {
             endpoint: endpoint.into(),
@@ -85,8 +66,6 @@ impl CollectorTransport {
     }
 }
 
-/// The request the collector transport makes: POST `<endpoint>/collect`
-/// with one JSON object per event, newline-delimited.
 pub fn collector_request(endpoint: &str, batch: &Batch) -> HttpRequest {
     HttpRequest::post(
         join_url(endpoint, "collect"),
@@ -95,14 +74,6 @@ pub fn collector_request(endpoint: &str, batch: &Batch) -> HttpRequest {
     .header("Content-Type", "application/x-ndjson")
 }
 
-/// The GA4 Measurement Protocol transport. Honest limits, per
-/// docs/research.md §3: it delivers *events* only — no sessions, no
-/// automatic IDFA/GAID or geo/device metadata (that joins only through
-/// an `app_instance_id` the native SDK generated), no rule-based event
-/// creation or renaming, and no audiences that rely on automatic
-/// collection. Requests are capped at 25 events and ~130 KB; this queue
-/// batches 20 to stay under both. `timestamp_micros` may not be more
-/// than 72 hours in the past.
 pub struct MeasurementProtocolTransport {
     base_url: String,
     api_secret: String,
@@ -110,8 +81,6 @@ pub struct MeasurementProtocolTransport {
 }
 
 impl MeasurementProtocolTransport {
-    /// `base_url` defaults to `https://www.google-analytics.com`; the
-    /// sandbox points it at a local stand-in instead.
     pub fn new(
         base_url: impl Into<String>,
         api_secret: impl Into<String>,
@@ -125,11 +94,6 @@ impl MeasurementProtocolTransport {
     }
 }
 
-/// The MP collect URL: the secret and the measurement id travel in the
-/// query, as the protocol reference specifies, percent-encoded so a
-/// credential containing `&` or `=` cannot corrupt the URL. TS's
-/// `encodeURIComponent` leaves a few sub-delims raw; credentials made of
-/// alphanumerics encode identically on both tiers.
 pub fn mp_collect_url(base_url: &str, api_secret: &str, measurement_id: &str) -> String {
     format!(
         "{}/mp/collect?api_secret={}&measurement_id={}",
@@ -139,8 +103,6 @@ pub fn mp_collect_url(base_url: &str, api_secret: &str, measurement_id: &str) ->
     )
 }
 
-/// Percent-encodes every byte the query cannot carry raw (everything
-/// outside RFC 3986's unreserved set), without pulling a crate.
 fn percent_encode_query(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -154,7 +116,6 @@ fn percent_encode_query(value: &str) -> String {
     out
 }
 
-/// The request the MP transport makes.
 pub fn mp_collect_request(
     base_url: &str,
     api_secret: &str,
@@ -168,8 +129,6 @@ pub fn mp_collect_request(
     .header("Content-Type", "application/json")
 }
 
-/// 2xx is acceptance; anything else is a network-coded failure the queue
-/// retries with backoff.
 fn check_status(status: u16, what: &str) -> Result<(), FirebaseError> {
     if (200..300).contains(&status) {
         Ok(())

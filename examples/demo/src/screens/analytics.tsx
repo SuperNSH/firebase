@@ -1,15 +1,8 @@
-// The Analytics screen: buttons that log events into the batching
-// queue, with the batch status (queued, sent, dropped) on screen. The
-// transport is the library's RecordingTransport, the stand-in a demo
-// hands to getAnalytics; the collector transport is what the sandbox
-// run points at the real sink.
 import { Scroll, Text, View, signal } from "nsh";
 import { NativeAnalytics, QueuedAnalytics, RecordingTransport } from "nsh-firebase/analytics";
 import { demoApp } from "../firebase";
 import { Button } from "../../ui/button";
 
-// One queue and transport per VM, module-level, so hot updates keep
-// them; the batch size of 3 makes a batch land every third event.
 const transport = new RecordingTransport();
 const analytics = new QueuedAnalytics(demoApp(), {
   transport,
@@ -23,9 +16,6 @@ const analytics = new QueuedAnalytics(demoApp(), {
 });
 
 export function AnalyticsScreen() {
-  // The library's counters are plain getters, not signals: every handler
-  // bumps this version, and the status binding that reads it re-reads
-  // them. onSend bumps it too, when a flush settles.
   const version = signal(0);
   const sdkLine = signal("SDK: not used yet.");
   const touch = () => version.update((n) => n + 1);

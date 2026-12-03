@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The demo's gate: TSX check + warning-gated build + its test file when it
-# exists, and the Rust demo crate's tests. Parts that do not exist yet
-# print SKIPPED.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT/examples/demo"

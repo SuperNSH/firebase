@@ -1,9 +1,3 @@
-//! Headless UI tests of the database: CRUD, push ordering, transaction
-//! retry, query encoding and the live listener with its reconnect, all
-//! through a test-only component on a manual clock, with a stubbed
-//! network (the REST calls) and a scripted stream transport (the SSE
-//! connections).
-
 use std::{
     sync::{
         Arc, Mutex, OnceLock,
@@ -19,8 +13,6 @@ use nsh_firebase_database::{Database, StreamSink, StreamTask, StreamTransport};
 use nsh_testing::{Headless, StubHandler, StubNetwork, StubReply, StubResponse, StubRoute};
 use serde_json::json;
 
-/// The manual clock's start: the same wall time every test uses, so the
-/// push ids are deterministic.
 fn clock_start() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000)
 }
@@ -32,19 +24,15 @@ fn start_with_network(root: Root, network: Arc<StubNetwork>) -> Headless {
     Headless::start(config).unwrap()
 }
 
-/// Formats a value the way the screens show it.
 fn show(value: Option<&JsonValue>) -> String {
     value
         .map(JsonValue::to_string)
         .unwrap_or_else(|| "none".to_owned())
 }
 
-/// Formats a failed call the way the screens show it.
 fn failed(error: FirebaseError) -> String {
     error.to_string()
 }
-
-// --- The CRUD app ------------------------------------------------------------
 
 #[component]
 fn CrudApp() -> impl IntoElement {
@@ -145,8 +133,6 @@ fn CrudApp() -> impl IntoElement {
                                 line.set("push: error".to_owned());
                                 return;
                             };
-                            // The same clock tick: the second id must sort
-                            // right after the first.
                             match r#ref.push(&json!({"n": 2})).await {
                                 Ok(second) => {
                                     last_push.set(second.clone());
@@ -263,8 +249,6 @@ fn CrudApp() -> impl IntoElement {
             view()
                 .test_id("listen-bad")
                 .on_press({
-                    // A filter without orderBy: subscribe time must say
-                    // so, loudly, not open a stream or panic.
                     let r#ref = db.r#ref("ui-bad").limit_to_first(2);
                     move || match r#ref.on_value() {
                         Ok(_) => line.set("listen-bad: opened".to_owned()),
@@ -275,8 +259,6 @@ fn CrudApp() -> impl IntoElement {
         )
 }
 
-/// A transport that must never open: the REST verbs need no stream, so
-/// a listener secretly started would show up here.
 fn never_transport() -> Arc<dyn StreamTransport> {
     struct Never;
     impl StreamTransport for Never {
@@ -376,19 +358,14 @@ fn push_ids_stay_ordered_within_and_across_milliseconds() {
     )]);
     let mut app = start_with_network(Root::of::<CrudApp>(), network);
     app.wait_for("text:get missing").unwrap();
-    // Two pushes on the same manual clock tick: 20 characters each, the
-    // second sorting after the first.
     app.press("id:push").unwrap();
     app.wait_for("text:push: 20 20 true").unwrap();
-    // One millisecond later: the timestamp prefix alone orders it after.
     app.run_for(Duration::from_millis(1)).unwrap();
     app.press("id:push-next").unwrap();
     app.wait_for("text:/^push-next: [^ ]+ < [^ ]+ = true$/")
         .unwrap();
 }
 
-/// The transaction's GET always answers `5` with a fresh ETag; the PUT
-/// answers `412` with the new value `6` once, then `200`.
 #[test]
 fn a_transaction_rebuilds_on_412_and_commits() {
     let get_handler: StubHandler = {
@@ -408,7 +385,6 @@ fn a_transaction_rebuilds_on_412_and_commits() {
             let which = calls.fetch_add(1, Ordering::SeqCst);
             let mut response = StubResponse::default();
             if which == 0 {
-                // Changed elsewhere: the current value 6 and a fresh ETag.
                 response.status = 412;
                 response.headers = vec![("ETag".to_owned(), "etag-2".to_owned())];
                 response.body = b"6".to_vec();
@@ -434,8 +410,6 @@ fn a_transaction_rebuilds_on_412_and_commits() {
     app.press("id:transaction").unwrap();
     app.wait_for("text:transaction: committed=true snapshot=7")
         .unwrap();
-    // Two rounds: two tagged reads, two conditional writes with the
-    // ETag each read returned.
     let requests = network.requests();
     let gets: Vec<_> = requests.iter().filter(|r| r.method == "GET").collect();
     let puts: Vec<_> = requests.iter().filter(|r| r.method == "PUT").collect();
@@ -458,13 +432,9 @@ fn has_header(headers: &[(String, String)], name: &str, value: &str) -> bool {
         .any(|(header, got)| header.eq_ignore_ascii_case(name) && got == value)
 }
 
-/// The query encodes to the REST parameters (the stub route matches the
-/// URL whole) and the children come back sorted client-side.
 #[test]
 fn a_queried_get_encodes_the_params_and_sorts_children() {
     let url = "http://127.0.0.1:19000/ui-scores.json?orderBy=%22score%22&limitToFirst=2";
-    // The stub answers in a deliberately unsorted key order: the sort
-    // the screen shows is the client's.
     let network = routes_of(vec![(
         "GET",
         url,
@@ -482,12 +452,9 @@ fn a_request_no_route_lists_is_a_network_failure() {
     let mut app = start_with_network(Root::of::<CrudApp>(), routes_of(vec![]));
     app.wait_for("text:get missing").unwrap();
     app.press("id:get-missing").unwrap();
-    // The code leads the message; a miss of the route is a network loss.
     app.wait_for("text:/^get-missing: core\\/network/").unwrap();
 }
 
-/// An invalid query fails at subscribe time with the same
-/// invalid-argument error a get would carry.
 #[test]
 fn a_listener_on_an_invalid_query_fails_at_subscribe_time() {
     let mut app = start_with_network(Root::of::<CrudApp>(), routes_of(vec![]));
@@ -497,16 +464,8 @@ fn a_listener_on_an_invalid_query_fails_at_subscribe_time() {
         .unwrap();
 }
 
-// --- The listener apps -------------------------------------------------------
-
-/// One scripted SSE connection: its bytes go out as one chunk; `ends`
-/// says the stream closes after them (a network loss), not ending keeps
-/// it live.
 type Script = (Vec<u8>, bool);
 
-/// The scripted transport the listener tests inject, holding its
-/// scripts and the URLs it opened in statics (one pair per component,
-/// so parallel tests do not share them).
 struct ScriptedTransport {
     scripts: &'static OnceLock<Vec<Script>>,
     opens: &'static Mutex<Vec<String>>,
@@ -515,8 +474,6 @@ struct ScriptedTransport {
 
 impl StreamTransport for ScriptedTransport {
     fn open(&self, request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
-        // The recorded line keeps the accept header with the URL: the
-        // stream must ask for `text/event-stream` (the docs' first rule).
         let accept = request
             .headers
             .iter()
@@ -555,7 +512,6 @@ static RECONNECT_OPEN_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static OFF_SCRIPTS: OnceLock<Vec<Script>> = OnceLock::new();
 static OFF_OPEN_URLS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-/// The frames one script plays, as one SSE chunk.
 fn frames(parts: &[&str]) -> Vec<u8> {
     parts.concat().into_bytes()
 }
@@ -599,17 +555,11 @@ fn the_listener_receives_then_reconnects_and_resyncs_from_the_put() {
         ),
     ]);
     let mut app = start_with_network(Root::of::<ListenerApp>(), routes_of(vec![]));
-    // The first stream connects at mount, delivers the put, and ends
-    // (the network loss): the value stays and the status reconnects.
     app.wait_for(r#"text:live: reconnecting {"a":1}"#).unwrap();
     assert_eq!(RECONNECT_OPEN_URLS.lock().unwrap().len(), 1);
-    // After the backoff's second the new stream opens, and the server's
-    // fresh put replaces the cache whole.
     app.run_for(Duration::from_millis(1_100)).unwrap();
     app.wait_for(r#"text:live: live {"a":2}"#).unwrap();
     assert_eq!(RECONNECT_OPEN_URLS.lock().unwrap().len(), 2);
-    // The listen URL is the ref's, with no query (this ref has none)
-    // and no auth (none set), asking for the event stream.
     assert_eq!(
         RECONNECT_OPEN_URLS.lock().unwrap()[0],
         "http://127.0.0.1:19000/ui-live.json\naccept:text/event-stream"
@@ -652,11 +602,8 @@ fn off_during_the_backoff_stops_the_reconnecting() {
     let mut app = start_with_network(Root::of::<ListenerOffApp>(), routes_of(vec![]));
     app.wait_for(r#"text:live: reconnecting {"a":1}"#).unwrap();
     app.press("id:off").unwrap();
-    // The backoff passes; off stopped the listener, so no stream opens
-    // and the screen keeps what it showed.
     app.run_for(Duration::from_millis(2_000)).unwrap();
     assert_eq!(OFF_OPEN_URLS.lock().unwrap().len(), 1);
-    // The status stays where off left it: the reconnect was stopped.
     assert_eq!(
         app.screen().count(r#"text:live: reconnecting {"a":1}"#),
         Ok(1),

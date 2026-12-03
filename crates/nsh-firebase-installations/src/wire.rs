@@ -1,8 +1,3 @@
-//! The Installations REST wire shapes (docs/research.md §4, verified
-//! against firebase-js-sdk `packages/installations`): endpoints, request
-//! bodies, headers, reply parsing, and the `firebase.installations.*`
-//! handler names the native tier registers.
-
 use nsh_core::platform::HttpRequest;
 use nsh_firebase_core::FirebaseError;
 use serde_json::{Value as JsonValue, json};
@@ -10,39 +5,23 @@ use serde_json::{Value as JsonValue, json};
 use crate::error::{INVALID_RESPONSE, MISSING_APP_CONFIG};
 use crate::store::StoredInstallation;
 
-/// The API base the js-SDK's `INSTALLATIONS_API_URL` pins; no emulator
-/// serves this product, so there is no base-URL override.
 pub const INSTALLATIONS_API_URL: &str = "https://firebaseinstallations.googleapis.com/v1";
-/// The `authVersion` of the register body and the `Authorization` scheme
-/// of the token call (the js-SDK's `INTERNAL_AUTH_VERSION`).
 pub const INTERNAL_AUTH_VERSION: &str = "FIS_v2";
-/// The `sdkVersion` the register and token bodies carry; keep it equal to
-/// the TypeScript side's (packages/nsh-firebase/src/installations/wire.ts),
-/// both wire tests pin the exact value.
 pub const SDK_VERSION: &str = concat!("w:", env!("CARGO_PKG_VERSION"));
 
-/// The native tier's handlers (the contract; declare
-/// `firebase.installations.*` in `capabilities.host`).
 pub const GET_ID: &str = "firebase.installations.getId";
 pub const GET_TOKEN: &str = "firebase.installations.getToken";
 
-/// One auth token as a reply carried it: the bearer token and its
-/// lifetime in milliseconds (the reply's `expiresIn` is seconds with an
-/// `s` suffix, `"604800s"`).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct AuthToken {
     pub token: String,
     pub expires_in_ms: u64,
 }
 
-/// `projects/{projectId}/installations`, the register endpoint and the
-/// prefix of the token endpoint.
 pub fn endpoint(project_id: &str) -> String {
     format!("{INSTALLATIONS_API_URL}/projects/{project_id}/installations")
 }
 
-/// The headers every Installations call carries (the js-SDK's
-/// `getHeaders`).
 fn base_headers(api_key: &str) -> Vec<(String, String)> {
     vec![
         ("Content-Type".to_owned(), "application/json".to_owned()),
@@ -51,9 +30,6 @@ fn base_headers(api_key: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// `POST projects/{projectId}/installations` registering `fid`
-/// (the js-SDK's `createInstallationRequest`). The body's field names are
-/// the server's: `fid`, `authVersion`, `appId`, `sdkVersion`.
 pub fn register_request(
     project_id: &str,
     api_key: &str,
@@ -70,10 +46,6 @@ pub fn register_request(
     Ok(request(endpoint(project_id), api_key, body))
 }
 
-/// `POST projects/{projectId}/installations/{fid}/authTokens:generate`
-/// minting an auth token for the registered `fid` (the js-SDK's
-/// `generateAuthTokenRequest`). The refresh token authenticates the call
-/// as `FIS_v2 {refreshToken}`.
 pub fn token_request(
     project_id: &str,
     api_key: &str,
@@ -116,10 +88,6 @@ fn require_config(api_key: &str, app_id: &str) -> Result<(), FirebaseError> {
     Ok(())
 }
 
-/// Reads a success reply of the register call: `{name?, fid?,
-/// refreshToken, authToken: {token, expiresIn}}`. The reply may omit the
-/// `fid`; the one the client generated stands in then, as the js-SDK's
-/// `responseValue.fid || fid` does.
 pub(crate) fn parse_register_reply(
     body: &str,
     requested_fid: &str,
@@ -145,7 +113,6 @@ pub(crate) fn parse_register_reply(
     ))
 }
 
-/// Reads a success reply of the token call: `{token, expiresIn}`.
 pub(crate) fn parse_token_reply(body: &str) -> Result<AuthToken, FirebaseError> {
     let reply: JsonValue = serde_json::from_str(body)
         .map_err(|_| FirebaseError::new(INVALID_RESPONSE, "the reply is not JSON"))?;

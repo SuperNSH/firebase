@@ -25,7 +25,6 @@ repository = "https://github.com/SuperNSH/firebase"
 authors = ["hmziqrs"]
 
 [workspace.dependencies]
-# Every NSH crate must come from one place: the CLI's version (nsh 0.8.0).
 nsh-core = "0.8.0"
 nsh-engine = "0.8.0"
 nsh-testing = "0.8.0"

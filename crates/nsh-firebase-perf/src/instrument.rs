@@ -1,10 +1,3 @@
-//! The instrumented fetch wrapper over the core transport: one
-//! [`NetworkEvent`] per exchange, recorded even when the exchange fails.
-//! A query fetcher can call it where it would call
-//! [`nsh_firebase_core::send`], so `nsh-query` results come with the
-//! monitor filled in. The TypeScript mirror is
-//! `packages/nsh-firebase/src/monitor`'s `instrumentFetch`.
-
 use nsh_core::{
     platform::{HttpBody, HttpRequest},
     time,
@@ -16,15 +9,8 @@ use crate::{
     monitor::Monitor,
 };
 
-/// The `initiator` the wrapper puts on its events.
 pub const INITIATOR: &str = "firebase-fetch";
 
-/// Sends `request` through the core transport and records the exchange
-/// on `monitor`. The engine's `fetch` resolves with the whole response
-/// (head and body together, `nsh-core`'s `Core::fetch_event` delivers at
-/// `End`), so `duration_ms` covers the whole exchange and `ttfb_ms` stays
-/// null; `response_bytes` comes from `content-length`, else the body's
-/// length, which this transport already holds.
 pub async fn instrumented_send(
     monitor: &Monitor,
     request: HttpRequest,

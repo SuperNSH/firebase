@@ -1,14 +1,6 @@
-// Headless tests of functions on a manual clock with a stubbed network:
-// the request URL and body shape, result mapping (both `data` and legacy
-// `result` answers), the backend error mapping to the documented
-// functions/* codes, the emulator's missing-function shape, and the
-// native routing through firebase.functions.call with played host
-// handlers. No real time and no real network.
 import { describe, expect, open, test } from "nsh/test";
 import type { App, StubRequest, StubResponse } from "nsh/test";
 
-// The app root is the package root: a nested entry would make `nsh`
-// treat tests/ as the app and lose its nsh.json.
 const ENTRY = "./functions-app.tsx";
 
 const BASE = "http://127.0.0.1:15001/demo-nsh/us-central1";
@@ -19,9 +11,6 @@ function json(status: number, body: unknown): StubResponse {
   return { status, body: JSON.stringify(body) };
 }
 
-// The add route answers by body: the good call, and the bad call whose
-// backend throws HttpsError("invalid-argument") — each the shape the
-// real emulator's firebase-functions v1 runtime sends.
 function wireRoutes(): Record<string, (request: StubRequest) => StubResponse> {
   return {
     [`POST ${url("add")}`]: (request: StubRequest) =>
@@ -31,11 +20,7 @@ function wireRoutes(): Record<string, (request: StubRequest) => StubResponse> {
             error: { status: "INVALID_ARGUMENT", message: "a and b must be numbers" },
           }),
     [`POST ${url("ping")}`]: () => json(200, { result: { pong: true, sent: null } }),
-    // A 200 answer may still carry an error body: the canonical name
-    // decides, and an unknown one is internal.
     [`POST ${url("weird")}`]: () => json(200, { error: { status: "WEIRD", message: "m" } }),
-    // The emulator's missing-function answer: 404 with a plain-text
-    // body, which is not JSON.
     [`POST ${url("missing")}`]: () => ({
       status: 404,
       body: "Function us-central1-missing does not exist, valid functions are: ping, add",
@@ -44,13 +29,10 @@ function wireRoutes(): Record<string, (request: StubRequest) => StubResponse> {
       json(400, {
         error: { status: "FAILED_PRECONDITION", message: "no", details: { quota: 9 } },
       }),
-    // The legacy `data` key: the SDK reads data before result.
     [`POST ${url("legacy")}`]: () => json(200, { data: { old: 1 } }),
   };
 }
 
-// The engine sends fetch header names lower-cased; read them
-// case-insensitively, as HTTP means them.
 function header(request: StubRequest, name: string): string | undefined {
   const lower = name.toLowerCase();
   const found = Object.keys(request.headers).find((key) => key.toLowerCase() === lower);
@@ -132,9 +114,6 @@ describe("functions", () => {
     await app.waitFor('text:/^fn: add ok \\{"sum":9\\}$/');
     await app.press("id:fn-ping");
     await app.waitFor('text:/^fn: ping ok \\{"pong":true,"sent":null\\}$/');
-    // The handler took the contract's {name, data} shape, absent data as
-    // null; a fetch would have failed the ok-lines above, since this run
-    // grants no network routes.
     expect(app.host.calls()).toEqual([
       { name: NATIVE_CALL, data: { name: "add", data: { a: 1, b: 2 } } },
       { name: NATIVE_CALL, data: { name: "ping", data: null } },

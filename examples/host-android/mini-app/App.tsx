@@ -1,7 +1,3 @@
-// The host's fallback bundle: it exercises the firebase.* handlers the native
-// module installs, so examples/host-android is testable before examples/demo
-// lands. The demo bundle replaces it in assets/nsh when it exists.
-
 import { mount, signal, Text, View } from "nsh";
 import { host } from "nsh";
 
@@ -23,8 +19,6 @@ function App() {
   const log = signal<string[]>(["listening for firebase.* events"]);
   const note = (line: string) => log.update((lines) => [...lines.slice(-11), line]);
 
-  // Presses that reach a loaded app before these listeners exist are kept by
-  // nsh's own shared event buffer; ones before the load replay from the host's queue.
   host.on<MessagingMessage>("firebase.messaging.message", (m) => {
     note(`message ${m.messageId ?? "(no id)"} data=${JSON.stringify(m.data ?? {})}`);
   });

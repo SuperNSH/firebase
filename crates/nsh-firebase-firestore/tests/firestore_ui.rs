@@ -1,9 +1,3 @@
-//! Headless UI tests of the Firestore pure tier: documents CRUD and the
-//! structured query, through a test-only component on a manual clock,
-//! with a stubbed network (the v1 REST calls). The mirror of
-//! crates/nsh-firebase-database/tests/database_ui.rs; native routing is
-//! pinned by in-crate tests (the facade answers from a stub host there).
-
 use std::{
     sync::Arc,
     time::{Duration, SystemTime},
@@ -18,7 +12,6 @@ use nsh_firebase_firestore::{
 use nsh_testing::{Headless, StubNetwork, StubResponse};
 use serde_json::json;
 
-/// The manual clock's start: the same wall time every test uses.
 fn clock_start() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000)
 }
@@ -30,13 +23,10 @@ fn start_with_network(root: Root, network: &Arc<StubNetwork>) -> Headless {
     Headless::start(config).unwrap()
 }
 
-/// The documents root of the demo app's endpoint (the demo options name
-/// demo-nsh).
 fn root() -> String {
     "http://127.0.0.1:18080/v1/projects/demo-nsh/databases/(default)/documents".to_owned()
 }
 
-/// Formats a snapshot the way the screens show it.
 fn show(snapshot: &DocSnapshot) -> String {
     let data = snapshot
         .data
@@ -46,12 +36,10 @@ fn show(snapshot: &DocSnapshot) -> String {
     format!("exists={} data={data}", snapshot.exists)
 }
 
-/// Formats a failed call the way the screens show it.
 fn failed(error: FirebaseError) -> String {
     error.to_string()
 }
 
-/// The data the set button writes, in the key order its test asserts.
 fn set_data() -> JsonValue {
     json!({
         "done": false,
@@ -189,8 +177,6 @@ fn FirestoreApp() -> impl IntoElement {
                     move || {
                         let fs = fs.clone();
                         spawn(async move {
-                            // An absent document deletes done: Firestore
-                            // deletes are idempotent.
                             match fs.delete_doc("ui-gone/x").await {
                                 Ok(()) => line.set("delete-missing: ok".to_owned()),
                                 Err(error) => {
@@ -334,7 +320,6 @@ fn route(method: &str, url: &str, status: u16, body: &str) -> (String, StubRespo
     (format!("{method} {url}"), response)
 }
 
-/// The body of a recorded request, which every write test asserts.
 fn request_body(body: &HttpBody) -> String {
     match body {
         HttpBody::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
@@ -342,7 +327,6 @@ fn request_body(body: &HttpBody) -> String {
     }
 }
 
-/// The one line the app shows that starts with `prefix`.
 fn line_of(app: &Headless, prefix: &str) -> String {
     let texts = app.screen().texts();
     let found = texts.iter().find(|text| text.starts_with(prefix));
@@ -366,7 +350,6 @@ fn set_then_get_round_trip_through_the_typed_values() {
     app.wait_for("text:ready").unwrap();
     app.press("id:set").unwrap();
     app.wait_for("text:set: ok").unwrap();
-    // The recorded request carries the whole typed-value document.
     let requests = network.requests();
     let patch = requests
         .iter()

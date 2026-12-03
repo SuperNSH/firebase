@@ -1,17 +1,12 @@
-// The Cloud Storage screen: a resumable upload with its progress bar fed
-// by the task's progress signal, then download and delete of the same
-// object.
 import { Scroll, Text, View, signal } from "nsh";
 import { demoStorage } from "../firebase";
 import type { UploadTask } from "nsh-firebase/storage";
 import { Button } from "../../ui/button";
 import { Progress } from "../../ui/progress";
 
-// 600_000 bytes: two full 256 KiB slices and a rest, so the bar steps.
 const PAYLOAD_LEN = 600_000;
 const OBJECT_PATH = "demo/notes.bin";
 
-// ASCII fill on purpose: the test's stub reads slice bodies as text.
 function payload(): Uint8Array {
   return new Uint8Array(PAYLOAD_LEN).fill(0x41);
 }

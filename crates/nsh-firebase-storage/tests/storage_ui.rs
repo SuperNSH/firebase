@@ -1,9 +1,3 @@
-//! Headless UI tests of storage: the resumable upload's wire traffic and
-//! progress (an interrupted-then-resumed run, pause, cancel), download
-//! with the Firebase auth header, download URLs, metadata, list paging
-//! and delete — all through a test-only component on a manual clock with
-//! the network stubbed, no real time and no real server.
-
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, SystemTime},
@@ -18,7 +12,6 @@ use nsh_firebase_core::{FirebaseOptions, initialize_app};
 use nsh_firebase_storage::{FirebaseStorage, SettableMetadata, UploadTask};
 use nsh_testing::{Headless, StubHandler, StubNetwork, StubReply, StubResponse, StubRoute, WAIT};
 
-/// `StubResponse` is `#[non_exhaustive]`: fields are set on the default.
 fn stub(status: u16, headers: Vec<(&str, String)>, body: Vec<u8>, delay: Duration) -> StubResponse {
     let mut response = StubResponse::default();
     response.status = status;
@@ -31,25 +24,19 @@ fn stub(status: u16, headers: Vec<(&str, String)>, body: Vec<u8>, delay: Duratio
     response
 }
 
-/// A failed request: no response at all (offline, a reset connection).
 fn stub_error(message: &str) -> StubResponse {
     let mut response = StubResponse::default();
     response.error = Some(message.to_owned());
     response
 }
 
-/// The session URI the start stub hands out; also what `resume` saves.
 const SESSION: &str = "http://127.0.0.1:19199/upload/session-1";
-/// The start URL the client builds for the upload path.
 const START_URL: &str =
     "http://127.0.0.1:19199/v0/b/demo-nsh.firebasestorage.app/o?name=demo%2Fbig.bin";
 const PATH: &str = "demo/big.bin";
-/// 600_000 bytes: two full 256 KiB slices and a final 75_712 one.
 const PAYLOAD_LEN: usize = 600_000;
 const OBJECT_BASE: &str = "http://127.0.0.1:19199/v0/b/demo-nsh.firebasestorage.app";
 
-/// What the fake server recorded of the session so far: the bytes it
-/// holds, each accepted slice, the fault injection and slice delay.
 #[derive(Default)]
 struct UploadProbe {
     received: Mutex<u64>,
@@ -74,8 +61,6 @@ fn body_len(request: &HttpRequest) -> usize {
     }
 }
 
-/// The session route: a `query` reports what the server holds, slices
-/// record themselves and answer active (final with metadata on the last).
 fn session_route(probe: Arc<UploadProbe>) -> StubRoute {
     let handler: StubHandler = Arc::new(move |request: HttpRequest, reply: StubReply| {
         let command = header_of(&request, "X-Goog-Upload-Command").unwrap_or_default();
@@ -109,8 +94,6 @@ fn session_route(probe: Arc<UploadProbe>) -> StubRoute {
                     reply.send(stub_error("connection reset"));
                     return;
                 }
-                // A denied finalize answers 403 with an
-                // `x-goog-upload-status: final` header: read the status first.
                 if command == "upload, finalize" && *probe.deny_finalize.lock().unwrap() {
                     reply.send(stub(
                         403,
@@ -153,7 +136,6 @@ fn session_route(probe: Arc<UploadProbe>) -> StubRoute {
     StubRoute::Handler(handler)
 }
 
-/// The object metadata a finalize hands back.
 fn metadata_document() -> String {
     r#"{"name":"demo/big.bin","bucket":"demo-nsh.firebasestorage.app","generation":"1","metageneration":"1","size":"600000","contentType":"application/octet-stream","downloadTokens":"tok-1"}"#.to_owned()
 }
@@ -189,7 +171,6 @@ fn start_app(routes: Vec<(String, StubRoute)>) -> (Headless, Arc<StubNetwork>) {
     (app, network)
 }
 
-/// Waits until a text on screen ends with `suffix` (the log line grows).
 fn wait_text(app: &mut Headless, suffix: &str) {
     app.wait_until(&format!("text ending `{suffix}`"), WAIT, |screen| {
         screen.texts().iter().any(|text| text.ends_with(suffix))
@@ -203,8 +184,6 @@ fn StorageApp() -> impl IntoElement {
     let progress_log = signal(String::from("idle"));
     let task = signal(None::<UploadTask>);
 
-    // Re-runs when the task is replaced or its progress changes; appends
-    // every transition it sees.
     effect(move || match task.get() {
         None => progress_log.set(String::from("idle")),
         Some(task) => {
@@ -246,8 +225,6 @@ fn StorageApp() -> impl IntoElement {
             view()
                 .test_id("save")
                 .on_press(move || {
-                    // What resume_upload needs saved across a process
-                    // death: the session URI the server issued.
                     let session = task_for_save.get().and_then(|task| task.session_url());
                     line_for_save.set(format!(
                         "st: session {}",
@@ -312,7 +289,6 @@ fn upload_now(task: &Signal<Option<UploadTask>>, line: Signal<String>, session: 
     });
 }
 
-/// The recorded start request must speak the exact protocol.
 #[test]
 fn upload_slices_and_reports_progress() {
     let probe = Arc::new(UploadProbe::default());
@@ -388,8 +364,6 @@ fn upload_slices_and_reports_progress() {
     assert_eq!(*probe.received.lock().unwrap(), PAYLOAD_LEN as u64);
 }
 
-/// A slice that dies mid-run leaves the session on the server; resuming
-/// by the saved id queries the offset and uploads only the rest.
 #[test]
 fn an_interrupted_upload_resumes_from_the_saved_session() {
     let probe = Arc::new(UploadProbe {
@@ -402,8 +376,6 @@ fn an_interrupted_upload_resumes_from_the_saved_session() {
     wait_text(&mut app, "finished err core/network");
     assert_eq!(*probe.received.lock().unwrap(), 256 * 1024);
 
-    // The slice landed server-side even though its answer was lost:
-    // save the session URI, then resume by it, as a restart would.
     *probe.fail_offset.lock().unwrap() = None;
     app.press("id:save").unwrap();
     app.wait_for("text:st: session http://127.0.0.1:19199/upload/session-1")
@@ -413,7 +385,6 @@ fn an_interrupted_upload_resumes_from_the_saved_session() {
     wait_text(&mut app, "finished ok demo/big.bin size=600000");
 
     let requests = network.requests();
-    // One start only; the resume opens with a query, not a session.
     assert_eq!(requests[0].url, START_URL);
     assert!(
         requests[1..].iter().all(|request| request.url != START_URL),
@@ -443,7 +414,6 @@ fn an_interrupted_upload_resumes_from_the_saved_session() {
     assert_eq!(uploads[2].1, PAYLOAD_LEN - 2 * 256 * 1024);
 }
 
-/// Pause stops after the slice in flight; resume queries and finishes.
 #[test]
 fn pause_holds_and_resume_continues() {
     let probe = Arc::new(UploadProbe {
@@ -452,12 +422,8 @@ fn pause_holds_and_resume_continues() {
     });
     let (mut app, _network) = start_app(upload_routes(Arc::clone(&probe)));
     app.press("id:upload").unwrap();
-    // The first slice is in flight; pausing stops the loop at the next
-    // boundary without it ever sending a second slice.
     app.press("id:pause").unwrap();
     wait_text(&mut app, "262144/600000 paused");
-    // Nothing is in flight any more: the clock moving alone must not
-    // advance the upload.
     app.run_for(Duration::from_secs(10)).unwrap();
     app.wait_until("the paused state holds", WAIT, |screen| {
         screen
@@ -482,7 +448,6 @@ fn pause_holds_and_resume_continues() {
     assert_eq!(*probe.received.lock().unwrap(), PAYLOAD_LEN as u64);
 }
 
-/// Cancel ends the task in `error` with the canceled code.
 #[test]
 fn cancel_ends_in_error_with_the_canceled_code() {
     let probe = Arc::new(UploadProbe {
@@ -495,7 +460,6 @@ fn cancel_ends_in_error_with_the_canceled_code() {
     app.press("id:cancel").unwrap();
     wait_text(&mut app, "error");
     wait_text(&mut app, "finished err storage/canceled");
-    // The in-flight slice still landed, and nothing more was sent.
     app.run_for(Duration::from_secs(10)).unwrap();
     assert_eq!(*probe.received.lock().unwrap(), 256 * 1024);
     assert_eq!(probe.uploads.lock().unwrap().len(), 1);
@@ -538,8 +502,6 @@ fn AuthStorageApp() -> impl IntoElement {
         )
 }
 
-/// A wired token provider puts `Authorization: Firebase <idToken>` on the
-/// request, and the bytes come back whole.
 #[test]
 fn download_carries_the_firebase_auth_header() {
     let route = (
@@ -572,7 +534,6 @@ fn ReadsApp() -> impl IntoElement {
     let app = initialize_app(FirebaseOptions::demo(), "storage-reads").unwrap();
     let storage = FirebaseStorage::new(&app).unwrap();
 
-    // Each read shows what came back, or the stable code of why not.
     let (url_line, url_storage) = (line, storage.clone());
     let (meta_line, meta_storage) = (line, storage.clone());
     let (patch_line, patch_storage) = (line, storage.clone());
@@ -713,7 +674,6 @@ fn response(status: u16, body: &str) -> StubResponse {
     stub(status, Vec::new(), body.as_bytes().to_vec(), Duration::ZERO)
 }
 
-/// The download URL comes from the metadata's first token.
 #[test]
 fn download_url_builds_from_the_metadata_tokens() {
     let (mut app, _network) = start_reads(vec![(
@@ -730,8 +690,6 @@ fn download_url_builds_from_the_metadata_tokens() {
     .unwrap();
 }
 
-/// get_metadata parses the document; update_metadata PATCHes the
-/// writable fields only and parses what comes back.
 #[test]
 fn metadata_round_trips() {
     let (mut app, network) = start_reads(vec![
@@ -766,7 +724,6 @@ fn metadata_round_trips() {
     assert_eq!(body, r#"{"contentType":"text/updated"}"#);
 }
 
-/// list() walks pages by `nextPageToken`.
 #[test]
 fn list_pages_through_the_tokens() {
     let (mut app, _network) = start_reads(vec![
@@ -786,7 +743,6 @@ fn list_pages_through_the_tokens() {
     app.wait_for("text:page1=2 next=t2 page2=1").unwrap();
 }
 
-/// delete() succeeds on 204; a missing object maps to its stable code.
 #[test]
 fn delete_succeeds_and_errors_map_to_stable_codes() {
     let (mut app, network) = start_reads(vec![
@@ -808,8 +764,6 @@ fn delete_succeeds_and_errors_map_to_stable_codes() {
     assert_eq!(requests[0].url, format!("{OBJECT_BASE}/o/demo%2Ffile.txt"));
 }
 
-/// A denied finalize (the emulator's 403, `x-goog-upload-status: final`
-/// and all) is an error, never a completion with made-up metadata.
 #[test]
 fn a_denied_finalize_is_an_error_despite_its_final_header() {
     let probe = Arc::new(UploadProbe {

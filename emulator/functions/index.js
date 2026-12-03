@@ -1,5 +1,3 @@
-// The demo project's callable functions, served by the Functions emulator
-// on 127.0.0.1:15001 only. Two shapes: an echo and an add.
 const functions = require("firebase-functions/v1");
 
 exports.ping = functions.https.onCall((data) => ({ pong: true, sent: data ?? null }));

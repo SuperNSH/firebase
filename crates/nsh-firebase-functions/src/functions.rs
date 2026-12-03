@@ -1,8 +1,3 @@
-//! The Functions API of one app: `https_callable` over the pure tier's
-//! fetch, or native routing through the `firebase.functions.call` handler
-//! the embedding host registers. `packages/nsh-firebase/src/functions`
-//! mirrors this name for name.
-
 use std::sync::Arc;
 
 use nsh_core::platform::HttpRequest;
@@ -11,29 +6,23 @@ use serde_json::Value as JsonValue;
 
 use crate::wire::{self, FunctionsConfig, FunctionsError, NATIVE_CALL, callable_url, request_body};
 
-/// Read again before every request, so a refreshed token is honored.
 pub type TokenProvider = dyn Fn() -> Option<String> + Send + Sync;
 
-/// One named callable, as `httpsCallable(name)` hands it out.
 pub struct HttpsCallable {
     functions: Functions,
     name: String,
 }
 
 impl HttpsCallable {
-    /// The callable's name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Calls the function with `data` (`Null` when absent) and resolves
-    /// to the backend's result.
     pub async fn call(&self, data: JsonValue) -> Result<JsonValue, FunctionsError> {
         self.functions.call(&self.name, data).await
     }
 }
 
-/// The Cloud Functions API of one app.
 #[derive(Clone)]
 pub struct Functions {
     project_id: String,
@@ -43,13 +32,10 @@ pub struct Functions {
 }
 
 impl Functions {
-    /// The functions of `app`, on the sandbox default: the emulator at
-    /// 127.0.0.1:15001, region us-central1.
     pub fn new(app: &Arc<FirebaseApp>) -> Self {
         Self::with_config(app, FunctionsConfig::default())
     }
 
-    /// The functions of `app` with an explicit region/emulator switch.
     pub fn with_config(app: &Arc<FirebaseApp>, config: FunctionsConfig) -> Self {
         Self {
             project_id: app.options.project_id.clone(),
@@ -59,22 +45,16 @@ impl Functions {
         }
     }
 
-    /// Routes every call through the host's `firebase.functions.call`
-    /// handler instead of fetch, per the native contract.
     pub fn with_host(mut self, host: Arc<dyn FirebaseHost>) -> Self {
         self.host = Some(host);
         self
     }
 
-    /// Supplies `Authorization: Bearer <idToken>` for callables that
-    /// check auth (the SDK's context header).
     pub fn with_auth(mut self, auth: impl Fn() -> Option<String> + Send + Sync + 'static) -> Self {
         self.auth = Some(Arc::new(auth));
         self
     }
 
-    /// Points calls at the Functions emulator (the SDK's
-    /// `connectFunctionsEmulator`); a missing host is 127.0.0.1.
     pub fn connect_emulator(&mut self, host: Option<&str>, port: u16) {
         self.config.emulator = Some(EmulatorEndpoint {
             host: host.map(str::to_owned),
@@ -82,12 +62,10 @@ impl Functions {
         });
     }
 
-    /// The URL a call to `name` would use right now.
     pub fn callable_url(&self, name: &str) -> String {
         callable_url(&self.config, &self.project_id, name)
     }
 
-    /// `httpsCallable(name)`: the callable reference.
     pub fn https_callable(&self, name: impl Into<String>) -> HttpsCallable {
         HttpsCallable {
             functions: self.clone(),
@@ -95,8 +73,6 @@ impl Functions {
         }
     }
 
-    /// Calls `name` with `data`: through the host handler when one is
-    /// wired ("when the host answers"), otherwise a plain POST.
     pub async fn call(&self, name: &str, data: JsonValue) -> Result<JsonValue, FunctionsError> {
         match &self.host {
             Some(host) => call_through_host(host, name, data).await,
@@ -109,8 +85,6 @@ impl Functions {
         name: &str,
         data: JsonValue,
     ) -> Result<JsonValue, FunctionsError> {
-        // The POST must run on the engine thread: that is where fetch
-        // lives, and capabilities.network gates the host.
         let mut request =
             HttpRequest::post(self.callable_url(name), request_body(&data).into_bytes())
                 .header("Content-Type", "application/json");
@@ -124,9 +98,6 @@ impl Functions {
     }
 }
 
-/// The native contract (coordinator-fixed): the handler takes
-/// `{name, data}` and answers `{result}`; a refusal or a handler without
-/// a result surfaces as its mapped error.
 async fn call_through_host(
     host: &Arc<dyn FirebaseHost>,
     name: &str,
@@ -162,7 +133,6 @@ mod tests {
         .unwrap()
     }
 
-    /// Records calls and answers them from a canned table.
     #[derive(Default)]
     struct RecordingHost {
         calls: Mutex<Vec<(String, JsonValue)>>,

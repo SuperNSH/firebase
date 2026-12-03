@@ -1,6 +1,3 @@
-// The shared error type and the stable codes, mirroring
-// crates/nsh-firebase-core/src/error.rs name for name.
-
 export const CODES = {
   accessDenied: "core/access-denied",
   hostError: "core/host-error",
@@ -30,9 +27,6 @@ const STABLE_BY_NATIVE: Record<string, string> = {
   ETIMEDOUT: CODES.timeout,
 };
 
-// Maps a platform failure (a refused host call or fetch, a handler that
-// threw, no host) to its stable code, keeping the platform's message. An
-// unknown platform code stays recorded, as Rust's from_host_code keeps it.
 export function toFirebaseError(thrown: unknown): FirebaseError {
   if (thrown instanceof FirebaseError) return thrown;
   const code = (thrown as { code?: string } | null)?.code;

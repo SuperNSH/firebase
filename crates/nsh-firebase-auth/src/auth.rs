@@ -1,10 +1,3 @@
-//! The auth itself: `AuthUser`, `Credential` and [`Auth`]. Every network
-//! method is an async fn the app drives on the engine thread (`spawn` in
-//! a component's handler): that is where the engine's `fetch` and clock
-//! live, and the clock is what [`Auth::refresh_due`] compares against.
-//! The TypeScript package `packages/nsh-firebase/src/auth` mirrors this
-//! behavior name for name, down to the persisted JSON.
-
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -24,13 +17,8 @@ use crate::error::{
 use crate::store::{KeyValueStore, StoredSession, store_key};
 use crate::wire::{identity_request, parse_session_reply, refresh_request, uid_from_id_token};
 
-/// Refreshing starts this long before expiry, like the Firebase SDKs'
-/// five-minute margin.
 pub const REFRESH_MARGIN_MS: u64 = 5 * 60 * 1000;
 
-/// The signed-in user. `expires_at_ms` and `next_refresh_at_ms` are
-/// absolute wall-clock milliseconds (`unix_ms` on the app's clock, so a
-/// manual clock moves them only when the test moves it).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthUser {
     pub uid: String,
@@ -56,21 +44,13 @@ impl From<StoredSession> for AuthUser {
     }
 }
 
-/// What [`Auth::sign_in_with_credential`] accepts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Credential {
-    /// Email and password (`accounts:signInWithPassword`).
     Password { email: String, password: String },
-    /// A custom token the project's backend minted
-    /// (`accounts:signInWithCustomToken`).
     CustomToken(String),
-    /// An ID token minted by another library for this project
-    /// (`accounts:verifyCustomToken`).
     IdToken(String),
 }
 
-/// Clears its flag however the refresh ends, including a dropped (cancelled)
-/// future: nothing can leave the single-flight flag stuck.
 struct RefreshGuard<'a> {
     flag: &'a AtomicBool,
 }
@@ -94,10 +74,6 @@ impl Drop for RefreshGuard<'_> {
     }
 }
 
-/// The auth for one app. Create it where an owner exists (a component's
-/// body): the `currentUser` signal outlives that component either way —
-/// it is created under its own root, and `restore` reads the store once
-/// here, before the first frame.
 pub struct Auth {
     app: Arc<nsh_firebase_core::FirebaseApp>,
     store: Arc<dyn KeyValueStore>,
@@ -118,8 +94,6 @@ impl std::fmt::Debug for Auth {
 
 impl Auth {
     pub fn new(app: Arc<nsh_firebase_core::FirebaseApp>, store: Arc<dyn KeyValueStore>) -> Self {
-        // The root is never disposed: an Auth handed around the app must
-        // not lose its signal when the component that made it is replaced.
         let (_owner, user) = create_root(|| signal(None::<AuthUser>));
         let auth = Self {
             app,
@@ -133,26 +107,18 @@ impl Auth {
         auth
     }
 
-    /// The `currentUser` signal, `None` while signed out. A binding that
-    /// reads it updates through every sign-in, refresh and sign-out.
     pub fn user(&self) -> Signal<Option<AuthUser>> {
         self.user
     }
 
-    /// The user right now, if one is signed in.
     pub fn current_user(&self) -> Option<AuthUser> {
         self.user.get()
     }
 
-    /// Whether the initial restore finished. `Auth::new` restores, so this
-    /// is `true` from the first read (the TSX `authStateReady` resolves the
-    /// same way; its storage is async, so the promise still matters there).
     pub fn state_ready(&self) -> bool {
         self.ready.load(Ordering::Acquire)
     }
 
-    /// Re-reads the store into `currentUser`. A record the other tier (or
-    /// an older launch) wrote restores too; a corrupt one is signed out.
     pub fn restore(&self) {
         let user = self
             .store
@@ -164,7 +130,6 @@ impl Auth {
         self.ready.store(true, Ordering::Release);
     }
 
-    /// Creates the account (`accounts:signUp`) and signs in with it.
     pub async fn create_user_with_email_and_password(
         &self,
         email: &str,
@@ -181,7 +146,6 @@ impl Auth {
         self.adopt(session, false)
     }
 
-    /// Signs in with email and password (`accounts:signInWithPassword`).
     pub async fn sign_in_with_email_and_password(
         &self,
         email: &str,
@@ -198,9 +162,6 @@ impl Auth {
         self.adopt(session, false)
     }
 
-    /// Signs in anonymously: `accounts:signUp` with no email and no
-    /// password, the shape the docs give anonymous sign-up (and the
-    /// emulator serves); there is no `accounts:signInAnonymously`.
     pub async fn sign_in_anonymously(&self) -> Result<AuthUser, FirebaseError> {
         let session = self
             .post_identity("accounts:signUp", &json!({ "returnSecureToken": true }))
@@ -208,8 +169,6 @@ impl Auth {
         self.adopt(session, true)
     }
 
-    /// Exchanges a custom token for a session
-    /// (`accounts:signInWithCustomToken`).
     pub async fn sign_in_with_custom_token(&self, token: &str) -> Result<AuthUser, FirebaseError> {
         require_text(token, "token")?;
         let session = self
@@ -221,9 +180,6 @@ impl Auth {
         self.adopt(session, false)
     }
 
-    /// Signs in with a credential: a password pair, a custom token, or an
-    /// ID token another library minted for this project (sent to
-    /// `accounts:verifyCustomToken`).
     pub async fn sign_in_with_credential(
         &self,
         credential: &Credential,
@@ -246,26 +202,15 @@ impl Auth {
         }
     }
 
-    /// Whether the current user's token reaches its refresh point on the
-    /// clock's time now. The schedule-check: call it whenever the app
-    /// chooses (on start, on a screen, on a timer it owns) and
-    /// [`Auth::refresh_now`] when it answers `true`.
     pub fn refresh_due(&self) -> bool {
         self.current_user()
             .is_some_and(|user| now_ms() >= user.next_refresh_at_ms)
     }
 
-    /// When the next refresh is due, in wall-clock milliseconds; `None`
-    /// while signed out.
     pub fn next_refresh_at_ms(&self) -> Option<u64> {
         self.current_user().map(|user| user.next_refresh_at_ms)
     }
 
-    /// Refreshes now (`securetoken.googleapis.com/v1/token`), whatever the
-    /// schedule says. One runs at a time: a second concurrent call rejects
-    /// with `auth/refresh-in-progress`. A session the server has lost
-    /// (`auth/user-token-expired`, `auth/invalid-refresh-token`,
-    /// `auth/user-not-found`) signs the user out: it cannot recover.
     pub async fn refresh_now(&self) -> Result<AuthUser, FirebaseError> {
         let _guard = RefreshGuard::acquire(&self.refreshing)?;
         let current = self.current_user().ok_or_else(|| {
@@ -280,8 +225,6 @@ impl Auth {
             }
             other => other?,
         };
-        // The refresh reply names no email and may name no uid and no new
-        // refresh token; those carry over from the session it renewed.
         let uid = session
             .local_id
             .or_else(|| uid_from_id_token(&session.id_token))
@@ -306,13 +249,10 @@ impl Auth {
         Ok(user)
     }
 
-    /// Signs out: the signal clears and the record leaves the store.
-    /// These providers have nothing to revoke server-side.
     pub fn sign_out(&self) {
         self.set_user(None);
     }
 
-    /// Puts a fresh session in the signal and the store.
     fn adopt(
         &self,
         session: crate::wire::Session,
@@ -366,8 +306,6 @@ impl Auth {
         request: nsh_core::platform::HttpRequest,
         accept_access_token: bool,
     ) -> Result<crate::wire::Session, FirebaseError> {
-        // A transport failure keeps the core's stable codes; only a
-        // server reply maps to an auth code.
         let response = send(request).await?;
         if !response.ok() {
             let status = response.status();
@@ -418,8 +356,6 @@ fn require_text(value: &str, what: &str) -> Result<(), FirebaseError> {
 }
 
 fn now_ms() -> u64 {
-    // The engine thread's clock: a manual one in tests, so this never
-    // moves on its own there.
     unix_ms().max(0.0) as u64
 }
 
@@ -451,7 +387,6 @@ mod tests {
             };
             assert_eq!(second, REFRESH_IN_PROGRESS);
         }
-        // Dropping the first guard cleared the flag: a refresh can start.
         RefreshGuard::acquire(&flag).unwrap();
     }
 }

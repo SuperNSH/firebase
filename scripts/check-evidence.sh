@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The evidence manifest the final smoke checks: every listed file must
-# exist and be non-empty, and the PNG minimums must hold. Fails with a
-# MISSING list.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"

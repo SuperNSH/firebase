@@ -1,14 +1,6 @@
-// Headless tests of the auth flows: every step goes through the exercise
-// UI on a manual clock (no real time) and a stubbed network (no real
-// requests), with the wire replies the emulator and the real services
-// give. Mirrors crates/nsh-firebase-auth/tests/auth_ui.rs. The sandbox
-// run against the live emulator suite is tests/emulator/auth.sandbox.test.tsx,
-// run by scripts/test-emulator.sh only.
 import { describe, expect, open, test } from "nsh/test";
 import type { App, StubRequest } from "nsh/test";
 
-// The manual clock's fixed instant; every expected timestamp derives
-// from it.
 const T0 = 1_767_258_000_000;
 const SIGN_UP_URL =
   "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-nsh-fake-api-key";
@@ -22,12 +14,8 @@ const REFRESH_URL =
   "http://127.0.0.1:19099/securetoken.googleapis.com/v1/token?key=demo-nsh-fake-api-key";
 const STORE_KEY = "nsh.firebase.auth.[DEFAULT]";
 
-// The entry is this file's neighbor; the app root stays the package
-// (its nsh.json), which the entry's parent directory decides.
 const ENTRY = "./auth-app.tsx";
 
-// A stub reply: error (no response at all) instead of a body means the
-// request fails, which is what the network-refused test hands out.
 interface Route {
   status: number;
   body?: string;
@@ -60,8 +48,6 @@ function wireError(wire: string): Route {
   };
 }
 
-// A JWT whose payload carries the claims; the code under test reads only
-// the payload, so header and signature are fixed text.
 function jwt(claims: Record<string, unknown>): string {
   const table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
   const encode = (text: string): string => {
@@ -102,14 +88,11 @@ describe("auth", () => {
       "text:user: uid-1 email=demo@demo-nsh.test anon=false token=id-token-1 refresh=refresh-1 " +
         `expires=${T0 + 3_600_000} next=${T0 + 3_600_000 - 300_000}`,
     );
-    // What the flow sent: JSON with returnSecureToken, the API key in the
-    // query, the emulator path under the base URL.
     const sent = sentRequests(app);
     expect(sent.length).toBe(1);
     expect(sent[0]).toMatch(`POST ${SIGN_UP_URL} `);
     expect(sent[0]).toMatch('"email":"demo@demo-nsh.test"');
     expect(sent[0]).toMatch('"returnSecureToken":true');
-    // The record the store now holds is what a later launch restores.
     await app.press("id:reauth");
     await app.waitFor(
       "text:restored: user: uid-1 email=demo@demo-nsh.test anon=false token=id-token-1 refresh=refresh-1 " +
@@ -158,7 +141,6 @@ describe("auth", () => {
     );
     const sent = sentRequests(app);
     expect(sent.length).toBe(1);
-    // The anonymous shape: returnSecureToken only, no credentials.
     expect(sent[0]).toMatch('"returnSecureToken":true');
     expect(sent[0].includes("password")).toBe(false);
   });
@@ -173,7 +155,6 @@ describe("auth", () => {
     });
     await app.press("id:custom");
     await app.waitFor("text:custom: ok custom-uid");
-    // No email on a custom-token session: the uid came from the sub claim.
     await app.waitFor(
       `text:user: custom-uid email=none anon=false token=${token} refresh=custom-refresh ` +
         `expires=${T0 + 3_600_000} next=${T0 + 3_600_000 - 300_000}`,
@@ -216,8 +197,6 @@ describe("auth", () => {
     });
     await app.press("id:signin");
     await app.waitFor("text:signin: ok uid-1");
-    // The schedule-check: not due at once, due once the clock moves past
-    // the stored absolute refresh time (55 minutes after sign-in).
     await app.press("id:due");
     await app.waitFor("text:due: false");
     app.clock?.setSystemTime(T0 + 3_300_000);
@@ -249,9 +228,6 @@ describe("auth", () => {
     await app.waitFor(
       "text:refresh: auth/user-token-expired: the session expired server-side; sign in again (TOKEN_EXPIRED)",
     );
-    // The session cannot recover, so the user is gone from the signal,
-    // the store (a reauth restores nothing), and a further refresh has
-    // nothing to work with.
     await app.waitFor("text:user: none");
     expect(app.storage()[STORE_KEY]).toBeUndefined();
     await app.press("id:refresh-now");
@@ -263,8 +239,6 @@ describe("auth", () => {
       [`POST ${SIGN_IN_URL}`]: () => ({ status: 200, error: "the connection was reset" }),
     });
     await app.press("id:signin");
-    // The stable code is what the facade owns; the message carries the
-    // engine's own failure wording (the Rust stub delivers it raw).
     await app.waitFor("text:signin: core/network: Network request failed: the connection was reset");
   });
 
@@ -274,13 +248,11 @@ describe("auth", () => {
     });
     await app.press("id:signin");
     await app.waitFor("text:signin: ok uid-1");
-    // The record is in the app's storage while signed in.
     expect(app.storage()[STORE_KEY]).toMatch('"uid":"uid-1"');
     await app.press("id:signout");
     await app.waitFor("text:signed out");
     await app.waitFor("text:user: none");
     expect(app.storage()[STORE_KEY]).toBeUndefined();
-    // The record left the store with it.
     await app.press("id:reauth");
     await app.waitFor("text:restored: user: none");
     await app.press("id:refresh-now");
@@ -288,8 +260,6 @@ describe("auth", () => {
   });
 
   test("a second auth restores the record another tier wrote", async () => {
-    // The camelCase record the Rust side writes, handed to this side
-    // verbatim: either tier restores the other's session record.
     const app = await started({}, {
       [STORE_KEY]: JSON.stringify({
         v: 1,
@@ -309,8 +279,6 @@ describe("auth", () => {
   });
 
   test("expiresIn parses like the Rust u64: plus sign and u64 ceiling", async () => {
-    // "+3600" is a valid u64 FromStr parse; the safe-integer guard
-    // rejected it.
     const plus = await started({
       [`POST ${SIGN_IN_URL}`]: () => ({
         status: 200,
@@ -328,7 +296,6 @@ describe("auth", () => {
         `expires=${T0 + 3_600_000} next=${T0 + 3_600_000 - 300_000}`,
     );
 
-    // Exactly u64::MAX is valid in Rust too.
     const max = await started({
       [`POST ${SIGN_IN_URL}`]: () => ({
         status: 200,
@@ -343,7 +310,6 @@ describe("auth", () => {
     await max.press("id:signin");
     await max.waitFor("text:signin: ok uid-max");
 
-    // One past the ceiling is an invalid response, as the Rust parse is.
     const over = await started({
       [`POST ${SIGN_IN_URL}`]: () => ({
         status: 200,
@@ -362,18 +328,12 @@ describe("auth", () => {
   });
 
   test("a seeded null record restores as signed out, not a crash", async () => {
-    // decodeSession("null") must read as a corrupt record: the reauth's
-    // authStateReady resolves and the line lands only when restore did
-    // not throw.
     const app = await started({}, { [STORE_KEY]: "null" });
     await app.press("id:reauth");
     await app.waitFor("text:restored: user: none");
   });
 
   test("a deleted user signs out on refresh", async () => {
-    // USER_NOT_FOUND reaches refresh only from Secure Token, where it
-    // means the account was deleted server-side: the session cannot
-    // recover, so the user must not stay signed in.
     const app = await started({
       [`POST ${SIGN_IN_URL}`]: () => okSession("id-token-1", "refresh-1", "demo@demo-nsh.test", "uid-1"),
       [`POST ${REFRESH_URL}`]: () => wireError("USER_NOT_FOUND"),
@@ -396,8 +356,6 @@ describe("auth", () => {
   });
 
   test("a record with a negative timestamp restores as signed out", async () => {
-    // The Rust read is as_u64: a negative (or fractional) timestamp is a
-    // corrupt record, not a signed-in user.
     const app = await started({}, {
       [STORE_KEY]: JSON.stringify({
         v: 1,
@@ -456,8 +414,6 @@ describe("auth", () => {
   test("sign up refuses an already registered email", async () => {
     const app = await started({ [`POST ${SIGN_UP_URL}`]: () => wireError("EMAIL_EXISTS") });
     await app.press("id:signup");
-    // The app prints "exists" only when the error carried the stable
-    // auth/email-already-in-use code, so this still pins the mapping.
     await app.waitFor("text:signup: exists");
     await app.waitFor("text:user: none");
   });

@@ -1,15 +1,9 @@
-//! The clock the cache's expiry reads. Production gets [`SystemClock`];
-//! tests get [`ManualClock`], so a token expires only when the test moves
-//! time past it and no real time passes.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Milliseconds since the Unix epoch, as the cache sees them.
 pub trait Clock: Send + Sync {
     fn now_ms(&self) -> u64;
 }
 
-/// The real clock.
 pub struct SystemClock;
 
 impl Clock for SystemClock {
@@ -21,7 +15,6 @@ impl Clock for SystemClock {
     }
 }
 
-/// A clock the test moves: starts at `start_ms`, moved by [`Self::advance`].
 pub struct ManualClock(AtomicU64);
 
 impl ManualClock {
@@ -29,8 +22,6 @@ impl ManualClock {
         Self(AtomicU64::new(start_ms))
     }
 
-    /// Moves the clock forward; backward is refused so a test cannot
-    /// unknowingly un-expire a token.
     pub fn advance(&self, ms: u64) {
         self.0.fetch_add(ms, Ordering::SeqCst);
     }

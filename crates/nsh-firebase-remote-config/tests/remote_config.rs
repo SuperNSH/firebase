@@ -1,10 +1,3 @@
-//! Headless integration tests of the public remote-config surface: the
-//! defaults map, typed reads, a realistic template fetched through a
-//! stubbed transport (a JSON string standing in for a network body), the
-//! honest pure-tier refusal, and the native tier's wire shapes. No real
-//! network and no real time: the transport is a stub and the clock is
-//! manual.
-
 use std::{
     collections::BTreeMap,
     future::Future,
@@ -22,9 +15,6 @@ use nsh_firebase_remote_config::{
     NativeRemoteConfig, RemoteConfig, Transport, UNAVAILABLE, parse_template,
 };
 
-/// A realistic template document, the REST `RemoteConfig` shape: two
-/// conditions, five parameters (default, conditional, `useInAppDefault`
-/// and a dynamic value), one parameter group, and a version block.
 const REALISTIC_TEMPLATE: &str = r#"{
   "conditions": [
     {"name": "ios_users", "expression": "device.os == 'ios'", "tagColor": "BLUE"},
@@ -56,7 +46,6 @@ const REALISTIC_TEMPLATE: &str = r#"{
   }
 }"#;
 
-/// Serves the template body a "network" delivered, like a fetch would.
 struct StubbedTransport {
     body: String,
 }
@@ -154,7 +143,6 @@ fn typed_gets_coerce_over_the_defaults() {
         "the web SDK's truthy spellings"
     );
     assert_eq!(config.get_number("tip_amount"), 10.0);
-    // Missing and unparseable values fall back like the SDKs do.
     assert_eq!(config.get_string("missing"), "");
     assert!(!config.get_boolean("missing"));
     assert_eq!(config.get_number("missing"), 0.0);
@@ -177,8 +165,6 @@ fn a_realistic_template_document_parses() {
         template.parameters["welcome_message"].conditional_values["ios_users"],
         "Welcome, iOS user"
     );
-    // The client evaluates no conditions, so defaults resolve; the
-    // `useInAppDefault` and dynamic defaults stay unset.
     assert_eq!(
         template.resolved_values(),
         BTreeMap::from([
@@ -252,8 +238,6 @@ async fn fetch_and_activate_without_a_transport_rejects_with_the_documented_code
             .message
             .contains("firebaseremoteconfig.googleapis.com")
     );
-    // Nothing was fetched and nothing is pretended: no template, no
-    // fetch time, the RNFB initial status.
     assert_eq!(config.last_fetch_status(), NO_FETCH_YET);
     assert_eq!(config.last_fetch_time_ms(), None);
 }
@@ -296,7 +280,6 @@ async fn a_corrupt_template_body_rejects_with_the_template_code() {
     assert_eq!(config.last_fetch_status(), FETCH_FAILURE);
 }
 
-/// Records every `call` with its args, answering per handler name.
 #[derive(Default)]
 struct RecordingHost {
     answers: BTreeMap<String, JsonValue>,
@@ -363,8 +346,6 @@ async fn native_routing_asserts_the_contract_wire_calls() {
         native.get("welcome_message").await.unwrap().as_deref(),
         Some("host value")
     );
-    // The stub answers every key with the same value; the typed reads
-    // coerce whatever the wire carried.
     assert_eq!(
         native.get_string("missing_key").await.unwrap(),
         "host value"

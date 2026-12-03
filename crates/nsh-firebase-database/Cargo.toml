@@ -13,8 +13,6 @@ keywords = ["nsh", "firebase", "realtime-database", "sse"]
 nsh-core = { workspace = true }
 nsh-engine = { workspace = true }
 nsh-firebase-core = { workspace = true }
-# preserve_order keeps a queried get()'s children in the order the query
-# sorted them; without it serde_json's BTreeMap re-sorts keys lexicographically.
 serde_json = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]

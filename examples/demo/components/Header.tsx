@@ -1,4 +1,3 @@
-// The page's header on the desktops and the web; iOS and Android show the system's, from the page's title.
 import { Text, View } from "nsh";
 import { nav } from "../nav";
 import { Button } from "../ui/button";

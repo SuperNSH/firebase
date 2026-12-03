@@ -1,22 +1,13 @@
-// The demo's styled layer: one wrapper per base component shape, theme tokens only.
-
 use nsh_base::{button, progress, theme};
 use nsh_core::{element::FontWeight, prelude::*};
 
-/// How loud a control is.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Variant {
-    /// The one emphasized commitment of a decision area.
     Primary,
-    /// A clear boundary with less emphasis.
     Outline,
-    /// A quiet row or toolbar action.
     Ghost,
 }
 
-/// The app's button: wrap once, use everywhere; the label color pairs
-/// with the variant. Tests find it by `role:button[label]`: a component
-/// element takes no test id from its caller.
 pub fn app_button(
     label: &'static str,
     variant: Variant,
@@ -58,7 +49,6 @@ pub fn app_button(
         )
 }
 
-/// A quiet full-width row of the index: title, one line of detail, a chevron.
 pub fn index_row(
     title: &'static str,
     detail: &'static str,
@@ -95,7 +85,6 @@ pub fn index_row(
         .child(text("›").text_color(move || theme().muted_foreground))
 }
 
-/// The app's progress bar: track and indicator styled once.
 pub fn app_progress(value: impl IntoReactive<f32> + 'static) -> impl IntoElement {
     progress()
         .value(value)

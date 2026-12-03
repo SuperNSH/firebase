@@ -1,4 +1,3 @@
-// The shell: the root, the theme's background and the navigation stack. Product screens land in the second pass.
 import { mount, View } from "nsh";
 import { NavPage, NavStack } from "nsh/base";
 import { Header } from "./components/Header";

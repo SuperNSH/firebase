@@ -1,9 +1,3 @@
-//! Headless UI tests of the auth flows: every step goes through a test
-//! component on a manual clock (no real time) and a stubbed network (no
-//! real requests), with the wire replies the emulator and the real
-//! services give. The sandbox run against the live emulator suite is
-//! `tests/emulator_auth.rs`, run by scripts/test-emulator.sh only.
-
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -17,8 +11,6 @@ use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
 use nsh_testing::{Headless, StubNetwork, StubResponse, StubRoute};
 use serde_json::json;
 
-/// The manual clock's fixed instant; every expected timestamp below
-/// derives from it.
 const T0_MS: u64 = 1_767_258_000;
 const SIGN_UP_URL: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-nsh-fake-api-key";
 const SIGN_IN_URL: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-nsh-fake-api-key";
@@ -66,8 +58,6 @@ fn ok_session(id_token: &str, refresh_token: &str, email: &str, uid: &str) -> St
     )
 }
 
-/// Records each request's method, URL and body while answering with
-/// `response`, so a test can assert what the flow sent.
 type RequestLog = Arc<Mutex<Vec<String>>>;
 
 fn recording_route(log: &RequestLog, response: StubResponse) -> StubRoute {
@@ -93,8 +83,6 @@ fn empty_routes() -> StubNetwork {
     StubNetwork::new(Vec::<(String, StubResponse)>::new())
 }
 
-/// A JWT whose payload carries `claims`; the code under test reads only
-/// the payload, so header and signature are fixed text.
 fn jwt(claims: &JsonValue) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     fn encode(bytes: &[u8]) -> String {
@@ -120,8 +108,6 @@ fn jwt(claims: &JsonValue) -> String {
     format!("header.{}.signature", encode(claims.to_string().as_bytes()))
 }
 
-/// The store the restore component reads; its test seeds it before
-/// starting the engine, as a previous launch would have written it.
 static RESTORE_STORE: OnceLock<Arc<MemoryStore>> = OnceLock::new();
 
 fn start(root: Root, network: StubNetwork) -> Headless {
@@ -154,9 +140,6 @@ fn describe(result: Result<AuthUser, FirebaseError>) -> String {
     }
 }
 
-/// One exercise component: a button per flow, one result line, and the
-/// currentUser signal as a text. Every flow runs in `spawn`, as an app's
-/// handlers would.
 #[component]
 fn AuthApp() -> impl IntoElement {
     let app = initialize_app(FirebaseOptions::demo(), "auth-ui").unwrap();
@@ -175,9 +158,6 @@ fn AuthApp() -> impl IntoElement {
                     .await;
                 let text = match outcome {
                     Ok(user) => format!("signup: ok {}", user.uid),
-                    // "exists", what the sandbox run falls through to
-                    // sign-in on; the code decides, so the mapping stays
-                    // pinned either way.
                     Err(error) if error.code == "auth/email-already-in-use" => {
                         "signup: exists".to_owned()
                     }
@@ -262,9 +242,6 @@ fn AuthApp() -> impl IntoElement {
             line.set("signed out".to_owned());
         }
     };
-    // Restore-on-init: a fresh Auth over the same store, what the app's
-    // next launch does. Sync, so no spawn; the store read must already
-    // have happened by the time the line renders.
     let reauth = {
         let (store, restored) = (Arc::clone(&store), restored);
         move || {
@@ -280,8 +257,6 @@ fn AuthApp() -> impl IntoElement {
     view()
         .flex_1()
         .gap_1()
-        // The user line re-renders through every sign-in, refresh and
-        // sign-out because it reads the currentUser signal.
         .child(text(move || user_line(auth.current_user().as_ref())))
         .child(text(move || line.get()))
         .child(text(move || restored.get()))
@@ -342,8 +317,6 @@ fn AuthApp() -> impl IntoElement {
         )
 }
 
-/// Restore-on-init from a record a previous launch (or the TypeScript
-/// tier) wrote, seeded by the test.
 #[component]
 fn RestoreApp() -> impl IntoElement {
     let store = RESTORE_STORE.get().expect("seeded store").clone();
@@ -376,15 +349,12 @@ fn sign_up_signs_in_and_persists_the_record_on_the_manual_clock() {
     assert!(app.shows("user: none"));
     app.press("id:signup").unwrap();
     app.wait_for("text:signup: ok uid-1").unwrap();
-    // T0 + 3600 s minus the five-minute margin, on the manual clock.
     app.wait_for(&format!(
         "text:user: uid-1 email=demo@demo-nsh.test anon=false token=id-token-1 refresh=refresh-1 expires={} next={}",
         T0_MS * 1000 + 3_600_000,
         T0_MS * 1000 + 3_600_000 - 300_000,
     ))
     .unwrap();
-    // What the flow sent: JSON with returnSecureToken, the API key in the
-    // query, the emulator path under the base URL.
     let sent = requests(&log);
     assert_eq!(sent.len(), 1);
     assert!(
@@ -402,7 +372,6 @@ fn sign_up_signs_in_and_persists_the_record_on_the_manual_clock() {
         "{}",
         sent[0]
     );
-    // The record the store now holds is the one a later launch restores.
     app.press("id:reauth").unwrap();
     app.wait_for(
         "text:restored: user: uid-1 email=demo@demo-nsh.test anon=false token=id-token-1 refresh=refresh-1 expires=1767261600000 next=1767261300000",
@@ -474,7 +443,6 @@ fn anonymous_sign_in_sends_no_email_and_no_password() {
         .unwrap();
     let sent = requests(&log);
     assert_eq!(sent.len(), 1);
-    // The anonymous shape: returnSecureToken only, no credentials.
     assert!(
         sent[0].contains(r#""returnSecureToken":true"#),
         "{}",
@@ -503,8 +471,6 @@ fn a_custom_token_signs_in_with_the_uid_from_the_token_claims() {
     assert!(app.shows("user: none"));
     app.press("id:custom").unwrap();
     app.wait_for("text:custom: ok custom-uid").unwrap();
-    // No email on a custom-token session: the uid came from the token's
-    // sub claim, and the expiry sits on the manual clock.
     let token = jwt(&claims);
     app.wait_for(&format!(
         "text:user: custom-uid email=none anon=false token={token} refresh=custom-refresh expires=1767261600000 next=1767261300000",
@@ -575,8 +541,6 @@ fn the_refresh_schedule_follows_the_moved_clock() {
     app.press("id:signin").unwrap();
     app.wait_for("text:signin: ok uid-1").unwrap();
 
-    // The schedule-check: not due at once, due once the clock moves past
-    // the stored absolute refresh time (55 minutes after sign-in).
     app.press("id:due").unwrap();
     app.wait_for("text:due: false").unwrap();
     app.set_system_time(t0() + Duration::from_secs(3_300))
@@ -625,9 +589,6 @@ fn a_lost_session_maps_to_user_token_expired_and_signs_out() {
         "text:refresh: auth/user-token-expired: the session expired server-side; sign in again (TOKEN_EXPIRED)",
     )
     .unwrap();
-    // The session cannot recover, so the user is gone from the signal,
-    // the store (a reauth restores nothing), and a further refresh has
-    // nothing to work with.
     app.first_render().unwrap();
     assert!(app.shows("user: none"));
     app.press("id:reauth").unwrap();
@@ -666,7 +627,6 @@ fn sign_out_clears_the_signal_and_the_store() {
     app.wait_for("text:signed out").unwrap();
     app.first_render().unwrap();
     assert!(app.shows("user: none"));
-    // The record left the store with it.
     app.press("id:reauth").unwrap();
     app.wait_for("text:restored: user: none").unwrap();
     app.press("id:refresh-now").unwrap();
@@ -676,8 +636,6 @@ fn sign_out_clears_the_signal_and_the_store() {
 
 #[test]
 fn a_second_auth_restores_the_record_another_tier_wrote() {
-    // The camelCase record the TypeScript side writes, handed to the Rust
-    // side verbatim: either tier restores the other's session record.
     RESTORE_STORE
         .set(Arc::new(MemoryStore::seeded([(
             STORE_KEY.to_owned(),
@@ -698,8 +656,6 @@ fn sign_up_refuses_an_already_registered_email() {
     app.first_render().unwrap();
     assert!(app.shows("user: none"));
     app.press("id:signup").unwrap();
-    // "exists" prints only when the error carried the stable
-    // auth/email-already-in-use code, so this still pins the mapping.
     app.wait_for("text:signup: exists").unwrap();
     app.first_render().unwrap();
     assert!(app.shows("user: none"));
@@ -707,9 +663,6 @@ fn sign_up_refuses_an_already_registered_email() {
 
 #[test]
 fn a_deleted_user_signs_out_on_refresh() {
-    // USER_NOT_FOUND reaches refresh only from Secure Token, where it
-    // means the account was deleted server-side: the session cannot
-    // recover, so the user must not stay signed in.
     let network = StubNetwork::new([
         (
             format!("POST {SIGN_IN_URL}"),

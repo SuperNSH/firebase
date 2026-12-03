@@ -1,11 +1,3 @@
-//! The remote-config clients. [`RemoteConfig`] is the pure tier:
-//! defaults, typed reads, template activation through a caller-supplied
-//! [`Transport`], and an honest refusal to fetch without one.
-//! [`NativeRemoteConfig`] calls the same work through the
-//! `firebase.remote-config.*` handlers an embedding host registers. The
-//! TypeScript package `packages/nsh-firebase/src/remote-config` mirrors
-//! this behavior name for name.
-
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value as JsonValue;
@@ -19,32 +11,23 @@ use crate::{
     transport::Transport,
 };
 
-/// The `firebase.remote-config.*` handler names the native areas
-/// register; [`NativeRemoteConfig`] calls exactly these.
 pub const NATIVE_SET_DEFAULTS: &str = "firebase.remote-config.setDefaults";
 pub const NATIVE_GET_DEFAULTS: &str = "firebase.remote-config.getDefaults";
 pub const NATIVE_FETCH_AND_ACTIVATE: &str = "firebase.remote-config.fetchAndActivate";
 pub const NATIVE_GET: &str = "firebase.remote-config.get";
 
-/// The fetch statuses, RNFB's `LastFetchStatus` spellings.
 pub const NO_FETCH_YET: &str = "no_fetch_yet";
 pub const FETCH_SUCCESS: &str = "success";
 pub const FETCH_FAILURE: &str = "failure";
 
-/// The truthy spellings the web SDK's `asBoolean` accepts, lowercased.
 const SDK_BOOL_TRUE: [&str; 6] = ["1", "true", "t", "yes", "y", "on"];
 
-/// What `fetch_and_activate` resolves to; `last_fetch_status` mirrors
-/// the client's own status after the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchAndActivateResult {
     pub activated: bool,
     pub last_fetch_status: String,
 }
 
-/// The pure tier's client. Reads resolve the activated template values
-/// first, then the app defaults; anything else is unset. State is
-/// in-memory only — nothing here persists across a process restart.
 pub struct RemoteConfig {
     transport: Option<Arc<dyn Transport>>,
     clock: Arc<dyn Clock>,
@@ -73,8 +56,6 @@ impl ConfigState {
     }
 }
 
-/// Rejects anything but a flat map of string, number or boolean — RNFB's
-/// `ConfigDefaults` shape — before a value is stored or sent.
 fn validate_defaults(defaults: &JsonValue) -> Result<(), FirebaseError> {
     let object = defaults
         .as_object()
@@ -90,8 +71,6 @@ fn validate_defaults(defaults: &JsonValue) -> Result<(), FirebaseError> {
     Ok(())
 }
 
-/// The string form of a stored default (`get` resolves to strings, as
-/// the template's values are strings).
 fn value_string(value: &JsonValue) -> String {
     match value {
         JsonValue::String(text) => text.clone(),
@@ -102,17 +81,14 @@ fn value_string(value: &JsonValue) -> String {
 }
 
 impl RemoteConfig {
-    /// A client that reads defaults only: `fetch_and_activate` refuses.
     pub fn new() -> Self {
         Self::with_parts(None, Arc::new(SystemClock))
     }
 
-    /// A client whose fetches go through `transport`.
     pub fn with_transport(transport: Arc<dyn Transport>) -> Self {
         Self::with_parts(Some(transport), Arc::new(SystemClock))
     }
 
-    /// The client tests drive: any transport and clock.
     pub fn with_parts(transport: Option<Arc<dyn Transport>>, clock: Arc<dyn Clock>) -> Self {
         Self {
             transport,
@@ -121,8 +97,6 @@ impl RemoteConfig {
         }
     }
 
-    /// Replaces the whole defaults map (the JS SDK's `setDefaults`
-    /// semantics: later calls do not merge).
     pub fn set_defaults(&self, defaults: &JsonValue) -> Result<(), FirebaseError> {
         validate_defaults(defaults)?;
         let object = defaults
@@ -135,13 +109,10 @@ impl RemoteConfig {
         Ok(())
     }
 
-    /// The defaults as set (string, number and boolean values kept).
     pub fn get_defaults(&self) -> JsonValue {
         JsonValue::Object(self.lock().defaults.clone().into_iter().collect())
     }
 
-    /// The activated template value, else the default's string form,
-    /// else nothing.
     pub fn get(&self, key: &str) -> Option<String> {
         let state = self.lock();
         if let Some(active) = state.active.get(key) {
@@ -176,16 +147,10 @@ impl RemoteConfig {
         self.lock().last_fetch_status.clone()
     }
 
-    /// The clock's ms at the last fetch attempt, success or failure.
     pub fn last_fetch_time_ms(&self) -> Option<u64> {
         self.lock().last_fetch_time_ms
     }
 
-    /// Fetches through the [`Transport`], validates the document and
-    /// activates its resolved values. Without a transport this refuses
-    /// with `remote-config/unavailable`: no fake fetch is attempted,
-    /// because the REST API is OAuth-token-only and the emulator suite
-    /// has no Remote Config service.
     pub async fn fetch_and_activate(&self) -> Result<FetchAndActivateResult, FirebaseError> {
         let Some(transport) = self.transport.as_ref() else {
             return Err(FirebaseError::new(
@@ -242,10 +207,6 @@ fn host_error(handler: &str, problem: impl Into<String>) -> FirebaseError {
     )
 }
 
-/// The native tier's client: validated arguments, then a host call per
-/// the fixed contract. The typed reads coerce the wire value locally,
-/// as the native SDKs do; the fetch status is the local echo of the
-/// last result the host returned.
 pub struct NativeRemoteConfig {
     host: Arc<dyn FirebaseHost>,
     last_fetch_status: Mutex<String>,
@@ -331,7 +292,6 @@ impl NativeRemoteConfig {
         })
     }
 
-    /// The local echo of the last `fetch_and_activate` result.
     pub fn last_fetch_status(&self) -> String {
         self.last_fetch_status.lock().expect("status lock").clone()
     }
@@ -610,7 +570,6 @@ mod tests {
         (native, host)
     }
 
-    /// Records every call with its args, answering from `answers`.
     #[derive(Default)]
     struct RecordingHost {
         answers: BTreeMap<String, JsonValue>,

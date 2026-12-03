@@ -1,23 +1,12 @@
-//! The Identity Toolkit and Secure Token wire shapes (docs/research.md
-//! §3): URLs, request bodies, reply parsing, and the base64url read of an
-//! idToken's claims that flows whose reply has no `localId` need for the
-//! uid.
-
 use nsh_core::platform::HttpRequest;
 use nsh_firebase_core::{FirebaseError, join_url};
 use serde_json::Value as JsonValue;
 
 use crate::error::INVALID_RESPONSE;
 
-/// The service paths sit under the base URL as full segments, the shape
-/// the emulator serves (`http://127.0.0.1:19099/identitytoolkit.googleapis
-/// .com/v1/...`) and the real hosts (`https://identitytoolkit.googleapis
-/// .com/...` with the same paths) share.
 const IDENTITY_TOOLKIT: &str = "identitytoolkit.googleapis.com/v1";
 const SECURE_TOKEN_TOKEN: &str = "securetoken.googleapis.com/v1/token";
 
-/// One sign-in reply reduced to what a session needs. `expires_in_secs`
-/// comes as a JSON string on both services (`"3600"`).
 #[derive(Debug)]
 pub(crate) struct Session {
     pub id_token: String,
@@ -27,7 +16,6 @@ pub(crate) struct Session {
     pub email: Option<String>,
 }
 
-/// `POST {base}/{IDENTITY_TOOLKIT}/{operation}?key={api_key}`.
 pub(crate) fn identity_request(
     base: &str,
     api_key: &str,
@@ -41,8 +29,6 @@ pub(crate) fn identity_request(
     Ok(json_request(&url, body))
 }
 
-/// `POST {base}/{SECURE_TOKEN_TOKEN}?key={api_key}` with the form body the
-/// Secure Token service takes (the Identity Toolkit calls take JSON).
 pub(crate) fn refresh_request(base: &str, api_key: &str, refresh_token: &str) -> HttpRequest {
     let url = format!("{}?key={api_key}", join_url(base, SECURE_TOKEN_TOKEN));
     HttpRequest::post(
@@ -60,8 +46,6 @@ fn json_request(url: &str, body: &JsonValue) -> HttpRequest {
     HttpRequest::post(url, body.to_string().into_bytes()).header("Content-Type", "application/json")
 }
 
-/// Percent-encodes every byte but the unreserved set, so any refresh
-/// token lands in the form body intact.
 fn form_encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -75,10 +59,6 @@ fn form_encode(value: &str) -> String {
     out
 }
 
-/// Reads a success reply. Identity Toolkit answers camelCase
-/// (`idToken`/`refreshToken`/`expiresIn`), Secure Token snake_case
-/// (`id_token`/`refresh_token`/`expires_in`); the emulator may hand
-/// Secure Token's `access_token` instead of an `idToken` on refresh.
 pub(crate) fn parse_session_reply(
     body: &str,
     accept_access_token: bool,
@@ -117,8 +97,6 @@ fn missing(field: &str) -> FirebaseError {
     FirebaseError::new(INVALID_RESPONSE, format!("the reply has no usable {field}"))
 }
 
-/// The `sub` claim of a JWT's base64url payload: the uid of a flow whose
-/// reply has no `localId` (custom token, foreign id token, refresh).
 pub(crate) fn uid_from_id_token(id_token: &str) -> Option<String> {
     let payload = id_token.split('.').nth(1)?;
     let claims: JsonValue = serde_json::from_slice(&base64url_decode(payload)?).ok()?;
@@ -129,7 +107,6 @@ pub(crate) fn uid_from_id_token(id_token: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// Base64url (RFC 4648 §5), padding optional, no invalid characters.
 fn base64url_decode(input: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(input.len() / 4 * 3);
     let mut bits = 0_u32;
@@ -245,14 +222,12 @@ mod tests {
 
     #[test]
     fn uid_reads_sub_from_a_base64url_payload() {
-        // {"sub":"u42","email":"e@x.test"} without padding.
         let token = format!(
             "header.{}.signature",
             base64url_no_pad(br#"{"sub":"u42","email":"e@x.test"}"#)
         );
         assert_eq!(uid_from_id_token(&token).as_deref(), Some("u42"));
 
-        // user_id is the fallback claim name Secure Token replies use.
         let token = format!(
             "header.{}.signature",
             base64url_no_pad(br#"{"user_id":"u7"}"#)

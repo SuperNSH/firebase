@@ -1,27 +1,12 @@
-//! The app-check stable codes and the exchange reply's mapping to them.
-//! Transport failures keep the core's stable codes (`core/network`,
-//! `core/access-denied`): only a server reply maps to an `app-check/*`
-//! code.
-
 use nsh_firebase_core::FirebaseError;
 use serde_json::Value as JsonValue;
 
-/// The arguments are wrong before any request (an empty debug token).
 pub const INVALID_ARGUMENT: &str = "app-check/invalid-argument";
-/// The pure tier cannot attest: DeviceCheck/App Attest and Play
-/// Integrity need a device. `getToken` without `debug: true` says so.
 pub const NEEDS_ATTESTATION: &str = "app-check/needs-attestation";
-/// The exchange refused the credentials (HTTP 400-403: a debug token the
-/// console has not registered, or an app/project mismatch).
 pub const INVALID_DEBUG_TOKEN: &str = "app-check/invalid-debug-token";
-/// Any other non-2xx exchange reply.
 pub const EXCHANGE_FAILED: &str = "app-check/exchange-failed";
-/// A 2xx reply without a usable `{token, ttl}`.
 pub const INVALID_RESPONSE: &str = "app-check/invalid-response";
 
-/// The error a non-2xx exchange reply maps to: the status decides the
-/// code, and Google's error body (`{"error": {"message": ...}}`) rides in
-/// the message for diagnosis, as the client SDKs surface only the status.
 pub(crate) fn reply_error(status: u16, body: &str) -> FirebaseError {
     let detail = serde_json::from_str::<JsonValue>(body)
         .ok()

@@ -1,8 +1,3 @@
-//! Headless tests of the crashlytics facade: the stub channel plays the
-//! native host with the same handler names and reply shapes the native
-//! areas register, and `PureHost` plays the pure tier. No real time: the
-//! stub's futures complete at once.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -13,9 +8,6 @@ use nsh_firebase_core::host::{FirebaseHost, HostChannel, NativeHost, PureHost};
 use nsh_firebase_crashlytics::{Crashlytics, NEEDS_NATIVE_TIER, RecordError, UNAVAILABLE, wire};
 use serde_json::{Value as JsonValue, json};
 
-/// The test's host: it records every call and answers from a fixed table,
-/// the way the native areas' handlers do. A name with no answer answers
-/// `null`, which the act-only calls must accept.
 struct StubChannel {
     calls: Mutex<Vec<(String, JsonValue)>>,
     answers: HashMap<String, Answer>,
@@ -24,8 +16,6 @@ struct StubChannel {
 #[derive(Clone)]
 enum Answer {
     Value(JsonValue),
-    /// A rejection as the runtime carries it: the platform's code and the
-    /// handler's message.
     Error(String, String),
 }
 
@@ -105,7 +95,6 @@ async fn log_and_the_user_id_carry_their_args() {
     let (crashlytics, channel) = stub(&[]);
     crashlytics.log("payment screen shown").await.unwrap();
     crashlytics.set_user_id("user-41").await.unwrap();
-    // The act-only calls accept the default `null` reply.
     assert_eq!(
         calls(&channel),
         vec![
@@ -216,7 +205,6 @@ async fn record_error_carries_the_stack_only_when_given() {
             ),
         ]
     );
-    // The no-stack call must not carry a null stack either.
     let (_, args) = &calls(&channel)[1];
     assert!(args.get("stack").is_none());
 }
@@ -227,7 +215,6 @@ async fn did_crash_reads_the_flag_both_ways() {
     assert!(crashlytics.did_crash_on_previous_execution().await.unwrap());
     let (crashlytics, _channel) = stub(&[answered(wire::DID_CRASH, json!({ "crashed": false }))]);
     assert!(!crashlytics.did_crash_on_previous_execution().await.unwrap());
-    // The no-arg call really carried no args.
     assert_eq!(calls(&channel)[0].1, JsonValue::Null);
 }
 
@@ -245,8 +232,6 @@ async fn a_reply_without_the_flag_is_a_host_error_not_a_false() {
 
 #[tokio::test]
 async fn a_refused_host_name_stays_a_denial() {
-    // A grant the app does not declare is a refusal, not "unavailable":
-    // the facade must not rewrite it into its own message.
     let (crashlytics, _channel) = stub(&[rejected(
         wire::LOG,
         "ERR_ACCESS_DENIED",
@@ -259,9 +244,6 @@ async fn a_refused_host_name_stays_a_denial() {
 
 #[tokio::test]
 async fn a_host_without_the_handlers_is_rewritten_to_unavailable() {
-    // A native host that does not register firebase.crashlytics.* (an
-    // older host) answers the runtime's feature refusal; the facade
-    // names what is missing instead of passing the generic message.
     let (crashlytics, _channel) = stub(&[rejected(
         wire::SET_USER_ID,
         "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
@@ -313,9 +295,6 @@ async fn the_pure_tier_rejects_every_call_naming_what_is_missing() {
 
 #[tokio::test]
 async fn the_pure_tier_still_validates_its_arguments_first() {
-    // Local validation runs before the tier refusal (messaging's order):
-    // a bad custom value is the caller's bug, whatever tier it runs in.
-    // PureHost records nothing, so "the host never saw it" is structural.
     let crashlytics = pure();
     let error = crashlytics
         .set_attribute("bad", JsonValue::Null)

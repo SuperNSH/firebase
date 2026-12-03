@@ -1,22 +1,12 @@
-//! The storage trait the client id persists through, plus the in-memory
-//! implementation. A production host backs it with the platform's store
-//! (the same seam the auth area persists tokens through); a new client
-//! over the same storage keeps the same client id.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Key-value persistence the analytics client may keep small state in.
-/// Infallible by contract: a disk-backed implementation serves its last
-/// known value on read errors and drops what it cannot write.
 pub trait KeyValueStorage: Send + Sync {
     fn get(&self, key: &str) -> Option<String>;
     fn set(&self, key: &str, value: &str);
 }
 
-/// The process-lifetime implementation tests (and default constructors)
-/// use.
 #[derive(Default)]
 pub struct MemoryStorage(Mutex<HashMap<String, String>>);
 
@@ -43,12 +33,8 @@ impl KeyValueStorage for MemoryStorage {
     }
 }
 
-/// The storage key the client id lives under.
 pub const CLIENT_ID_KEY: &str = "nsh.firebase.analytics.client_id";
 
-/// The stored client id, or a freshly generated one written back. Two
-/// clients over the same storage share one id, which is what makes the
-/// GA4 stream see one install.
 pub fn ensure_client_id(storage: &dyn KeyValueStorage) -> String {
     if let Some(existing) = storage.get(CLIENT_ID_KEY)
         && !existing.is_empty()
@@ -62,9 +48,6 @@ pub fn ensure_client_id(storage: &dyn KeyValueStorage) -> String {
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// A UUID-v4-shaped identifier. Not cryptographic: a per-install tag
-/// mixed from the clock, a process counter and an ASLR address, which is
-/// enough to tell installs apart without pulling a random-number crate.
 pub fn random_client_id() -> String {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::SystemTime::UNIX_EPOCH)
@@ -85,8 +68,6 @@ pub fn random_client_id() -> String {
     };
     let mut a = next();
     let mut b = next();
-    // Version 4 in the third group's top nibble, the RFC 4122 variant
-    // (10xx) in the fourth's, so UUID parsers accept it.
     a = (a & !(0xFu64 << 12)) | (4 << 12);
     b = (b & !(0xCu64 << 60)) | (0x8 << 60);
     format!(
@@ -120,7 +101,6 @@ mod tests {
             vec![8, 4, 4, 4, 12]
         );
         assert!(id.chars().all(|c| c.is_ascii_hexdigit() || c == '-'));
-        // Version 4 at index 14, variant 10xx at index 19.
         assert_eq!(id.as_bytes()[14], b'4');
         assert!(matches!(id.as_bytes()[19], b'8' | b'9' | b'a' | b'b'));
         assert_ne!(id, ensure_client_id(&MemoryStorage::new()));

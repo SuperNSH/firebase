@@ -1,5 +1,3 @@
-// The app's button: one wrapper over nsh/base's Button; screens never style the base control.
-// Text colors stay on the caller's Text: the wrapper styles the control, a Text carries its own token.
 import { type JSX } from "nsh";
 import { Button as BaseButton } from "nsh/base";
 

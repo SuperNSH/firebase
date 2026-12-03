@@ -1,9 +1,3 @@
-//! Headless tests of the App Check facade as a consumer sees it: the
-//! native tier played through core's `NativeHost` with a scripted
-//! channel (as a real embedding app would), and the pure tier's debug
-//! exchange over the recording transport — no real network, no real
-//! time.
-
 use std::sync::{Arc, Mutex};
 use std::{future::Future, pin::Pin};
 
@@ -16,8 +10,6 @@ use nsh_firebase_core::{
 };
 use serde_json::{Value as JsonValue, json};
 
-/// The channel an embedding app would inject: records the handler calls,
-/// answers with one scripted reply.
 struct ScriptedChannel {
     calls: Mutex<Vec<(String, JsonValue)>>,
     reply: Mutex<Result<JsonValue, FirebaseError>>,
@@ -125,10 +117,8 @@ async fn the_pure_exchange_runs_caches_and_refreshes_on_the_manual_clock() {
             expires_at_ms: Some(950_000),
         }
     );
-    // Still inside the ttl: no second request.
     client.get_token(true).await.unwrap();
     assert_eq!(exchange.requests().len(), 1);
-    // Past it: one more exchange, and the store holds the latest record.
     clock.advance(900_000);
     exchange.answer(200, r#"{"token":"it-tok-2","ttl":"900s"}"#);
     let second = client.get_token(true).await.unwrap();

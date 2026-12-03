@@ -1,5 +1,3 @@
-// The Authentication screen: an nsh-form sign-in/sign-up form over the
-// auth library with core's emulator config, and the currentUser signal.
 import { Scroll, Text, View, signal } from "nsh";
 import { createForm, email, inputProps, minLength, required } from "nsh-form";
 import { AUTH_CODES } from "nsh-firebase/auth";
@@ -13,8 +11,6 @@ interface Credentials {
   password: string;
 }
 
-// A server reply maps to the field it names; everything else stays a
-// form-level message with the code, as the library worded it.
 function submitErrors(error: FirebaseError): { fields?: Record<string, string>; form?: string } {
   switch (error.code) {
     case AUTH_CODES.userNotFound:
@@ -31,7 +27,6 @@ function submitErrors(error: FirebaseError): { fields?: Record<string, string>; 
   }
 }
 
-// Field rules, run on every change and again on submit.
 const emailRules = ({ value }: { value: string }) =>
   required("Enter your email.")({ value }) ?? email("That is not an email address.")({ value });
 const passwordRules = ({ value }: { value: string }) =>
@@ -41,8 +36,6 @@ export function AuthScreen() {
   const auth = demoAuth();
   const mode = signal<"signin" | "signup">("signin");
 
-  // The server call is the form's submit validator, so a rejected sign-in
-  // comes back as field and form errors the way TanStack Form reports them.
   const form = createForm(() => ({
     defaultValues: { email: "", password: "" } as Credentials,
     validators: {

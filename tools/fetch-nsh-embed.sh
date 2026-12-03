@@ -1,21 +1,4 @@
 #!/usr/bin/env bash
-# Downloads the NSH 0.8.0 embedding SDKs that the iOS and Android host examples
-# link, checks each archive against the sha256 pinned below (and against the
-# release's own .sha256 file), and unpacks them into the git-ignored
-# .nsh-embed/0.8.0/ at the repository root:
-#
-#   .nsh-embed/0.8.0/ios/{NativeShell,NativeShellDev}.xcframework
-#   .nsh-embed/0.8.0/android/{nsh,nsh-dev}.aar
-#
-# From 0.5.0 on, NSH's release archives no longer carry these SDKs and
-# `nsh component` has no embed component; the release publishes them alone as
-# nsh-embed-ios.zip and nsh-embed-android.zip. Homebrew's formula still ships
-# 0.4.0, so its libexec/embed is not used.
-#
-# Usage: tools/fetch-nsh-embed.sh [ios|android|all]   (default: all)
-# Prints the directory of each SDK it ensured. Idempotent: an SDK already
-# unpacked from the pinned archive is not downloaded again.
-# NSH_EMBED_ROOT overrides where the SDKs are unpacked (default: <repo>/.nsh-embed).
 set -euo pipefail
 
 NSH_VERSION=0.8.0
@@ -28,7 +11,6 @@ DEST="${NSH_EMBED_ROOT:-$ROOT/.nsh-embed}/$NSH_VERSION"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nsh-embed.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-# $1 platform (ios|android), $2 pinned sha256, $3 a file the SDK must contain.
 fetch() {
     local platform="$1" sha="$2" must="$3"
     local zip="nsh-embed-$platform.zip" out="$DEST/$platform"
@@ -39,7 +21,6 @@ fetch() {
     local work="$WORK/$platform"
     mkdir -p "$work"
     echo "fetch-nsh-embed: downloading $BASE_URL/$zip" >&2
-    # The release's own checksum must name the pinned hash, and the archive must match it.
     curl -fsSL --retry 3 -o "$work/$zip.sha256" "$BASE_URL/$zip.sha256"
     published="$(awk '{print $1; exit}' "$work/$zip.sha256")"
     [ "$published" = "$sha" ] || {

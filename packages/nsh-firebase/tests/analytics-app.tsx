@@ -1,8 +1,3 @@
-// The analytics exercise UI the tests drive: the pure tier's batching
-// queue over a recording transport (and the collector transport over
-// the stubbed network), consent, retry, validation, and the native
-// tier's firebase.analytics.* routing. Mirrors the Rust CollectorApp in
-// crates/nsh-firebase-analytics/tests/analytics_ui.rs.
 import { mount, signal, Text, View } from "nsh";
 import {
   COLLECTOR_DEFAULT_ENDPOINT,
@@ -14,8 +9,6 @@ import {
 } from "../src/analytics";
 import { demoOptions, initializeApp, toFirebaseError } from "../src/core";
 
-// Small on purpose, so a test fills a batch with three presses and
-// waits out a short interval and backoff.
 const CONFIG: AnalyticsConfig = {
   flushIntervalMs: 10_000,
   maxBatchSize: 3,
@@ -41,8 +34,6 @@ export function AnalyticsExerciseApp() {
 
   const describe = (client: Analytics | null, kind: string) => {
     if (client instanceof QueuedAnalytics) {
-      // The hook fires after the poll settled, when the queue's own
-      // bookkeeping (in-flight, retries) is final.
       client.onSend = () => {
         pending.set(`pending ${client.pending} dropped ${client.dropped}`);
       };
@@ -65,9 +56,6 @@ export function AnalyticsExerciseApp() {
 
   const initMp = () => {
     const app = initializeApp(demoOptions());
-    // The sandbox points the MP transport at a local stand-in, never at
-    // Google; the credentials are fake AND contain query-hostile
-    // characters, so the test sees the percent-encoding.
     analytics = getAnalytics(app, {
       mp: { baseUrl: COLLECTOR_DEFAULT_ENDPOINT, apiSecret: "sb&secret=1", measurementId: "m=1" },
       ...CONFIG,
@@ -96,7 +84,6 @@ export function AnalyticsExerciseApp() {
       run(analytics);
       if (label !== "") state.set(label);
     } catch (error) {
-      // FirebaseError's message already carries the stable code.
       state.set(`${label}: ${toFirebaseError(error).message}`);
     }
     const client = queue();
@@ -120,8 +107,6 @@ export function AnalyticsExerciseApp() {
       });
   };
 
-  // The sandbox flow: only meaningful while tools/collector answers on
-  // 127.0.0.1:18742 (perfmon owns the process).
   const SANDBOX_EVENTS = ["sandbox_alpha", "sandbox_beta", "sandbox_gamma"] as const;
 
   const sbHealth = () => {
@@ -196,8 +181,6 @@ export function AnalyticsExerciseApp() {
         role="button"
         onPress={() =>
           act("", (client) => {
-            // Synchronous: no timer can interleave, so the queue holds
-            // two full batches at once and the drain rule is observable.
             for (let i = 0; i < 6; i += 1) {
               client.logEvent("level_up", { difficulty: "hard" });
             }

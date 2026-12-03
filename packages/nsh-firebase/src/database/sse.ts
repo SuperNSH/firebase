@@ -1,13 +1,5 @@
-// The Realtime Database's Server-Sent Events stream: the frame format
-// of https://firebase.google.com/docs/database/rest/retrieve-data
-// ("Streaming from the REST API") — `event:`/`data:` lines, the events
-// put, patch, keep-alive, cancel and auth_revoked, and the
-// `{path, data}` payload — and the listener cache those events apply
-// to. Mirrors crates/nsh-firebase-database/src/sse.rs.
-
 import type { Json } from "./query";
 
-/** One event of the stream. */
 export type SseEvent =
   | { kind: "put"; path: string; data: Json }
   | { kind: "patch"; path: string; data: Json }
@@ -15,16 +7,9 @@ export type SseEvent =
   | { kind: "cancel" }
   | { kind: "auth-revoked" };
 
-/** A frame-splitting parser: fed every chunk of the stream as it
- * arrives, it gives the complete events. Chunks split anywhere,
- * including inside a frame or a multi-byte character (the caller
- * decodes with a streaming TextDecoder, which carries the partial
- * character). */
 export class FrameParser {
   private buffer = "";
 
-  /** Feeds one decoded chunk, giving every event a complete frame
-   * carries. */
   feed(chunk: string): SseEvent[] {
     this.buffer += chunk;
     const events: SseEvent[] = [];
@@ -40,8 +25,6 @@ export class FrameParser {
   }
 }
 
-/** Where a frame ends and its delimiter does: the earliest `\n\n` or
- * `\r\n\r\n`. Frames end past the first newline of the delimiter. */
 function frameEnd(buffer: string): number | null {
   for (let at = 0; at + 1 < buffer.length; at++) {
     if (buffer[at] === "\n" && buffer[at + 1] === "\n") return at + 1;
@@ -57,10 +40,6 @@ function frameEnd(buffer: string): number | null {
   return null;
 }
 
-/** One frame's event: `event:` and `data:` lines (`:` comments are
- * keep-alives of another kind). A `\r` left by a `\r\n` delimiter goes,
- * as Rust's `str::lines` strips it. An unknown event or an unreadable
- * payload is ignored, as the format's forward compatibility asks. */
 function parseFrame(frame: string): SseEvent | null {
   let name = "";
   let data = "";
@@ -106,10 +85,6 @@ function hasOwn(payload: unknown, key: string): boolean {
   return typeof payload === "object" && payload !== null && Object.hasOwn(payload, key);
 }
 
-/** Applies `event` to the listener's cache: the value of the ref the
- * stream listens at. put at `/` replaces it whole (that is how a
- * reconnect resyncs), put deeper sets one path (a null deletes), patch
- * merges keys. Returns the cache to store. */
 export function applyEvent(cache: Json | null, event: SseEvent): Json | null {
   if (event.kind === "put") return setAt(cache, event.path, event.data);
   if (event.kind === "patch") {
@@ -125,11 +100,6 @@ export function applyEvent(cache: Json | null, event: SseEvent): Json | null {
   return cache;
 }
 
-/** Sets `value` at `path` (relative to the listen URL), creating the
- * objects along it (a scalar in the way becomes an object); a null
- * value removes what is there. The cache is copied before it is
- * touched, so every applied event yields a fresh reference — a signal
- * set to the same object would compare equal and report no change. */
 function setAt(cache: Json | null, path: string, value: Json): Json | null {
   const parts = path.split("/").filter((part) => part !== "");
   if (parts.length === 0) return value === null ? null : value;
@@ -152,7 +122,6 @@ function setAt(cache: Json | null, path: string, value: Json): Json | null {
   return root;
 }
 
-/** `at` as an object, a scalar in the way becoming an empty one. */
 function objectAt(value: Json): Record<string, Json> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? value

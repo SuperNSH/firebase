@@ -1,6 +1,3 @@
-// The app registry: initializeApp / getApp, mirroring
-// crates/nsh-firebase-core/src/app.rs.
-
 import { EventBus } from "./bus";
 import { CODES, FirebaseError } from "./error";
 import { createTier, FirebaseTier } from "./tier";
@@ -22,8 +19,6 @@ export class FirebaseApp {
 
 const apps = new Map<string, FirebaseApp>();
 
-// Initializing an existing name returns the same app: options are only
-// read once.
 export function initializeApp(options: FirebaseOptions, name = "[DEFAULT]"): FirebaseApp {
   const invalid = validateOptions(options);
   if (invalid) throw invalid;

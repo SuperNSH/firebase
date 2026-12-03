@@ -1,8 +1,3 @@
-// The remote-config exercise UI the tests drive: the pure tier's
-// defaults and typed reads, template activation over a stub transport
-// (and the honest refusal without one), and the native tier's
-// firebase.remote-config.* routing. Mirrors the wire shapes the Rust
-// integration tests assert in crates/nsh-firebase-remote-config/tests.
 import { mount, signal, Text, View } from "nsh";
 import {
   getRemoteConfig,
@@ -18,12 +13,8 @@ const DEFAULTS = {
   rollout_copy: "app default copy",
 };
 
-// The invalid-defaults probe; the shape is refused before any store.
 const BAD_DEFAULTS = { broken: {} } as unknown as typeof DEFAULTS;
 
-// A realistic template document, the REST RemoteConfig shape: two
-// conditions, five parameters (default, conditional, useInAppDefault,
-// dynamic), one parameter group, and a version block.
 const TEMPLATE = {
   conditions: [
     { name: "ios_users", expression: "device.os == 'ios'", tagColor: "BLUE" },
@@ -58,8 +49,6 @@ const BROKEN_TEMPLATE = {
   ],
 };
 
-// The stub transport stands in for a backend only an OAuth holder could
-// call; no real network is touched.
 class StubTransport implements RemoteConfigTransport {
   failNext = false;
   breakNext = false;
@@ -100,8 +89,6 @@ export function RemoteConfigExerciseApp() {
     init(() => getRemoteConfig(app, { forcePure: true }), "pure client ready");
   };
 
-  // transport alone (without forcePure) forces the pure path on a native
-  // tier too, which the routing test asserts.
   const initTransport = () => {
     const app = initializeApp(demoOptions());
     init(() => getRemoteConfig(app, { transport: stub }), "transport client ready");

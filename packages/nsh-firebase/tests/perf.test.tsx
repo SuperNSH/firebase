@@ -1,12 +1,3 @@
-// Headless tests of the monitor and perf packages on a manual clock with
-// stubbed routes: event fields, ring eviction, aggregates and view
-// model, trace durations, HTTP metrics from events, the batched
-// transport flush, the granted native path (the played firebase.perf.*
-// handlers take the trace calls and the recordHttpMetric post), and the
-// native-tier fallback when the played handler refuses. The capabilities
-// are tests/nsh.json, next to this entry: it grants the loopback network
-// the stubs answer on and the firebase.* host names the played handlers
-// sit behind.
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
 import { PROBE_TRACE_NAME } from "../src/perf";
@@ -19,7 +10,6 @@ const TODO_BODY = JSON.stringify([{ id: 1, title: "one" }]);
 
 describe("perf/monitor", () => {
   test("the probe trace name is one the Firebase SDKs accept", () => {
-    // The Apple SDK asserts on a leading or trailing underscore.
     expect(PROBE_TRACE_NAME).toMatch(/^[^_\s](.*[^_\s])?$/);
     expect(PROBE_TRACE_NAME.length).toBeLessThanOrEqual(100);
   });
@@ -41,8 +31,6 @@ describe("perf/monitor", () => {
       `text:/fetch event: GET ${TODOS.replaceAll(".", "\\.")} host=127\\.0\\.0\\.1:19000 path=/todos\\.json` +
         ` status=200 dur=[0-9.]+ ttfb=[0-9.]+ req=null res=${TODO_BODY.length} err=null initiator=firebase-fetch/`,
     );
-    // The wrapper handed back the caller's Response untouched, and a
-    // string body is counted in bytes.
     await app.press("id:fetch-post");
     await app.waitFor(
       `text:/post event: POST ${TODOS.replaceAll(".", "\\.")} .* status=201 .* req=11 .* initiator=firebase-fetch/`,
@@ -79,8 +67,6 @@ describe("perf/monitor", () => {
   test("aggregates compute count, errorRate, p50 and p95 per host and path", async () => {
     const app: App = await open(ENTRY, { clock: {} });
     await app.press("id:agg");
-    // api.test keeps a, b, d, e (d's 503 is the error, e's null status
-    // is not); p50 and p95 are nearest-rank over the sorted durations.
     await app.waitFor(
       "text:agg: api.test n=4 err=0.25 p50=200 p95=900 list.n=3 list.p50=200 cdn=120",
     );
@@ -121,7 +107,6 @@ describe("perf/monitor", () => {
     });
     await app.press("id:queue");
     await app.waitFor("text:queue: queued=1");
-    // Below the batch size nothing is sent.
     expect(app.requests().map((request) => request.url)).toEqual([]);
     await app.press("id:flush");
     await app.waitFor("text:flush: ok queued=0");
@@ -138,13 +123,9 @@ describe("perf/monitor", () => {
       clock: {},
       host: {
         handlers: {
-          // The name is granted (tests/nsh.json), so the probe reaches
-          // this handler; its throw is what rejects the probe, and the
-          // transport takes the record instead.
           "firebase.perf.startTrace": () => {
             throw new Error("capture unavailable on this host");
           },
-          // Listed so posts() can prove no recordHttpMetric crossed.
           "firebase.perf.recordHttpMetric": () => "recorded",
         },
       },
@@ -157,9 +138,6 @@ describe("perf/monitor", () => {
     });
     await app.press("id:metric-tiered");
     await app.waitFor("text:/metric: tiered records=[0-9]+/");
-    // No post reached the played host (recordHttpMetric is listed, so
-    // posts() would show one), and the record waits in the batching
-    // transport until the flush.
     expect(app.host.posts()).toEqual([]);
     expect(sinkBodies).toEqual([]);
     await app.press("id:flush");
@@ -174,17 +152,12 @@ describe("perf/monitor", () => {
       clock: {},
       host: {
         handlers: {
-          // The granted native tier, played: the probe's throwaway
-          // trace, the real trace's start and stop, and the metric post
-          // all reach these handlers.
           "firebase.perf.startTrace": ({ name }: { name: string }) => ({ id: `native-${name}` }),
           "firebase.perf.stopTrace": ({ id }: { id: string }) => ({ stopped: id }),
           "firebase.perf.recordHttpMetric": () => "recorded",
         },
       },
     });
-    // The metric crosses as the recordHttpMetric post, the event itself
-    // as the args object; the probe made the first start/stop pair.
     await app.press("id:metric-tiered");
     await app.waitFor("text:/metric: tiered records=[0-9]+/");
     expect(app.host.posts()).toEqual([
@@ -213,8 +186,6 @@ describe("perf/monitor", () => {
     ]);
     expect(app.host.calls()[0].data).toEqual({ name: "nsh_probe" });
 
-    // The trace runs natively: its start is the third call, its stop
-    // the fourth, carrying the handler's trace id.
     await app.press("id:trace-start");
     await app.waitFor("text:trace: started");
     await app.press("id:trace-stop");

@@ -1,4 +1,3 @@
-// The demo's products: the routes the shell wires, in home's order. The single source of titles.
 import type { Route } from "../nav";
 
 export type ProductRoute = Exclude<Route["name"], "home">;
@@ -20,7 +19,6 @@ export const PRODUCTS: ProductEntry[] = [
 
 const BY_ROUTE = new Map(PRODUCTS.map((entry) => [entry.route, entry]));
 
-/** The product a screen belongs to; a missing entry is a bug in the demo's own list. */
 export function productEntry(route: ProductRoute): ProductEntry {
   const entry = BY_ROUTE.get(route);
   if (!entry) throw new Error(`no product entry for ${route}`);

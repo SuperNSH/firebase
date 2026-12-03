@@ -1,9 +1,3 @@
-//! Headless UI tests of the monitor and the perf facade, on a manual
-//! clock with the stubbed network: the instrumented transport's event
-//! fields, the failure event, ring eviction, a trace's clock duration
-//! and its flush to the sink transport, and the native-tier routing
-//! through the fixed `firebase.perf.*` handlers.
-
 use std::{
     future::Future,
     pin::Pin,
@@ -30,8 +24,6 @@ fn clock() -> Clock {
     Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000))
 }
 
-/// Starts `root` on `clock` over `network`; the network's response
-/// delays pass on that same clock, so the wall's never decides one.
 fn start(root: Root, clock: Clock, network: Arc<dyn Network>) -> Headless {
     let mut config = EngineConfig::new(root);
     config.clock = clock;
@@ -45,7 +37,6 @@ fn stub_network(clock: Clock) -> Arc<StubNetwork> {
     response.body = br#"[{"id":1,"title":"one"}]"#.to_vec();
     response.headers = vec![("content-length".to_owned(), "24".to_owned())];
     response.delay = Duration::from_millis(120);
-    // Without `with_clock` a stub's delays run on the wall clock.
     Arc::new(StubNetwork::new([(format!("GET {TODOS}"), response)]).with_clock(clock))
 }
 
@@ -140,8 +131,6 @@ fn an_instrumented_fetch_records_every_field_on_the_manual_clock() {
     );
     app.wait_for("text:fetch").unwrap();
     app.press("id:fetch").unwrap();
-    // The response's 120 ms delay passes when the clock moves past it,
-    // so the recorded duration is exactly the stub's.
     app.fast_forward(Duration::from_millis(120)).unwrap();
     app.wait_for(r#"text:ok status=200 body=[{"id":1,"title":"one"}]"#)
         .unwrap();
@@ -300,8 +289,6 @@ fn a_trace_stops_on_the_clock_and_flushes_one_ndjson_line_to_the_sink() {
     app.press("id:trace-stop").unwrap();
     app.wait_for("text:trace: screen-load dur=120.0 fp=80 screen=monitor records=1")
         .unwrap();
-    // The record waits in the batching transport until the flush, which
-    // posts one ndjson line to the sink.
     app.press("id:flush").unwrap();
     app.wait_for("text:flush: ok").unwrap();
     let state = TRACE_STATE.lock().expect("trace state");
@@ -310,8 +297,6 @@ fn a_trace_stops_on_the_clock_and_flushes_one_ndjson_line_to_the_sink() {
     assert_eq!(perfmon.records().len(), 1);
 }
 
-/// The test's stand-in for the embedding app: it records every call and
-/// post and answers the fixed perf handlers the way the native hosts do.
 struct PerfChannel {
     calls: Mutex<Vec<(String, JsonValue)>>,
     posts: Mutex<Vec<(String, JsonValue)>>,
@@ -472,8 +457,6 @@ fn the_native_tier_takes_the_trace_and_the_http_metric_through_the_fixed_handler
     let mut app = start(Root::of::<NativeApp>(), clock(), empty_network());
     app.wait_for("text:metric").unwrap();
 
-    // The HTTP metric crosses as the recordHttpMetric post, its args
-    // object the event itself.
     app.press("id:metric").unwrap();
     app.wait_for("text:metric: posts=1 records=1").unwrap();
     let posts = channel.posts.lock().expect("posts").clone();
@@ -483,8 +466,6 @@ fn the_native_tier_takes_the_trace_and_the_http_metric_through_the_fixed_handler
     assert_eq!(posts[0].1["host"], "127.0.0.1:19000");
     assert_eq!(posts[0].1["durationMs"], 120.0);
 
-    // The probe made 2 calls (a throwaway startTrace and its stop),
-    // then the trace's own start is the third.
     app.press("id:trace-start").unwrap();
     app.wait_for("text:trace: calls=3 started").unwrap();
     let calls = channel.calls.lock().expect("calls").clone();
@@ -494,7 +475,6 @@ fn the_native_tier_takes_the_trace_and_the_http_metric_through_the_fixed_handler
     assert_eq!(calls[2].0, "firebase.perf.startTrace");
     assert_eq!(calls[2].1["name"], "screen-load");
 
-    // The stop crosses as its own call, the trace's handler id in hand.
     app.press("id:trace-stop").unwrap();
     app.wait_for("text:stopped: screen-load dur=0.0 calls=4 posts=1")
         .unwrap();

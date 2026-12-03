@@ -1,19 +1,11 @@
-//! The Cloud Storage REST wire format: percent-encoding, URLs, and the
-//! object-metadata mapping (server JSON <-> fields), as the firebase-js-sdk
-//! storage layer speaks it (`packages/storage/src/implementation/*.ts`).
-//! `packages/nsh-firebase/src/storage/wire.ts` mirrors this name for name.
-
 use std::collections::BTreeMap;
 
 use serde_json::Value as JsonValue;
 
 use nsh_firebase_core::FirebaseOptions;
 
-/// A slice must be a multiple of this, except the last
-/// (`RESUMABLE_UPLOAD_CHUNK_SIZE` in the SDK).
 pub const CHUNK_SIZE: usize = 256 * 1024;
 
-/// The storage error codes, `storage/`-prefixed like the SDK's.
 pub const CANCELED: &str = "storage/canceled";
 pub const UNKNOWN: &str = "storage/unknown";
 pub const OBJECT_NOT_FOUND: &str = "storage/object-not-found";
@@ -25,8 +17,6 @@ pub const NO_DOWNLOAD_TOKEN: &str = "storage/no-download-token";
 pub const NO_DEFAULT_BUCKET: &str = "storage/no-default-bucket";
 pub const SERVER_FILE_WRONG_SIZE: &str = "storage/server-wrong-file-size";
 
-/// Percent-encodes a URL component exactly as `encodeURIComponent` does,
-/// so the server's decode and the JS SDK's agree byte for byte.
 pub fn encode_component(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
@@ -49,8 +39,6 @@ pub fn encode_component(text: &str) -> String {
     out
 }
 
-/// The emulator switch answers a bare origin; the real config names the
-/// full objects URL. Either way storage talks at `{origin}/v0/b/<bucket>/o`.
 pub fn origin(options: &FirebaseOptions) -> Result<String, nsh_firebase_core::FirebaseError> {
     if let Some(endpoint) = &options.emulator.storage {
         return Ok(endpoint.base_url());
@@ -67,30 +55,22 @@ pub fn origin(options: &FirebaseOptions) -> Result<String, nsh_firebase_core::Fi
         })
 }
 
-/// The objects URL of a bucket: uploads start, lists and downloads hang
-/// off it (`location.bucketOnlyServerUrl()` / `fullServerUrl()`).
 pub fn objects_base(origin: &str, bucket: &str) -> String {
     format!("{origin}/v0/b/{}/o", encode_component(bucket))
 }
 
-/// The object URL: the whole path encoded, slashes included, exactly as
-/// the SDK's `fullServerUrl()` does.
 pub fn object_url(objects_base: &str, path: &str) -> String {
     format!("{objects_base}/{}", encode_component(path))
 }
 
-/// The URL a resumable upload starts at.
 pub fn start_url(objects_base: &str, path: &str) -> String {
     format!("{}?name={}", objects_base, encode_component(path))
 }
 
-/// The last path component (`_lastPartOfPath` in the SDK).
 fn last_component(path: &str) -> String {
     path.rsplit('/').next().unwrap_or(path).to_owned()
 }
 
-/// The object metadata a response describes; `full_path` is the server's
-/// `name`, `name` its last component, like the SDK's mappings.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ObjectMetadata {
     pub bucket: Option<String>,
@@ -112,8 +92,6 @@ pub struct ObjectMetadata {
 }
 
 impl ObjectMetadata {
-    /// The first download token's URL (`downloadUrlFromResourceString`):
-    /// `{origin}/v0/b/<bucket>/o/<encoded path>?alt=media&token=<token>`.
     pub fn download_url(&self, origin: &str) -> Option<String> {
         let bucket = self.bucket.as_deref().unwrap_or_default();
         let token = self.download_tokens.as_deref()?.split(',').next()?;
@@ -128,8 +106,6 @@ impl ObjectMetadata {
         ))
     }
 
-    /// Parses a server metadata document (`fromResourceString` plus the
-    /// `downloadTokens` list the download URL is built from).
     pub fn parse(json: &JsonValue) -> ObjectMetadata {
         let string = |key: &str| json.get(key).and_then(JsonValue::as_str).map(str::to_owned);
         let full_path = string("name").unwrap_or_default();
@@ -168,8 +144,6 @@ impl ObjectMetadata {
     }
 }
 
-/// The metadata a caller may set: upload's optional argument, and what
-/// `update_metadata` patches — the writable mappings only.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SettableMetadata {
     pub cache_control: Option<String>,
@@ -182,8 +156,6 @@ pub struct SettableMetadata {
 }
 
 impl SettableMetadata {
-    /// The fields set, as the server resource JSON (`toResourceString`):
-    /// only writable mappings, only when present.
     pub fn resource(&self) -> JsonValue {
         let mut resource = serde_json::Map::new();
         let mut put = |key: &str, value: &Option<String>| {
@@ -212,8 +184,6 @@ impl SettableMetadata {
     }
 }
 
-/// A list page: the object paths under the prefix, the synthetic folder
-/// prefixes, and the token for the next page.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ListResult {
     pub prefixes: Vec<String>,
@@ -222,8 +192,6 @@ pub struct ListResult {
 }
 
 impl ListResult {
-    /// Parses a list response; a missing `items` is no objects. The
-    /// `prefixes` are plain strings, the items' `name` is their path.
     pub fn parse(json: &JsonValue) -> ListResult {
         let strings = |key: &str| -> Vec<String> {
             json.get(key)
@@ -268,7 +236,6 @@ mod tests {
         assert_eq!(encode_component("a/b c.d"), "a%2Fb%20c.d");
         assert_eq!(encode_component("yes!~*'()"), "yes!~*'()");
         assert_eq!(encode_component("plain-file_1.0"), "plain-file_1.0");
-        // UTF-8 goes out as its bytes, upper-case hex, like JS.
         assert_eq!(encode_component("é"), "%C3%A9");
     }
 
@@ -354,14 +321,11 @@ mod tests {
                 "metadata": {"who": "test"},
             })
         );
-        // The size and the name are not caller-settable; the upload start
-        // body adds the name separately (writable `name` mapping).
         assert!(metadata.resource().get("size").is_none());
     }
 
     #[test]
     fn list_pages_parse() {
-        // The server sends prefixes as strings, items as name objects.
         let result = ListResult::parse(&json!({
             "prefixes": ["probe/inner/"],
             "items": [{"name": "probe/a.txt"}, {"name": "probe/b.txt"}],

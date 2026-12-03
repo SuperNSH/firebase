@@ -1,8 +1,3 @@
-// Client-side validation, mirroring React Native Firebase's
-// packages/analytics/lib/index.ts (ValidEventName,
-// ReservedEventNamePrefixes, ReservedEventNames) as recorded in
-// docs/research.md §1.6, and crates/nsh-firebase-analytics/src/validate.rs.
-
 import { CODES, FirebaseError } from "../core/error";
 
 const RESERVED_EVENT_NAMES: readonly string[] = [
@@ -40,8 +35,6 @@ const RESERVED_EVENT_NAMES: readonly string[] = [
 
 const RESERVED_EVENT_NAME_PREFIXES = ["firebase_", "google_", "ga_"] as const;
 
-/** RNFB's ValidEventName: an alphabetic first character, then 1-40
- * alphanumeric-or-underscore characters in total. */
 function isValidIdentifier(name: string): boolean {
   if (!/^[a-zA-Z]/.test(name)) return false;
   return name.length <= 40 && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(name);
@@ -81,9 +74,6 @@ function isPrimitive(value: unknown): value is Primitive {
   );
 }
 
-/** GA4 params are flat: primitive values only, keys shaped like event
- * names. Nested objects, arrays and null are refused here rather than
- * silently flattened by the endpoint. */
 export function validateParams(
   params: Record<string, unknown> | undefined,
 ): void {
@@ -105,8 +95,6 @@ export function validateParams(
   }
 }
 
-/** GA4 reserves the google_ prefix for its own properties; the
- * firebase_/ga_ prefixes are event-name rules, not user-property ones. */
 export function validateUserProperty(key: string, value: unknown): void {
   if (key.startsWith("google_")) {
     throw invalid(

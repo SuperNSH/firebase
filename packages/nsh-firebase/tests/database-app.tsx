@@ -1,18 +1,12 @@
-// The database exercise UI the tests drive: the REST verbs, push
-// ordering, the transaction retry, a queried read and the live listener
-// (the mirror of the Rust tests' CrudApp and ListenerApp). Mounted at
-// the bottom, like tests/core-app.tsx.
 import { mount, signal, Text, View } from "nsh";
 import { demoOptions, initializeApp, toFirebaseError } from "../src/core";
 import { Database, DatabaseReference, getDatabase } from "../src/database";
 
-// The failure text the screens show: the stable code first.
 function failed(error: unknown): string {
   const err = toFirebaseError(error);
   return `${err.code} (${err.nativeCode ?? "-"})`;
 }
 
-// The value text the screens show, the way Rust's `show` formats it.
 function show(value: unknown): string {
   if (value === null || value === undefined) return "none";
   return JSON.stringify(value);
@@ -26,13 +20,10 @@ async function run(name: string, call: () => Promise<string>): Promise<string> {
   }
 }
 
-// The same, with the message: for a failure whose text pins behavior
-// (the invalid-JSON mapping, an invalid query at subscribe time).
 async function runWithMessage(name: string, call: () => Promise<string>): Promise<string> {
   try {
     return await call();
   } catch (error) {
-    // A FirebaseError's message already leads with its code.
     return `${name}: ${toFirebaseError(error).message}`;
   }
 }
@@ -41,10 +32,6 @@ export function DatabaseExerciseApp() {
   const db: Database = getDatabase(initializeApp(demoOptions()));
   const line = signal("ready");
   const lastPush = signal("");
-  // The listener's signals: the value and the connection status, bound
-  // straight into the text below (a connect at mount, like the Rust
-  // ListenerApp). The watch line listens at the sandbox path the
-  // emulator runs against.
   const live = db.ref("ui-live").onValue();
   const watch = db.ref("sandbox-db/watch").onValue();
 
@@ -78,8 +65,6 @@ export function DatabaseExerciseApp() {
   const push = () =>
     run("push", async () => {
       const pushed = db.ref("ui-pushed");
-      // The same clock tick: the second id must sort right after the
-      // first.
       const first = await pushed.push({ n: 1 });
       const second = await pushed.push({ n: 2 });
       lastPush.set(second);
@@ -118,10 +103,6 @@ export function DatabaseExerciseApp() {
       return `get-missing: answered ${show(value)}`;
     }).then((value) => line.set(value));
 
-  // What a second client does in the sandbox test: a separate app
-  // instance writes the watched path, and the listener here receives it
-  // over its own connection. The clear resets the path (the delete
-  // arrives on the open stream as a put of null).
   const writeWatch = () =>
     run("write-watch", async () => {
       await db.ref("sandbox-db/watch").set("from-second-client");
@@ -134,24 +115,18 @@ export function DatabaseExerciseApp() {
       return "clear-watch: ok";
     }).then((value) => line.set(value));
 
-  // A filter without orderBy: subscribe time must say so, loudly, not
-  // open a stream that silently retries.
   const listenBad = () =>
     runWithMessage("listen-bad", async () => {
       db.ref("ui-bad").limitToFirst(2).onValue();
       return "listen-bad: opened";
     }).then((value) => line.set(value));
 
-  // A 200 body that is not JSON maps to a network failure with the
-  // message the Rust side carries.
   const getBadJson = () =>
     runWithMessage("get-bad-json", async () => {
       const value = await db.ref("ui-blob").get();
       return `get-bad-json: ${show(value)}`;
     }).then((value) => line.set(value));
 
-  // getDatabase hands back one database per app: the token set here
-  // reaches the second instance, and the read carries ?auth=tok-1.
   const sharedDb = () =>
     run("shared", async () => {
       const app = initializeApp(demoOptions());
@@ -163,8 +138,6 @@ export function DatabaseExerciseApp() {
       return `shared: same=${same} get=${show(value)}`;
     }).then((value) => line.set(value));
 
-  // A space and a question mark are legal RTDB keys: the request path
-  // percent-encodes them, the slashes stay.
   const getEncoded = () =>
     run("encoded", async () => {
       const value = await db.ref("ui a?b").get();

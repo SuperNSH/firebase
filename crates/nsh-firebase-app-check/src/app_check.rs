@@ -1,10 +1,3 @@
-//! The App Check clients: the pure tier's debug exchange with ttl
-//! caching through the storage seam, and the native tier's
-//! `firebase.appCheck.getToken` router. `get_token` is an async fn the
-//! app drives on the engine thread (`spawn` in a component's handler):
-//! that is where the engine's `fetch` lives, which
-//! [`crate::transport::FetchExchange`] must be awaited on.
-
 use std::sync::{Arc, Mutex};
 
 use nsh_firebase_core::{FirebaseApp, FirebaseError, FirebaseHost};
@@ -16,22 +9,14 @@ use crate::store::{CachedToken, KeyValueStore, store_key};
 use crate::transport::{Exchange, FetchExchange};
 use crate::wire::{exchange_debug_token_request, parse_token_reply};
 
-/// The `firebase.appCheck.*` handler name the native areas register;
-/// [`NativeAppCheck`] calls exactly this.
 pub const NATIVE_GET_TOKEN: &str = "firebase.appCheck.getToken";
 
-/// One token. `expires_at_ms` is `None` on the native tier, whose reply
-/// carries no ttl and whose SDK owns the refresh schedule.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppCheckToken {
     pub token: String,
     pub expires_at_ms: Option<u64>,
 }
 
-/// The client's settings: the debug token registered in the project's
-/// Firebase console (App Check settings), and the exchange base URL (the
-/// sandbox points it at a local stand-in; the default is the REST
-/// reference's endpoint).
 #[derive(Debug, Clone)]
 pub struct AppCheckOptions {
     pub debug_token: String,
@@ -39,7 +24,6 @@ pub struct AppCheckOptions {
 }
 
 impl AppCheckOptions {
-    /// The options for the debug provider over the real endpoint.
     pub fn debug(debug_token: impl Into<String>) -> Self {
         Self {
             debug_token: debug_token.into(),
@@ -48,10 +32,6 @@ impl AppCheckOptions {
     }
 }
 
-/// The pure tier's App Check: the debug exchange with a ttl cache that
-/// restores on init and refreshes once the clock passes its expiry. It
-/// never fakes a token: a failed exchange is a clear error, and
-/// `get_token(false)` refuses, naming the device attestors it lacks.
 pub struct AppCheck {
     app: Arc<FirebaseApp>,
     exchange: Arc<dyn Exchange>,
@@ -70,7 +50,6 @@ impl std::fmt::Debug for AppCheck {
 }
 
 impl AppCheck {
-    /// A client over the engine's `fetch` and the system clock.
     pub fn new(
         app: &Arc<FirebaseApp>,
         store: Arc<dyn KeyValueStore>,
@@ -85,7 +64,6 @@ impl AppCheck {
         )
     }
 
-    /// The client tests drive: any exchange, clock and store.
     pub fn with_parts(
         app: &Arc<FirebaseApp>,
         exchange: Arc<dyn Exchange>,
@@ -105,8 +83,6 @@ impl AppCheck {
         client
     }
 
-    /// Re-reads the store into the cache. A record the other tier (or an
-    /// older launch) wrote restores too; a corrupt one is no cache.
     pub fn restore(&self) {
         let cached = self
             .store
@@ -116,9 +92,6 @@ impl AppCheck {
         *self.lock() = cached;
     }
 
-    /// The token, from the cache while it lives and from the debug
-    /// exchange once past its expiry on this client's clock. `debug`
-    /// must be true: the pure tier has no device attestor.
     pub async fn get_token(&self, debug: bool) -> Result<AppCheckToken, FirebaseError> {
         if !debug {
             return Err(needs_attestation());
@@ -146,8 +119,6 @@ impl AppCheck {
             &self.app.options.app_id,
             &self.options.debug_token,
         );
-        // A transport failure keeps the core's stable codes; only a
-        // server reply maps to an app-check code.
         let response = self.exchange.exchange(request).await?;
         if !response.ok() {
             return Err(reply_error(response.status(), &response.text()));
@@ -172,10 +143,6 @@ impl AppCheck {
     }
 }
 
-/// The native tier's App Check: the contract call to the
-/// `firebase.appCheck.getToken` handler an embedding host registers. The
-/// host's SDK picks the provider (DeviceCheck/App Attest, Play
-/// Integrity, or its own debug provider) and caches what it issues.
 pub struct NativeAppCheck {
     host: Arc<dyn FirebaseHost>,
 }
@@ -237,8 +204,6 @@ mod tests {
         (client, exchange, clock)
     }
 
-    /// Records what a native tier would hand the embedding host, and
-    /// answers with one scripted reply.
     struct RecordingHost {
         calls: Mutex<Vec<(String, JsonValue)>>,
         reply: Mutex<Result<JsonValue, FirebaseError>>,
@@ -284,12 +249,9 @@ mod tests {
                 expires_at_ms: Some(1_801_000),
             }
         );
-        // Inside the ttl the cache answers and no second request goes.
         let second = client.get_token(true).await.unwrap();
         assert_eq!(second, first);
         assert_eq!(exchange.requests().len(), 1);
-        // Past the expiry (equality counts as past: the cache serves only
-        // while now < expiry) the exchange runs again.
         clock.advance(1_800_000);
         exchange.answer(200, r#"{"token":"tok-2","ttl":"1800s"}"#);
         let third = client.get_token(true).await.unwrap();
@@ -327,8 +289,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_restored_record_answers_without_a_request() {
-        // The record a previous launch (or the other tier) wrote, seeded
-        // into the store before the client exists.
         let store = Arc::new(MemoryStore::seeded([(
             store_key("app-check-restore-test"),
             CachedToken {
@@ -359,7 +319,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_corrupt_or_expired_record_exchanges_instead() {
-        // A corrupt record is no cache: the exchange answers instead.
         let (client, exchange, _clock) = recording("app-check-corrupt-test");
         client
             .store
@@ -370,7 +329,6 @@ mod tests {
         assert_eq!(token.token, "fresh");
         assert_eq!(exchange.requests().len(), 1);
 
-        // An expired record is refreshed, not served.
         let (client, exchange, _clock) = recording("app-check-expired-test");
         client.store.set(
             &store_key("app-check-expired-test"),
@@ -389,7 +347,6 @@ mod tests {
 
     #[tokio::test]
     async fn failures_map_to_their_stable_codes() {
-        // A refusal of the debug token carries the server's text.
         let (client, exchange, _) = recording("app-check-fail-test");
         exchange.answer(
             403,
@@ -399,13 +356,10 @@ mod tests {
         assert_eq!(error.code, crate::error::INVALID_DEBUG_TOKEN);
         assert!(error.message.contains("App attestation failed."));
 
-        // A server failure is its own code.
         exchange.answer(500, "{}");
         let error = client.get_token(true).await.unwrap_err();
         assert_eq!(error.code, crate::error::EXCHANGE_FAILED);
 
-        // A 200 without a usable ttl is an invalid response, and nothing
-        // is cached from it.
         exchange.answer(200, r#"{"token":"tok","ttl":"soon"}"#);
         let error = client.get_token(true).await.unwrap_err();
         assert_eq!(error.code, crate::error::INVALID_RESPONSE);
@@ -416,7 +370,6 @@ mod tests {
                 .is_none()
         );
 
-        // A transport refusal keeps the core's stable code.
         exchange.fail(FirebaseError::from_transport_message(
             "fetch POST https://firebaseappcheck.googleapis.com/ is not granted: add \
              firebaseappcheck.googleapis.com to capabilities.network",
@@ -452,7 +405,6 @@ mod tests {
         let native = NativeAppCheck::new(Arc::clone(&host) as Arc<dyn FirebaseHost>);
         let token = native.get_token(true).await.unwrap();
         assert_eq!(token.token, "native-tok");
-        // The host reply names no ttl: the host's SDK owns the schedule.
         assert_eq!(token.expires_at_ms, None);
         assert_eq!(
             host.calls(),
@@ -461,7 +413,6 @@ mod tests {
                 json!({"debug": true})
             )]
         );
-        // debug:false rides the same way: the host picks the provider.
         native.get_token(false).await.unwrap();
         assert_eq!(
             host.calls()[1],
@@ -492,7 +443,6 @@ mod tests {
         assert_eq!(error.code, nsh_firebase_core::error::HOST_ERROR);
         assert!(error.message.contains("unhandled"));
 
-        // No host at all names what is missing instead of staying silent.
         let native = NativeAppCheck::new(Arc::new(nsh_firebase_core::PureHost));
         let error = native.get_token(true).await.unwrap_err();
         assert_eq!(error.code, nsh_firebase_core::error::UNAVAILABLE);

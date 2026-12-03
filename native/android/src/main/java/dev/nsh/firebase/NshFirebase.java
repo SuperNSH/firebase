@@ -48,20 +48,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/**
- * The native Firebase tier for an NSH embedding host. {@link #init} sets up
- * the Firebase app and {@link #register} installs the {@code firebase.*}
- * host handlers on an {@code NshView}; the app reaches them with {@code
- * host.call}/{@code host.post} and hears {@code firebase.messaging.message},
- * {@code firebase.messaging.tokenRefreshed} and {@code firebase.messaging.press}
- * as {@code host.on} events.
- *
- * <p>Permission, show, close, setBadge and press buffering follow the
- * semantics of nsh 0.6.0's {@code Notifications} module ({@code
- * Notifications.java}): one channel, showing again with the same id
- * replaces, a press opens the launcher activity with the id in an extra and
- * presses wait in a queue until the app listens.
- */
 public final class NshFirebase {
     private static final String TAG = "NshFirebase";
     private static final String CHANNEL = "dev.nsh.firebase.notifications";
@@ -70,17 +56,10 @@ public final class NshFirebase {
     private static final String PREF_ASKED = "asked";
     private static final String PREF_BADGE = "badge";
     private static final String PREF_PENDING = "pending";
-    /** RNFB's store caps the same queue at 100 (ReactNativeFirebaseMessagingStoreImpl). */
     private static final int PENDING_MAX = 100;
-    /** The id of every notification, the app's id being its tag. */
     private static final int NOTIFICATION_ID = 1;
     private static final String SILENT_GROUP = "dev.nsh.firebase.silent";
 
-    /**
-     * The fake fixture values (fixtures/google-services.json, project demo-nsh).
-     * init(Context) reads assets/google-services.json when the host packs one;
-     * these defaults keep the module usable without it.
-     */
     private static FirebaseOptions defaultOptions() {
         return new FirebaseOptions.Builder()
                 .setApplicationId("1:123456789012:android:abc123def456")
@@ -95,11 +74,9 @@ public final class NshFirebase {
     private static WeakReference<com.longbridge.nsh.NshView> viewRef;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Map<String, Trace> traces = new HashMap<>();
-    /** Set once the App Check provider factory was swapped; it must be in place before the first token fetch. */
     private static boolean appCheckFactorySet;
     private static Listener listener;
 
-    /** Host-side hook (the demo's status line), not part of the app contract. */
     public interface Listener {
         void onEvent(String line);
     }
@@ -116,16 +93,7 @@ public final class NshFirebase {
 
     private NshFirebase() {}
 
-    /**
-     * Initializes the default FirebaseApp from the host's {@code
-     * google-services.json} asset, or from the bundled fake fixture values.
-     * No google-services Gradle plugin and no real credentials: the fixture's
-     * fake key reaches Firebase's network only when something calls out, and
-     * such failures surface through the handlers' rejections.
-     */
     public static synchronized boolean init(Context context) {
-        // FCM's auto-posted background notifications go to the channel the
-        // manifest meta-data names, so it must exist before any delivery.
         ensureChannel(context);
         if (!FirebaseApp.getApps(context).isEmpty()) return true;
         FirebaseOptions options = optionsFromAssets(context);
@@ -135,7 +103,6 @@ public final class NshFirebase {
         return app != null;
     }
 
-    /** Idempotent: the manifest meta-data points FCM's own posts at this channel. */
     private static void ensureChannel(Context context) {
         if (Build.VERSION.SDK_INT < 26) return;
         NotificationManager manager = manager(context);
@@ -145,7 +112,6 @@ public final class NshFirebase {
         manager.createNotificationChannel(channel);
     }
 
-    /** The host packs fixtures/google-services.json into assets as the plugin would. */
     private static FirebaseOptions optionsFromAssets(Context context) {
         try (java.io.InputStream in = context.getAssets().open("google-services.json")) {
             byte[] buffer = new byte[8192];
@@ -169,11 +135,6 @@ public final class NshFirebase {
         }
     }
 
-    /**
-     * Installs the {@code firebase.*} handlers on the view and replays
-     * messages and presses that arrived while the app was not listening.
-     * Call before {@code loadAssetBundle}.
-     */
     public static void register(com.longbridge.nsh.NshView nsh) {
         viewRef = new WeakReference<>(nsh);
         appContext = new WeakReference<>(nsh.getContext().getApplicationContext());
@@ -204,12 +165,6 @@ public final class NshFirebase {
         for (String name : names) nsh.handle(name, (data, reply) -> handle(name, data, reply));
     }
 
-    /**
-     * The host calls this after {@code loadAssetBundle}: a queue that could
-     * not go out before the load drains now. Events for a loaded app without
-     * a listener are covered by nsh's own buffer (256 events in all, oldest
-     * dropped first).
-     */
     public static void appLoaded() {
         main.post(NshFirebase::drainPending);
     }
@@ -288,7 +243,6 @@ public final class NshFirebase {
                     break;
                 }
                 case "firebase.perf.startTrace": {
-                    // startTrace is static: the trace starts whether or not a caller kept it.
                     Trace trace = FirebasePerformance.startTrace(str(args, "name"));
                     String id = UUID.randomUUID().toString();
                     traces.put(id, trace);
@@ -344,8 +298,6 @@ public final class NshFirebase {
                                     "firebase/installations: getId failed: " + e.getMessage()));
                     break;
                 case "firebase.installations.getToken":
-                    // The fake project has no backend: this rejection is the
-                    // honest proof the request was made, like the FCM token's.
                     FirebaseInstallations.getInstance().getToken(false)
                             .addOnSuccessListener(result -> reply.resolve(map("token", result.getToken())))
                             .addOnFailureListener(e -> reply.reject(
@@ -360,7 +312,6 @@ public final class NshFirebase {
         }
     }
 
-    /** The token request is the sandbox's proof point: with the fake project it must reject clearly. */
     private static void token(com.longbridge.nsh.NshHostReply reply) {
         FirebaseMessaging messaging = FirebaseMessaging.getInstance();
         messaging.getToken().addOnSuccessListener(token -> reply.resolve(map("token", token)))
@@ -377,12 +328,6 @@ public final class NshFirebase {
                 .addOnFailureListener(e -> reply.reject("firebase/topics: " + (subscribe ? "subscribe " : "unsubscribe ") + topicName + " failed: " + e.getMessage()));
     }
 
-    /**
-     * Records a finished NetworkEvent. HttpMetric's public API cannot take an
-     * explicit duration, so the event's sizes and status go in and the timing
-     * the SDK measures is its own; real call durations come from the SDK's
-     * automatic capture.
-     */
     private static void recordHttpMetric(Map<?, ?> event, Context context, com.longbridge.nsh.NshHostReply reply) {
         String url = str(event, "url");
         if (url.isEmpty()) {
@@ -401,12 +346,6 @@ public final class NshFirebase {
         reply.resolve(Boolean.TRUE);
     }
 
-    // --- Stretch handlers: Firestore, Remote Config, Crashlytics, Installations, App Check, Functions ---
-    //
-    // Every failure resolves through reply.reject with a firebase/<product>:
-    // prefix, and under the fake project anything that reaches Google's
-    // network rejects — that rejection is the sandbox's proof, not a bug.
-
     private static void firestoreGetDoc(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
         String path = str(args, "path");
         if (path.isEmpty()) {
@@ -417,8 +356,6 @@ public final class NshFirebase {
                 .addOnSuccessListener(doc -> {
                     Map<String, Object> out = new HashMap<>();
                     out.put("exists", doc.exists());
-                    // A missing document resolves (exists:false, data:null);
-                    // it is Firestore's own semantics, not an error.
                     out.put("data", doc.getData());
                     reply.resolve(out);
                 })
@@ -469,12 +406,6 @@ public final class NshFirebase {
                         "firebase/firestore: deleteDoc " + path + " failed: " + e.getMessage()));
     }
 
-    /**
-     * `where` is one condition: `{field, op, value}` with an op of `==`, `!=`,
-     * `<`, `<=`, `>`, `>=`, `array-contains`, `in`, `not-in` or
-     * `array-contains-any`; `orderBy` is `{field, direction?}` with
-     * `asc`/`desc`; `limit` is a number.
-     */
     private static void firestoreRunQuery(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
         String collectionPath = str(args, "collectionPath");
         if (collectionPath.isEmpty()) {
@@ -535,8 +466,6 @@ public final class NshFirebase {
         Map<String, Object> defaults = new HashMap<>();
         for (Map.Entry<?, ?> entry : raw.entrySet()) {
             Object value = entry.getValue();
-            // The defaults map takes concrete values; a null default would
-            // read back as unset, so it stays out.
             if (value != null && value != JSONObject.NULL) {
                 defaults.put(String.valueOf(entry.getKey()), value);
             }
@@ -547,11 +476,6 @@ public final class NshFirebase {
                         "firebase/remote-config: setDefaults failed: " + e.getMessage()));
     }
 
-    /**
-     * Read back from the SDK (source DEFAULT), not from a module-side copy.
-     * The SDK's canonical view of a default is its string form, so the type
-     * is re-parsed and a default stored as string "5" reads back as number 5.
-     */
     private static void remoteConfigGetDefaults(com.longbridge.nsh.NshHostReply reply) {
         Map<String, Object> map = new HashMap<>();
         for (Map.Entry<String, FirebaseRemoteConfigValue> entry
@@ -578,7 +502,6 @@ public final class NshFirebase {
     private static void remoteConfigGet(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
         FirebaseRemoteConfigValue value =
                 FirebaseRemoteConfig.getInstance().getValue(str(args, "key"));
-        // Static source = neither the backend nor a default ever set it: null.
         boolean unset = value.getSource() == FirebaseRemoteConfig.VALUE_SOURCE_STATIC;
         reply.resolve(map("value", unset ? null : value.asString()));
     }
@@ -601,12 +524,6 @@ public final class NshFirebase {
         }
     }
 
-    /**
-     * A JS error is not a Java one: the code and message ride in a named
-     * synthetic exception, the optional stack string is parsed into frames,
-     * and the handler's own Java stack is dropped — RNFB's
-     * recordJavaScriptError shape (NativeRNFBTurboCrashlytics.java).
-     */
     private static void crashlyticsRecordError(Map<?, ?> args) {
         String message = str(args, "message");
         long code = number(args, "code");
@@ -617,11 +534,7 @@ public final class NshFirebase {
     }
 
     private static void appCheckGetToken(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
-        // The debug provider only produces a token the backend accepts in
-        // debug mode; under the fake project the fetch itself still fails.
         if (bool(args, "debug") && !appCheckFactorySet) {
-            // installAppCheckProviderFactory is the instance method
-            // FlutterFire's plugin uses on this BoM version.
             FirebaseAppCheck.getInstance()
                     .installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance());
             appCheckFactorySet = true;
@@ -638,8 +551,6 @@ public final class NshFirebase {
             reply.reject("firebase/functions: call needs a name");
             return;
         }
-        // Default instance = us-central1; a named region is not in the
-        // handler contract.
         FirebaseFunctions.getInstance().getHttpsCallable(name)
                 .call(args == null ? null : args.get("data"))
                 .addOnSuccessListener(result -> reply.resolve(map("result", result.getData())))
@@ -647,7 +558,6 @@ public final class NshFirebase {
                         "firebase/functions: call " + name + " failed: " + e.getMessage()));
     }
 
-    /** `no-fetch-yet` mirrors LAST_FETCH_STATUS_NO_FETCH_YET. */
     private static String fetchStatusName(int status) {
         if (status == FirebaseRemoteConfig.LAST_FETCH_STATUS_SUCCESS) return "success";
         if (status == FirebaseRemoteConfig.LAST_FETCH_STATUS_FAILURE) return "failure";
@@ -655,7 +565,6 @@ public final class NshFirebase {
         return "no-fetch-yet";
     }
 
-    /** "true"/"false" → boolean, integers → Long, decimals → Double, else the string. */
     private static Object canonicalJsonValue(String raw) {
         if (raw.equals("true")) return Boolean.TRUE;
         if (raw.equals("false")) return Boolean.FALSE;
@@ -697,18 +606,14 @@ public final class NshFirebase {
         return frames.toArray(new StackTraceElement[0]);
     }
 
-    /** A named type so the Crashlytics report says where the error came from. */
     private static final class RecordedError extends Exception {
         RecordedError(long code, String message) {
             super("firebase/" + code + ": " + message);
         }
     }
 
-    // --- Messaging delivery: foreground send, background queue, replay on register ---
-
     static void onTokenRefreshed(Context context, String token) {
         report("token refreshed");
-        // One pending refresh: an older token is stale by the time it replays.
         main.post(() -> {
             try {
                 sendOrQueue(context, "firebase.messaging.tokenRefreshed", new JSONObject().put("token", token));
@@ -737,9 +642,6 @@ public final class NshFirebase {
             return;
         }
 
-        // A message with a notification block always shows: FCM delivers those
-        // to backgrounded apps without calling this service, so showing here
-        // covers the foreground case the SDK leaves to the app.
         if (message.getNotification() != null) {
             String id = message.getData().containsKey("id")
                     ? message.getData().get("id")
@@ -752,27 +654,17 @@ public final class NshFirebase {
         main.post(() -> sendOrQueue(context, "firebase.messaging.message", payload));
     }
 
-    /**
-     * Called by the host activity from {@code onCreate} and {@code
-     * onNewIntent}, per the Notifications module's contract. First forwards to
-     * {@code NshView.handleNotificationIntent} (in the 0.6.0 AAR), then
-     * reports the press this module's own notifications carry.
-     */
     public static void handleNotificationIntent(Intent intent) {
         com.longbridge.nsh.NshView nsh = viewRef != null ? viewRef.get() : null;
         if (nsh != null) nsh.handleNotificationIntent(intent);
         if (intent == null) return;
         String id = intent.getStringExtra(PRESS_EXTRA);
-        // FCM's auto-posted background notifications never reach the service;
-        // their launch intent carries google.message_id instead (RNFB's
-        // receiver and getInitialNotification key on exactly this extra).
         String extra = PRESS_EXTRA;
         if (id == null) {
             id = intent.getStringExtra("google.message_id");
             extra = "google.message_id";
         }
         if (id == null) return;
-        // Once: an activity recreated with the same intent was not pressed again.
         intent.removeExtra(extra);
         Context context = appContext != null ? appContext.get() : null;
         if (context == null) return;
@@ -785,7 +677,6 @@ public final class NshFirebase {
         main.post(() -> sendOrQueue(context, "firebase.messaging.press", payload));
     }
 
-    /** Delivers if the app listens; otherwise the event waits in prefs for register(). */
     private static void sendOrQueue(Context context, String name, JSONObject payload) {
         com.longbridge.nsh.NshView nsh = viewRef != null ? viewRef.get() : null;
         Map<String, Object> body = toMap(payload);
@@ -815,7 +706,6 @@ public final class NshFirebase {
     private static void enqueue(Context context, String name, JSONObject payload) {
         try {
             JSONArray pending = readPending(context);
-            // Only the newest token refresh is worth replaying.
             if (name.equals("firebase.messaging.tokenRefreshed")) {
                 JSONArray filtered = new JSONArray();
                 for (int i = 0; i < pending.length(); i++) {
@@ -855,9 +745,6 @@ public final class NshFirebase {
         return out;
     }
 
-    // --- Permission, show and badge: NSH 0.6.0 Notifications module's semantics ---
-
-    /** `default` until the user was asked on Android 13; otherwise the system's answer. */
     private static String permission(Context context) {
         if (Build.VERSION.SDK_INT >= 33
                 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -901,14 +788,11 @@ public final class NshFirebase {
         Results results = (Results) fragments.findFragmentByTag("dev.nsh.firebase.Results");
         if (results == null) {
             results = new Results();
-            // A host call can arrive while the activity is stopped, where a
-            // plain commitNow throws and would reject a legitimate call.
             fragments.beginTransaction().add(results, "dev.nsh.firebase.Results").commitNowAllowingStateLoss();
         }
         return results;
     }
 
-    /** Gets the system's answer to the permission prompt, across configuration changes. */
     @SuppressWarnings("deprecation")
     public static final class Results extends android.app.Fragment {
         static final int CODE = 0x4f10;
@@ -926,7 +810,6 @@ public final class NshFirebase {
                 super.onRequestPermissionsResult(code, permissions, answers);
                 return;
             }
-            // Empty: the prompt was cancelled, so the user can still be asked.
             if (answers.length > 0 && getActivity() != null) {
                 prefs(getActivity()).edit().putBoolean(PREF_ASKED, true).apply();
             }
@@ -950,7 +833,6 @@ public final class NshFirebase {
             builder.setDefaults(silent ? Notification.DEFAULT_LIGHTS : Notification.DEFAULT_ALL);
         }
         if (silent && Build.VERSION.SDK_INT >= 26) {
-            // Grouped under a never-summarized parent so the channel's sound does not play.
             builder.setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY);
         }
         int icon = context.getApplicationInfo().icon;
@@ -977,8 +859,6 @@ public final class NshFirebase {
             return false;
         }
     }
-
-    // --- Small helpers ---
 
     private static FirebaseAnalytics analytics(Context context) {
         if (FirebaseApp.getApps(context).isEmpty()) {

@@ -1,6 +1,3 @@
-// The core exercise UI the tests drive: app and config (the demo defaults
-// and a loaded config document), the pure-tier transport, the tier
-// facade's call/post error mapping and the event bus.
 import { mount, signal, Text, View } from "nsh";
 import {
   EventBus,
@@ -19,9 +16,6 @@ import {
 const DB = "http://127.0.0.1:19000";
 const DENIED_URL = "https://denied.example.test/.json";
 
-// A config document like the setup step hands over. The fallback URLs are
-// deliberately distinct from the emulator ports, so the UI can show which
-// one won.
 const CONFIG_JSON = `{
   "apiKey": "demo-nsh-fake-api-key",
   "appId": "1:000000000000:web:demo-nsh",
@@ -45,7 +39,6 @@ async function run(name: string, call: () => Promise<string>) {
   }
 }
 
-// host.post throws synchronously (a refusal), so posts cannot share run().
 function postNow(name: string, call: () => void): string {
   try {
     call();
@@ -87,8 +80,6 @@ export function CoreExerciseApp() {
 
   const fetchTodos = () =>
     run("fetch", async () => {
-      // The base ends in a slash on purpose: joinUrl must not double it,
-      // or the stub route never matches (mirrors the Rust TransportApp).
       const response = await requestText(joinUrl(`${DB}/`, "todos.json"));
       return `fetch: status=${response.status} body=${response.text}`;
     }).then((value) => line.set(value));
@@ -101,7 +92,6 @@ export function CoreExerciseApp() {
 
   const ping = (label: string, name: string) =>
     run(label, async () => {
-      // Each test opens a fresh VM: initialize before the tier's first call.
       initializeApp(demoOptions());
       const result = await getApp().tier.call(name);
       return `${label}: ${JSON.stringify(result)}`;

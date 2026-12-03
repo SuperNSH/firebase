@@ -1,14 +1,6 @@
-// Headless tests of the installations on a manual clock (no real time)
-// and a stubbed network (no real requests), with the wire replies the
-// real service gives (verified against the firebase-js-sdk). The pure
-// tier opens without host options; the native tier opens with the
-// handlers the contract fixes the native areas to.
 import { describe, expect, open, test } from "nsh/test";
 import type { App, StubRequest } from "nsh/test";
 
-// The entry lives in src/installations/ because nsh reads the nsh.json
-// next to the entry, and it grants both the network host the REST calls
-// need and the firebase.* host names; a tests/ entry would have neither.
 const ENTRY = "../src/installations/app.tsx";
 
 const T0 = 1_767_258_000_000;
@@ -16,8 +8,6 @@ const REGISTER_URL =
   "https://firebaseinstallations.googleapis.com/v1/projects/demo-nsh/installations";
 const TOKEN_GLOB = `${REGISTER_URL}/*/authTokens:generate`;
 const STORE_KEY = "nsh.firebase.installations.[DEFAULT]";
-// The register reply's token stays valid a week; the refresh margin is
-// one hour, so due-ness starts exactly here.
 const EXPIRES_AT = T0 + 604_800_000;
 const REFRESH_AT = EXPIRES_AT - 3_600_000;
 const REFRESHED_EXPIRES_AT = REFRESH_AT + 604_800_000;
@@ -28,8 +18,6 @@ interface Route {
   error?: string;
 }
 
-// The register route: echoes the FID the request carried, as the server
-// does, and answers with the reply shape the service gives.
 function registerRoute(): (request: StubRequest) => Route {
   return (request: StubRequest): Route => {
     const fid = (JSON.parse(request.body ?? "{}") as { fid?: string }).fid ?? "";
@@ -63,8 +51,6 @@ function routes(
   return table;
 }
 
-// The engine sends fetch header names lower-cased; read them
-// case-insensitively, as HTTP means them.
 function header(request: StubRequest, name: string): string | undefined {
   const lower = name.toLowerCase();
   const found = Object.keys(request.headers).find((key) => key.toLowerCase() === lower);
@@ -83,8 +69,6 @@ describe("installations", () => {
     await app.press("id:get-id");
     await app.waitFor("text:/^id: [cdef][A-Za-z0-9_-]{21}$/");
 
-    // What went out: the register call with the service's headers and
-    // body, and a well-formed locally generated FID.
     const sent = app.requests();
     expect(sent.length).toBe(1);
     expect(sent[0].method).toBe("POST");
@@ -99,21 +83,17 @@ describe("installations", () => {
     expect(body.appId).toBe("1:000000000000:web:demo-nsh");
     expect(body.sdkVersion).toBe("w:0.1.0");
 
-    // The record the store now holds is the one a later launch restores,
-    // in the camelCase shape the Rust tier reads.
     await app.press("id:reinstall");
     await app.waitFor(`text:restored: fid=${fid} refresh=refresh-token-1`);
     const stored = JSON.parse(app.storage()[STORE_KEY] ?? "{}") as Record<string, unknown>;
     expect(stored).toEqual({ v: 1, fid, refreshToken: "refresh-token-1" });
 
-    // The register reply's token is already cached: no second request.
     await app.press("id:get-token");
     await app.waitFor("text:token: auth-token-1");
     expect(app.requests().length).toBe(1);
     await app.press("id:expires");
     await app.waitFor(`text:expires: ${EXPIRES_AT}`);
 
-    // Due only once the clock passes the one-hour margin before expiry.
     await app.press("id:due");
     await app.waitFor("text:due: false");
     app.clock?.fastForward(604_800_000 - 3_600_000);
@@ -141,7 +121,6 @@ describe("installations", () => {
     await app.press("id:force");
     await app.waitFor("text:refresh: auth-token-gen-1");
     expect(app.requests().length).toBe(2);
-    // The fresh token is cached: a plain get_token stays off the network.
     await app.press("id:get-token");
     await app.waitFor("text:token: auth-token-gen-1");
     expect(app.requests().length).toBe(2);
@@ -178,7 +157,6 @@ describe("installations", () => {
     await app.waitFor(
       'text:id: installations/request-failed: Create Installation request failed with error "403 PERMISSION_DENIED: Firebase Installations service is disabled for this project"',
     );
-    // Nothing was persisted: the next launch starts unregistered.
     await app.press("id:reinstall");
     await app.waitFor("text:restored: fid=none refresh=none");
     expect(app.storage()[STORE_KEY]).toBeUndefined();
@@ -218,7 +196,6 @@ describe("installations", () => {
     await app.waitFor("text:id: native-fid-1");
     await app.press("id:get-token");
     await app.waitFor("text:token: native-token-1");
-    // The contract carries no args, and no REST request leaves the app.
     expect(app.host.calls()).toEqual([
       { name: "firebase.installations.getId", data: null },
       { name: "firebase.installations.getToken", data: null },

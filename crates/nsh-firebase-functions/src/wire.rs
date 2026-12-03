@@ -1,28 +1,13 @@
-//! The https.callable wire format: URLs, the request body, and the
-//! response/error mapping, exactly as the firebase-js-sdk functions layer
-//! speaks it (`@firebase/functions` 0.14.0 `dist/esm/index.esm.js`:
-//! `_url`, `postJSON`, `callAtURL`, `_errorForResponse`, `errorCodeMap`)
-//! and as the server side writes it (`firebase-functions` v1
-//! `src/common/providers/https.ts`: `res.status(200).send({ result })`,
-//! `res.status(status).send({ error: httpErr.toJSON() })`).
-//! `packages/nsh-firebase/src/functions/wire.ts` mirrors this name for name.
-
 use serde_json::Value as JsonValue;
 
 use nsh_firebase_core::{EmulatorEndpoint, FirebaseError};
 
-/// The region a callable answers under when none is configured (the
-/// SDK's `DEFAULT_REGION`, also firebase-functions v1's default).
 pub const DEFAULT_REGION: &str = "us-central1";
 
-/// The sandbox suite's Functions emulator (emulator/firebase.json).
 pub const EMULATOR_PORT: u16 = 15_001;
 
-/// The native handler this crate routes through when a host answers.
 pub const NATIVE_CALL: &str = "firebase.functions.call";
 
-/// The documented callable error codes (`FunctionsErrorCode`), each
-/// `functions/`-prefixed like the SDK's `FunctionsError` throws them.
 pub const OK: &str = "functions/ok";
 pub const CANCELLED: &str = "functions/cancelled";
 pub const UNKNOWN: &str = "functions/unknown";
@@ -41,8 +26,6 @@ pub const INTERNAL: &str = "functions/internal";
 pub const UNAVAILABLE: &str = "functions/unavailable";
 pub const DATA_LOSS: &str = "functions/data-loss";
 
-/// Where a call goes: the region, and the emulator switch that wins over
-/// production (`{region}-{project}.cloudfunctions.net`).
 #[derive(Clone)]
 pub struct FunctionsConfig {
     pub region: String,
@@ -50,8 +33,6 @@ pub struct FunctionsConfig {
 }
 
 impl Default for FunctionsConfig {
-    /// The sandbox default: the suite's Functions emulator on
-    /// 127.0.0.1:15001 (a host override keeps the http scheme).
     fn default() -> Self {
         Self {
             region: DEFAULT_REGION.to_owned(),
@@ -60,10 +41,6 @@ impl Default for FunctionsConfig {
     }
 }
 
-/// The URL of one callable: the emulator answers at
-/// `{origin}/{projectId}/{region}/{name}`, production at
-/// `https://{region}-{projectId}.cloudfunctions.net/{name}` (the SDK's
-/// `FunctionsService::_url`; custom domains are not configured here).
 pub fn callable_url(config: &FunctionsConfig, project_id: &str, name: &str) -> String {
     match &config.emulator {
         Some(endpoint) => format!(
@@ -78,9 +55,6 @@ pub fn callable_url(config: &FunctionsConfig, project_id: &str, name: &str) -> S
     }
 }
 
-/// The POST body: the caller's data under `data`, `null` when absent
-/// (the SDK's `encode`: `data == null` encodes to `null`, so the field
-/// is always present on the wire).
 pub fn request_body(data: &JsonValue) -> String {
     JsonValue::Object(
         [("data".to_owned(), data.clone())]
@@ -90,10 +64,6 @@ pub fn request_body(data: &JsonValue) -> String {
     .to_string()
 }
 
-/// A failed call. `code` is the SDK's `functions/<code>` (or a `core/*`
-/// code when the failure came from the native channel), `message` carries
-/// the backend's ` [<httpStatus>]` suffix like `_errorForResponse`
-/// builds it, and `details` is the backend's optional `error.details`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FunctionsError {
     pub code: String,
@@ -153,8 +123,6 @@ impl std::fmt::Display for FunctionsError {
 
 impl std::error::Error for FunctionsError {}
 
-/// The canonical names the server writes into `error.status`
-/// (`CanonicalErrorCodeName`), mapped to the SDK's client codes.
 fn canonical_client_code(canonical: &str) -> Option<&'static str> {
     Some(match canonical {
         "OK" => "ok",
@@ -178,7 +146,6 @@ fn canonical_client_code(canonical: &str) -> Option<&'static str> {
     })
 }
 
-/// The HTTP status fallback (`codeForHTTPStatus`, google/rpc/code.proto).
 fn client_code_for_status(status: u16) -> &'static str {
     match status {
         200..=299 => "ok",
@@ -197,18 +164,12 @@ fn client_code_for_status(status: u16) -> &'static str {
     }
 }
 
-/// The error a response carries, if any (the SDK's `_errorForResponse`):
-/// the HTTP status gives the defaults, then a JSON body
-/// `{error: {status, message, details}}` overrides them — an unknown
-/// canonical `status` is itself an internal error. `ok` means success.
 pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<FunctionsError> {
     let mut code = client_code_for_status(status);
     let mut description = code.to_owned();
     let mut details = None;
     if let Some(error) = body.and_then(|body| body.get("error")) {
         if let Some(canonical) = error.get("status").and_then(|status| status.as_str()) {
-            // An unknown canonical name in the body must not fall through
-            // to the status-code default: the SDK fails it as internal.
             let Some(client_code) = canonical_client_code(canonical) else {
                 return Some(FunctionsError::new(
                     INTERNAL,
@@ -221,8 +182,6 @@ pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<Funct
         if let Some(message) = error.get("message").and_then(|message| message.as_str()) {
             description = message.to_owned();
         }
-        // Attached whenever the key exists, JSON null included: the SDK
-        // checks `details !== undefined`, not truthiness.
         if let Some(found) = error.get("details") {
             details = Some(Box::new(found.clone()));
         }
@@ -239,18 +198,11 @@ pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<Funct
     })
 }
 
-/// The result of one callable response: 2xx reads `data`, then the
-/// legacy `result` key (the SDK's `callAtURL`); a body that is not JSON
-/// at all — or a falsy JSON literal, which the SDK's `!response.json`
-/// treats the same — is an internal error, as is a body without either
-/// key.
 pub fn result_from_response(status: u16, text: &str) -> Result<JsonValue, FunctionsError> {
     let parsed: Option<JsonValue> = serde_json::from_str(text).ok();
     if let Some(error) = error_for_response(status, parsed.as_ref()) {
         return Err(error);
     }
-    // JS truthiness of the parsed body: null, false, 0 and "" are falsy,
-    // everything else (arrays and objects included) is truthy.
     let Some(body) = parsed.filter(|body| match body {
         JsonValue::Null => false,
         JsonValue::Bool(false) => false,
@@ -333,7 +285,6 @@ mod tests {
         assert_eq!(result, json!({"sum": 3}));
         let data = result_from_response(200, r#"{"data":{"sum":7}}"#).unwrap();
         assert_eq!(data, json!({"sum": 7}));
-        // data read first, like the SDK's callAtURL.
         let first = result_from_response(200, r#"{"data":1,"result":2}"#).unwrap();
         assert_eq!(first, json!(1));
     }
@@ -369,7 +320,6 @@ mod tests {
         assert_eq!(error.code, FAILED_PRECONDITION);
         assert_eq!(error.details, Some(Box::new(json!({"retry": true}))));
 
-        // A present null is attached, like the SDK's `!== undefined` check.
         let null_details =
             json!({"error": {"status": "INTERNAL", "message": "x", "details": null}});
         assert_eq!(

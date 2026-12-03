@@ -1,11 +1,3 @@
-// The perf exercise UI the tests drive: instrumented fetches, the ring
-// buffer, the per-host/path aggregates, the view-model filters, a trace
-// on the clock, an HTTP metric from a monitor event, and the pure-tier
-// transport flush. The capabilities come from tests/nsh.json next to
-// this entry (network hosts 127.0.0.1, host firebase.*), which is what
-// lets the tests' stubbed loopback fetches through at all; the tiered
-// facade runs native when the test plays firebase.perf.* handlers and
-// falls back to the transport when it plays none or one that throws.
 import { mount, signal, Text, View } from "nsh";
 import { Monitor, aggregate, aggregatesByHost, aggregatesByPath, instrumentFetch, monitorRows } from "../src/monitor";
 import type { NetworkEvent } from "../src/monitor";
@@ -14,8 +6,6 @@ import { createTier, PureTier, requestText } from "../src/core";
 
 const SINK = "http://127.0.0.1:18742/collect";
 
-// The fixed group the aggregate and rows buttons show, so the numbers on
-// screen are pinned by the tests.
 function fixedEvents(): NetworkEvent[] {
   const base: Omit<NetworkEvent, "id" | "url" | "host" | "path" | "durationMs" | "status"> = {
     method: "GET",
@@ -58,12 +48,8 @@ export function PerfExerciseApp() {
   const line = signal("ready");
   const ringLine = signal("ring: idle");
   const monitor = new Monitor();
-  // The pure-tier facade: a batching sink transport the flush button
-  // delivers through.
   const sink = new BatchingTransport(new HttpLineTransport(SINK), 4);
   const pure = createPerfmon({ tier: new PureTier(), transport: sink });
-  // The tier the app actually runs with: over the host when there is
-  // one, so the fallback test can see a host that grants nothing.
   const tiered = createPerfmon({ tier: createTier(), transport: sink });
   let running: { putMetric: (name: string, value: number) => void; putAttribute: (name: string, value: string) => void; stop: () => Promise<unknown> } | null = null;
 
@@ -85,10 +71,8 @@ export function PerfExerciseApp() {
       )
       .then((value) => line.set(`${label} ${value}`));
 
-  // The sandbox run only: the collector's deliberately slow route, live.
   const fetchSlow = () => void fetchTodos("slow", `${SINK.replace("/collect", "/slow")}?ms=900`);
 
-  // The sandbox run only: ask the real collector what it holds.
   const assertSink = (contains: string, count: number) =>
     requestText(`http://127.0.0.1:18742/assert?contains=${encodeURIComponent(contains)}&count=${count}`)
       .then((response) => line.set(`assert ${contains}: ${response.text}`))
@@ -141,8 +125,6 @@ export function PerfExerciseApp() {
     line.set(`rows: ${ids}`);
   };
 
-  // The trace runs on the tiered facade: native when the test plays
-  // firebase.perf.* handlers, the transport when it plays none.
   const startTrace = () =>
     tiered
       .startTrace("screen-load")

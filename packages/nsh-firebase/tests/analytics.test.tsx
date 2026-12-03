@@ -1,9 +1,3 @@
-// Headless tests of the analytics on a manual clock: batching at
-// maxBatchSize, flush on interval, the consent gate, retry then
-// success, screen-view shapes, user property merging, validation, the
-// native tier's routing, and the collector transport over the stubbed
-// network. The app root is tests/analytics-app.tsx; capabilities come
-// from tests/nsh.json, the nsh.json next to the entry.
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
 
@@ -18,11 +12,9 @@ describe("analytics", () => {
     await app.waitFor("text:pure client ready");
     await app.press("id:log");
     await app.press("id:log");
-    // Two of three: nothing sends yet.
     await app.waitFor("text:pending 2 dropped 0");
     await app.waitFor("text:sent: none");
     await app.press("id:log");
-    // The third fills the batch: the size trigger sends without a flush.
     await app.clock!.runFor(1);
     await app.waitUntil(() => sentTextOf(app).startsWith("sent: ["));
     const posts = JSON.parse(sentTextOf(app).replace("sent: ", "")) as Array<{
@@ -39,7 +31,6 @@ describe("analytics", () => {
     await app.press("id:init-pure");
     await app.press("id:log");
     await app.waitFor("text:pending 1 dropped 0");
-    // The interval is 10_000 ms; 9_999 fires nothing.
     await app.clock!.runFor(9_999);
     await app.waitFor("text:sent: none");
     await app.clock!.runFor(1);
@@ -55,14 +46,12 @@ describe("analytics", () => {
     await app.press("id:log");
     await app.press("id:deny");
     await app.waitFor("text:consent denied");
-    // An event logged while denied is dropped; the queued one is held.
     await app.press("id:log");
     await app.waitFor("text:pending 1 dropped 1");
     await app.clock!.runFor(1);
     await app.press("id:flush");
     await app.waitFor("text:flush ok");
     await app.waitFor("text:sent: none");
-    // Regranting resumes: the held event goes out.
     await app.press("id:grant");
     await app.waitFor("text:consent granted");
     await app.press("id:flush");
@@ -80,10 +69,8 @@ describe("analytics", () => {
     await app.press("id:flush");
     await app.waitFor("text:flush failed: core/network: transport down");
     await app.waitFor("text:pending 1 dropped 0");
-    // Half of the 1_000 ms backoff: no retry yet.
     await app.clock!.runFor(500);
     await app.waitFor("text:pending 1 dropped 0");
-    // The retry timer fires at the backoff's end.
     await app.clock!.runFor(500);
     await app.waitUntil(() => sentTextOf(app).startsWith("sent: ["));
     expect(sentTextOf(app)).toContain("level_up");
@@ -125,7 +112,6 @@ describe("analytics", () => {
     }>;
     expect(posts[0].data.userProperties).toEqual({ difficulty: { value: "easy" } });
     expect(posts[0].data.userId).toBe("user-41");
-    // Clearing the user id clears it in the next batch too.
     await app.press("id:user-id-clear");
     await app.press("id:log");
     await app.press("id:flush");
@@ -182,9 +168,6 @@ describe("analytics", () => {
     const app: App = await open(ENTRY, {
       clock: {},
       network: {
-        // The credentials contain `&` and `=`: only the percent-encoded
-        // URL can match, so the route asserts the encoding. The sandbox
-        // base stands in for www.google-analytics.com.
         [`POST ${mpUrl}`]: () => {
           hits += 1;
           return { status: 204, body: "" };
@@ -219,13 +202,7 @@ describe("analytics", () => {
     const app: App = await open(ENTRY, { clock: {} });
     await app.waitFor("text:ready");
     await app.press("id:init-pure");
-    // Six events in one synchronous press: two full batches queue with
-    // no timer interleaving, so the drain rule is observable.
     await app.press("id:log6");
-    // One tick drains the first batch and the leftover full batch
-    // back-to-back; no 10 s wait between them (Rust drains the same way
-    // across two polls). Asserted directly: waitFor would advance the
-    // clock past the interval and mask the difference.
     await app.clock!.runFor(2);
     expect((sentTextOf(app).match(/level_up/g) ?? []).length).toBe(6);
     expect(app.texts()).toContain("pending 0 dropped 0");
@@ -254,7 +231,6 @@ describe("analytics", () => {
     await app.press("id:log");
     await app.press("id:flush");
     await app.waitFor("text:flush ok");
-    // The event went over the mp transport, not to the host handler.
     expect(hits).toBe(1);
     expect(app.host.posts()).toEqual([]);
   });
@@ -268,11 +244,8 @@ describe("analytics", () => {
     await app.press("id:fail-next");
     await app.press("id:log");
     await app.press("id:flush");
-    // The hook's throw surfaces instead of the transport error, and the
-    // failed batch is held.
     await app.waitFor("text:flush failed: core/network: hook boom");
     await app.waitFor("text:pending 1 dropped 0");
-    // The retry still armed: it fires at the 1 s backoff.
     await app.clock!.runFor(1_000);
     await app.waitUntil(() => sentTextOf(app).startsWith("sent: ["));
     expect(sentTextOf(app)).toContain("level_up");
@@ -297,9 +270,6 @@ describe("analytics", () => {
     await app.waitFor("text:debug view: on (pure tier: no-op)");
     await app.press("id:deny");
     await app.waitFor("text:consent denied");
-    // The posts went to the host handlers, not a queue. setConsent
-    // normalizes to all four keys, nulls for unset optionals — the
-    // shape Rust's NativeAnalytics posts.
     expect(app.host.posts()).toEqual([
       {
         name: "firebase.analytics.logEvent",

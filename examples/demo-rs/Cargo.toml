@@ -9,11 +9,9 @@ authors.workspace = true
 publish = false
 
 [dependencies]
-# Not in the workspace's table; kept at the CLI's version like the rest.
 nsh-base = "0.8.0"
 nsh-core = { workspace = true }
 serde_json = { workspace = true }
-# The products the demo shows; the screens consume them in the second pass.
 nsh-firebase-core = { workspace = true }
 nsh-firebase-auth = { workspace = true }
 nsh-firebase-database = { workspace = true }
@@ -21,11 +19,9 @@ nsh-firebase-storage = { workspace = true }
 nsh-firebase-messaging = { workspace = true }
 nsh-firebase-analytics = { workspace = true }
 nsh-firebase-perf = { workspace = true }
-# The sibling libraries, same behavior as their TSX packages.
 nsh-form = { path = "../../../form/crates/nsh-form" }
 nsh-query = { path = "../../../query/crates/nsh-query" }
 
 [dev-dependencies]
-# Headless Rust-only tests: no JS runtime, no live network.
 nsh-engine = { workspace = true, default-features = false }
 nsh-testing = { workspace = true, default-features = false }

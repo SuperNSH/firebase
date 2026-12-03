@@ -1,26 +1,13 @@
-//! Persistence: the key-value seam the token cache lives behind (an app
-//! implements it over its own device storage), the in-memory one the
-//! tests use, the adapter over the app's `nsh/storage`, and the cache
-//! record both this crate and the TypeScript package
-//! (`packages/nsh-firebase/src/app-check`) persist as one JSON shape.
-
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use serde_json::json;
 
-/// Where the App Check keeps its cached token. The calls are synchronous
-/// and may run on the engine thread (the app owns any off-thread
-/// writing); expiry, not removal, is what refreshes the record.
 pub trait KeyValueStore: Send + Sync {
-    /// The value of `key`, `None` when it has none.
     fn get(&self, key: &str) -> Option<String>;
-    /// Sets `key` to `value`.
     fn set(&self, key: &str, value: String);
 }
 
-/// Keeps entries in process memory; a cache in it does not survive a
-/// restart. What the tests use, and what a cache-only app may pass.
 #[derive(Default)]
 pub struct MemoryStore {
     entries: Mutex<BTreeMap<String, String>>,
@@ -31,7 +18,6 @@ impl MemoryStore {
         Self::default()
     }
 
-    /// Seeds entries, for tests that hand a store its state.
     pub fn seeded(entries: impl IntoIterator<Item = (String, String)>) -> Self {
         Self {
             entries: Mutex::new(entries.into_iter().collect()),
@@ -56,9 +42,6 @@ impl KeyValueStore for MemoryStore {
     }
 }
 
-/// Stores the cache in the app's own storage (`nsh/storage`), the same
-/// entries a TSX app's `nsh/storage` holds. Its functions run on the
-/// engine thread (a component's body, handler or task), like `Storage`.
 pub struct EngineStore;
 
 impl KeyValueStore for EngineStore {
@@ -67,19 +50,14 @@ impl KeyValueStore for EngineStore {
     }
 
     fn set(&self, key: &str, value: String) {
-        // A full storage keeps the old record; the cache then just does
-        // not survive the launch, which the next exchange repairs.
         let _ = nsh_core::storage::Storage::set_item(key, value);
     }
 }
 
-/// One name per app, so two apps of a process do not share a cache.
 pub(crate) fn store_key(app_name: &str) -> String {
     format!("nsh.firebase.app-check.{app_name}")
 }
 
-/// The cached token. Field names are the camelCase ones the TypeScript
-/// package writes, so either tier restores the other's record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct CachedToken {
     pub token: String,
@@ -96,8 +74,6 @@ impl CachedToken {
         .to_string()
     }
 
-    /// `None` for anything not the version-1 shape: a corrupt record is
-    /// treated as no cache, not as an error to surface at startup.
     pub(crate) fn decode(text: &str) -> Option<Self> {
         let record: serde_json::Value = serde_json::from_str(text).ok()?;
         let record = record.as_object()?;

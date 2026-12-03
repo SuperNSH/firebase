@@ -1,9 +1,3 @@
-// The installations stable codes and the mapping from an Installations
-// REST error reply to them, mirroring
-// crates/nsh-firebase-installations/src/error.rs name for name.
-// Transport failures keep the core's stable codes (requestText throws
-// them); only a server reply maps to an installations/* code.
-
 import { FirebaseError } from "../core";
 
 export const INSTALLATIONS_CODES = {
@@ -14,10 +8,6 @@ export const INSTALLATIONS_CODES = {
   registerInProgress: "installations/register-in-progress",
 } as const;
 
-// Builds the error for a non-2xx reply. A 4xx body's error object
-// ({code, message, status}) goes into the message in the js-SDK's
-// request-failed shape, so the server's own code and status stay
-// diagnosable; a 5xx is the server's failure, not the request's.
 export function replyError(requestName: string, status: number, body: string): FirebaseError {
   if (status >= 500) {
     return new FirebaseError(
@@ -36,7 +26,6 @@ export function replyError(requestName: string, status: number, body: string): F
       }
     }
   } catch {
-    // Not JSON: the no-error-message branch below names the status.
   }
   return new FirebaseError(
     INSTALLATIONS_CODES.requestFailed,

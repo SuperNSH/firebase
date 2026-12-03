@@ -1,13 +1,7 @@
-// Headless tests of the core on a manual clock with a stubbed network.
-// The criterion-8 test is the last one: a request to a host the app's
-// capabilities do not declare must reject with a clear ERR_ACCESS_DENIED
-// through the facade, before the network sees it.
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
 
 const DB = "http://127.0.0.1:19000";
-// The app root is the package root: a nested entry would make `nsh` treat
-// tests/ as the app and lose its nsh.json.
 const ENTRY = "../App.tsx";
 
 describe("core", () => {
@@ -50,14 +44,10 @@ describe("core", () => {
     await app.waitFor(`text:ping: {"pong":true}`);
     await app.press("id:ping-missing");
     await app.waitFor("text:missing: core/host-error (ERR_NSH_HOST_ERROR)");
-    // `other.ping` is outside capabilities.host ["firebase.*"]: the
-    // runtime itself refuses the call before any handler is reached.
     await app.press("id:ping-denied");
     await app.waitFor("text:other: core/access-denied (ERR_ACCESS_DENIED)");
     await app.press("id:post");
     await app.waitFor("text:post: ok");
-    // "post: ok" only proves host.post did not throw; this proves the
-    // facade actually handed the post to the host.
     expect(app.host.posts()).toEqual([{ name: "firebase.core.track", data: { name: "demo" } }]);
     await app.press("id:post-denied");
     await app.waitFor("text:other-post: core/access-denied (ERR_ACCESS_DENIED)");
@@ -72,9 +62,6 @@ describe("core", () => {
     await app.press("id:config");
     await app.waitFor("text:config db=http://127.0.0.1:19000 storage=http://127.0.0.1:19199 project=demo-nsh");
     await app.press("id:config-pure");
-    // Without the emulator block the document's own URLs stand, distinct
-    // from any emulator port on purpose; the storage REST host is
-    // unprefixed, the bucket goes in the path.
     await app.waitFor(
       "text:config db=http://10.9.9.9:17000 storage=https://firebasestorage.googleapis.com/v0/b/demo-nsh.firebasestorage.app/o project=demo-nsh",
     );

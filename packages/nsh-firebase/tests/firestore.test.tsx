@@ -1,9 +1,3 @@
-// Headless tests of Firestore on a manual clock with a stubbed network:
-// the typed-value encoding, the four document calls and the structured
-// query with their exact wire shapes, the REST error mapping, the
-// validation refusals, and the native tier's contract routing (the test
-// plays the host with the same handler names the native areas register).
-// The mirror of crates/nsh-firebase-firestore/tests/firestore_ui.rs.
 import { describe, expect, open, test } from "nsh/test";
 import type { App, OpenOptions } from "nsh/test";
 import {
@@ -16,14 +10,11 @@ import {
   type Json,
 } from "../src/firestore";
 
-// A nested entry would make `nsh` treat tests/ as the app; this file
-// mounts its own exercise UI, next to the App.tsx the gate builds.
 const ENTRY = "./firestore-app.tsx";
 
 const FS = "http://127.0.0.1:18080";
 const ROOT = `${FS}/v1/projects/demo-nsh/databases/(default)/documents`;
 
-// The document the get route answers, in wire form.
 const DOC_WIRE = {
   name: "projects/demo-nsh/databases/(default)/documents/ui-todos/one",
   fields: {
@@ -33,7 +24,6 @@ const DOC_WIRE = {
   },
 };
 
-// The set button's data, in the key order its body assertion needs.
 const SET_DATA: Record<string, Json> = {
   done: false,
   title: "one",
@@ -75,7 +65,6 @@ describe("firestore", () => {
     expect(encodeValue("one")).toEqual({ stringValue: "one" });
     expect(encodeValue(true)).toEqual({ booleanValue: true });
     expect(encodeValue(null)).toEqual({ nullValue: "NULL_VALUE" });
-    // Safe integers take their string form; -0 keeps its sign spelled.
     expect(encodeValue(3)).toEqual({ integerValue: "3" });
     expect(encodeValue(1.5)).toEqual({ doubleValue: 1.5 });
     expect(encodeValue(-0)).toEqual({ doubleValue: "-0" });
@@ -85,23 +74,18 @@ describe("firestore", () => {
     expect(encodeValue({ a: true })).toEqual({
       mapValue: { fields: { a: { booleanValue: true } } },
     });
-    // A number JSON cannot carry is refused, not silently nulled.
     expect(() => encodeValue(NaN)).toThrow("has no JSON form");
     expect(decodeValue({ stringValue: "one" })).toBe("one");
     expect(decodeValue({ integerValue: "3" })).toBe(3);
     expect(decodeValue({ doubleValue: 1.5 })).toBe(1.5);
-    // Past the safe range the float stands.
     expect(decodeValue({ integerValue: "9007199254740993" })).toBe(9007199254740992);
     expect(decodeValue({ nullValue: "NULL_VALUE" })).toBeNull();
-    // Absent containers decode empty, as the server omits them.
     expect(decodeValue({ mapValue: {} })).toEqual({});
     expect(decodeValue({ arrayValue: {} })).toEqual([]);
-    // Types beyond the seven are an error, not a silent loss.
     expect(() => decodeValue({ timestampValue: "2026-01-01T00:00:00Z" })).toThrow(
       "timestampValue",
     );
     expect(() => decodeValue({ doubleValue: "NaN" })).toThrow("no JSON form");
-    // Merge masks: maps descend, arrays and empty maps are leaves.
     const data = { title: "Merged", meta: { deep: 2, list: [1], void: {} } };
     expect(leafPaths(data)).toEqual(["title", "meta.deep", "meta.list", "meta.void"]);
     expect(mergeMaskQuery(leafPaths(data))).toBe(
@@ -224,7 +208,6 @@ describe("firestore", () => {
         limit: 2,
       },
     });
-    // The optional keys appear only when set.
     expect(JSON.parse(posts[1]?.body ?? "")).toEqual({
       parent: "projects/demo-nsh/databases/(default)/documents",
       structuredQuery: { from: [{ collectionId: "ui-cities" }], limit: 5 },
@@ -264,7 +247,6 @@ describe("firestore", () => {
     await app.waitFor(
       "text:/^typed: firestore\\/invalid-data: the value type `timestampValue` has no JSON form/",
     );
-    // NaN is refused before any request goes out.
     await app.press("id:nan");
     await app.waitFor("text:nan: firestore/invalid-data: the number NaN has no JSON form");
   });
@@ -351,8 +333,6 @@ describe("firestore", () => {
     await app.waitFor("text:delete-missing: ok");
     await app.press("id:query");
     await app.waitFor("text:query: N1 N2");
-    // The hosts answered everything: nothing went to fetch, and every
-    // call carried exactly the contract's args, `merge` only when set.
     expect(app.requests().length).toBe(0);
     expect(app.host.calls()).toEqual([
       { name: "firebase.firestore.setDoc", data: { path: "ui-todos/one", data: SET_DATA } },
@@ -390,8 +370,6 @@ describe("firestore", () => {
       host: { handlers: { "firebase.firestore.getDoc": async () => ({}) } },
     });
     await missingExists.press("id:get");
-    // The screen shows the stable code with the native code placeholder,
-    // not the message - the run() formatters are code-first.
     await missingExists.waitFor("text:get: firestore/invalid-response (-)");
     const missingData: App = await open(ENTRY, {
       clock: {},

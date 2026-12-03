@@ -1,9 +1,3 @@
-// Headless tests of the demo's product screens, on a manual clock with a
-// stubbed network and host (no real time, no real requests): the shell's
-// navigation, the auth form's validation and a stubbed sign-in, the
-// database live list, the upload's progress, the messaging pure-tier
-// refusal (and its native path), the analytics batch, and the monitor
-// over a stubbed collector.
 import { describe, expect, open, test } from "nsh/test";
 import type { App, OpenOptions, StubRequest, StubResponse } from "nsh/test";
 
@@ -33,14 +27,10 @@ function session(email: string, uid: string): StubResponse {
   };
 }
 
-// One SSE put frame: the fresh stream's whole value at the ref.
 function put(value: unknown): string {
   return `event: put\ndata: ${JSON.stringify({ path: "/", data: value })}\n\n`;
 }
 
-// The storage session: the start hands out the session URI, a query
-// reports what the server holds, slices record, the finalize answers
-// the object's metadata.
 let received = 0;
 
 const storageRoutes: Routes = {
@@ -52,7 +42,6 @@ const storageRoutes: Routes = {
   [`POST ${SESSION}`]: (request: StubRequest): StubResponse => {
     const command = (request.headers["x-goog-upload-command"] ?? "") as string;
     if (command === "query") {
-      // The resume probe: what the server already holds.
       return {
         status: 200,
         headers: {
@@ -76,8 +65,6 @@ const storageRoutes: Routes = {
         },
       };
     }
-    // The first slice waits on the clock, so the in-flight progress is
-    // observable before the run completes.
     const offset = Number(request.headers["x-goog-upload-offset"] ?? 0);
     return {
       status: 200,
@@ -90,8 +77,6 @@ const storageRoutes: Routes = {
   [`DELETE ${OBJECT_URL}`]: { status: 200, body: "" },
 };
 
-// The collector the monitor screen measures: a slow route the clock has
-// to move past, two fast ones and the sink.
 const monitorRoutes: Routes = {
   [`GET ${COLLECTOR}/slow?ms=1200`]: { status: 200, body: "slow", delay: 1_200 },
   [`GET ${COLLECTOR}/health`]: { status: 200, body: "ok" },
@@ -121,14 +106,11 @@ describe("demo", () => {
     });
     await app.press("id:row-auth");
     await app.waitFor("id:page-auth");
-    // An empty submit shows the rules, not a server call.
     await app.press("role:button[Sign in]");
     await app.waitFor("text:Enter your email.");
-    // A bad address shows the email rule.
     await app.type("id:auth-email", "not-an-email");
     await app.press("role:button[Sign in]");
     await app.waitFor("text:That is not an email address.");
-    // A valid form reaches the emulator and flips the currentUser signal.
     await app.type("id:auth-email", "demo@demo-nsh.test");
     await app.type("id:auth-password", "fake-password-1");
     await app.press("role:button[Sign in]");
@@ -136,7 +118,6 @@ describe("demo", () => {
     await app.waitFor("text:demo@demo-nsh.test");
     const sent = app.requests().filter((r) => r.url === SIGN_IN_URL);
     expect(sent.length).toBe(1);
-    // Signing out clears the signal and the session line.
     await app.press("role:button[Sign out]");
     await app.waitFor("text:Signed out");
   });
@@ -169,11 +150,8 @@ describe("demo", () => {
     });
     await app.press("id:row-database");
     await app.waitFor("id:page-database");
-    // The listener's first put renders the row; the stub's stream ends
-    // after it, which the status line reports honestly.
     await app.waitFor("text:First");
     await app.waitFor("text:1 items · Reconnecting…");
-    // The push form writes a child and clears its draft.
     await app.type("id:db-draft", "Second");
     await app.press("id:db-add");
     const pushes = app
@@ -187,18 +165,14 @@ describe("demo", () => {
     const app = await open("../App.tsx", { clock: {}, network: storageRoutes });
     await app.press("id:row-storage");
     await app.waitFor("id:page-storage");
-    // The task's progress signal drives the bar from the first instant.
     await app.press("id:storage-upload");
     await app.waitFor("text:0 of 600000 bytes · running");
-    // The slices and the finalize go out; the metadata lands.
     await app.waitFor("text:Uploaded notes.bin (600000 bytes).");
     const uploads = app.requests().filter((r) => r.url === SESSION);
-    // Two full 256 KiB slices, the rest, and the finalize (plus any query).
     expect(uploads.length).toBeGreaterThanOrEqual(4);
     expect(
       uploads.filter((r) => r.headers["x-goog-upload-command"] === "upload, finalize").length,
     ).toBe(1);
-    // Download and delete of the same object.
     await app.press("id:storage-download");
     await app.waitFor("text:Downloaded 10 bytes.");
     await app.press("id:storage-delete");
@@ -234,7 +208,6 @@ describe("demo", () => {
     await app.waitFor("text:Token: demo-fcm-token");
     await app.press("id:messaging-ask");
     await app.waitFor("text:granted");
-    // Host events reach the screen: an FCM message, then a notification tap.
     await app.host.send("firebase.messaging.message", {
       messageId: "m1",
       data: {},
@@ -252,12 +225,10 @@ describe("demo", () => {
     await app.waitFor("text:Queued: 0");
     await app.press("id:analytics-log");
     await app.waitFor("text:Queued: 1");
-    // The third event fills the batch, and the queue sends it at once.
     await app.press("id:analytics-log");
     await app.press("id:analytics-log");
     await app.waitFor("text:Events sent: 3");
     await app.waitFor("text:Queued: 0");
-    // The flush on an empty queue is a no-op.
     await app.press("id:analytics-flush");
     await app.waitFor("text:Events sent: 3");
   });
@@ -305,7 +276,6 @@ describe("demo", () => {
     const app = await open("../App.tsx", { clock: {}, network: monitorRoutes });
     await app.press("id:row-monitor");
     await app.waitFor("id:page-monitor");
-    // The slow route's delay runs on the clock; the rows follow the ring.
     await app.clock!.runFor(1_300);
     await app.waitFor("text:/slow");
     expect(app.texts()).toContain("/health");

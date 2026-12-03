@@ -1,9 +1,3 @@
-// Firebase Remote Config for Native Shell TSX apps: defaults, typed
-// gets, REST template parsing, and an honest fetch — the pure tier
-// refuses with remote-config/unavailable unless a transport supplies a
-// template, because the REST API is authorized with an OAuth 2.0
-// service-account token, not the web API key, and the emulator suite has
-// no Remote Config service. Mirrors crates/nsh-firebase-remote-config.
 export {
   getRemoteConfig,
   RemoteConfig,

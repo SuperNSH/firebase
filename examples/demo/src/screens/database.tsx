@@ -1,6 +1,3 @@
-// The Realtime Database screen: a virtualized live list from the
-// listener's signal and a push form. The listener follows the screen's
-// lifecycle (onValue stops in its cleanup).
 import { List, Text, View, signal } from "nsh";
 import { demoDatabase } from "../firebase";
 import { Button } from "../../ui/button";
@@ -18,8 +15,6 @@ const STATUS_LABEL: Record<string, string> = {
   revoked: "Stopped",
 };
 
-// One row of the map the ref holds: id first, then the title the push
-// wrote, so a pushed value without a title still names itself.
 function toRows(value: unknown): ItemRow[] {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return [];
   return Object.entries(value as Record<string, unknown>)
@@ -36,8 +31,6 @@ function toRows(value: unknown): ItemRow[] {
 export function DatabaseScreen() {
   const db = demoDatabase();
   const ref = db.ref("demo/items");
-  // The value and connection state as signals: the list and the status
-  // line update by themselves.
   const live = ref.onValue();
   const draft = signal("");
 

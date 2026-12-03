@@ -1,7 +1,3 @@
-//! Headless UI tests of the core: the demo options, the event bus, the
-//! pure-tier transport over the engine's stubbed network and the tier
-//! facade, all through a test-only component on a manual clock.
-
 use std::{
     future::Future,
     pin::Pin,
@@ -25,7 +21,6 @@ fn start(root: Root) -> Headless {
 }
 
 fn start_with_network(root: Root) -> Headless {
-    // `StubResponse` is `#[non_exhaustive]`: set fields on the default.
     let mut response = StubResponse::default();
     response.status = 200;
     response.body = br#"[{"id":1,"title":"one"}]"#.to_vec();
@@ -74,7 +69,6 @@ fn demo_options_resolve_the_emulator_suite_urls() {
     .unwrap();
     app.press("id:init").unwrap();
     app.wait_for("text:app: core-ui demo-nsh").unwrap();
-    // The same name hands back the same app.
     let again = get_app("core-ui").unwrap();
     assert_eq!(again.options.project_id, "demo-nsh");
 }
@@ -135,8 +129,6 @@ fn TransportApp() -> impl IntoElement {
                 .on_press(move || {
                     let line = line;
                     spawn(async move {
-                        // A trailing slash on purpose: join_url must not
-                        // double it, or the stub route never matches.
                         let url =
                             nsh_firebase_core::join_url("http://127.0.0.1:19000/", "todos.json");
                         match send(nsh_core::platform::HttpRequest::get(url)).await {

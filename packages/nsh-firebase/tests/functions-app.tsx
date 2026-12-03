@@ -1,10 +1,3 @@
-// The functions exercise UI the tests drive: the callable wire protocol
-// (echo, add, backend error, unknown canonical status, missing function,
-// details, the legacy `data` answer) and the labelled sandbox flow
-// (tests/emulator). Mirrors the component in
-// crates/nsh-firebase-functions/tests/functions_ui.rs. All test ids and
-// lines carry the `fn` prefix, so the core exercise app can share an
-// entry without its selectors colliding.
 import { mount, signal, Text, View } from "nsh";
 import { demoOptions, initializeApp } from "../src/core";
 import { Functions } from "../src/functions";
@@ -15,22 +8,16 @@ function functionsFor(): Functions {
   return new Functions(app);
 }
 
-// The line a failed call shows: the mapped code with its native code,
-// plus what details reached the client (the wire's optional
-// error.details).
 function render(error: {
   code: string;
   message: string;
   nativeCode?: string | null;
   details?: unknown;
 }): string {
-  // The callable wire's message already leads with its code; the
-    // render shows it once.
     let message = error.message;
     if (message.startsWith(`${error.code}: `)) {
       message = message.slice(error.code.length + 2);
     } else if (message.startsWith(`${error.code} (`)) {
-      // The host-error shape: `code (NATIVE): the message`.
       const end = message.indexOf("): ");
       if (end !== -1) message = message.slice(end + 3);
     }
@@ -55,10 +42,6 @@ export function FunctionsExerciseApp() {
     })();
   };
 
-  // The labelled sandbox flow (tests/emulator/functions.sandbox.test.tsx):
-  // an echo with data, an add, and a function the emulator does not
-  // serve, summarized in one canonical line so a wrong wire shape
-  // cannot pass.
   const runSandbox = () => {
     void (async () => {
       try {

@@ -1,5 +1,3 @@
-// The Cloud Messaging screen: token and permission status, with the pure
-// tier's refusal rendered honestly — no silent no-op, no fake token.
 import { Scroll, Text, View, cleanup, signal } from "nsh";
 import { demoMessaging } from "../firebase";
 import { NEEDS_NATIVE_TIER } from "nsh-firebase/messaging";
@@ -11,7 +9,6 @@ export function MessagingScreen() {
   const tokenLine = signal<string | null>(null);
   const lastEvent = signal<string>("No message or tap yet.");
 
-  // In the pure tier `on` throws on purpose; the screen then has nothing to listen to.
   try {
     const stops = [
       messaging.on("message", (m) =>

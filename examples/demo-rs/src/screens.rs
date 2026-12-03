@@ -1,7 +1,3 @@
-// The demo's pages: the index below, one screen per product route over
-// the nsh-firebase crates. Each screen takes its product client, so the
-// app passes the demo instances and a test passes stubs.
-
 use std::sync::Arc;
 
 use nsh_base::{input, nav_page, nav_stack, theme};
@@ -17,7 +13,6 @@ use crate::firebase;
 use crate::nav::{self, Route};
 use crate::ui;
 
-/// The navigation stack: the index below, one page per pushed route.
 pub fn stack() -> AnyElement {
     nav_stack()
         .flex_1()
@@ -26,7 +21,6 @@ pub fn stack() -> AnyElement {
         .into_element()
 }
 
-/// The pages of the pushed routes, made when pushed, gone when popped.
 fn pushed() -> AnyElement {
     let routes = nav::routes();
     each(
@@ -34,15 +28,12 @@ fn pushed() -> AnyElement {
         |route: &Route| route.key(),
         |route, depth| {
             let route = route.get_untracked();
-            page(route)
-                // The user popped it natively: it and what is above it go.
-                .on_dismiss(move || nav::truncate(depth.get_untracked()))
+            page(route).on_dismiss(move || nav::truncate(depth.get_untracked()))
         },
     )
     .into_element()
 }
 
-/// One page of the stack: its title for the system header, its header for the desktops and the web.
 fn page(route: Route) -> nsh_core::element::NavPage {
     nav_page()
         .key(route.key())
@@ -81,13 +72,10 @@ fn content(route: Route) -> AnyElement {
         Route::Storage => storage_screen(Arc::new(firebase::demo_storage())),
         Route::Messaging => messaging_screen(firebase::demo_messaging()),
         Route::Analytics => analytics_screen(Arc::new(firebase::demo_analytics())),
-        // The monitor screen belongs to the perfmon area; the shell leaves it empty.
         Route::Monitor => view().into_element(),
     }
 }
 
-/// The page's header on the desktops and the web; iOS and Android show the system's,
-/// from the page's title. The back button follows the stack's depth, so it is dynamic.
 fn page_header(title: &'static str) -> AnyElement {
     view()
         .flex_row()
@@ -113,15 +101,12 @@ fn page_header(title: &'static str) -> AnyElement {
         .into_element()
 }
 
-// --- Authentication ---------------------------------------------------------
-
 #[derive(Clone, Default, PartialEq)]
 struct SignIn {
     email: String,
     password: String,
 }
 
-/// The user line the screen shows: who the currentUser signal holds.
 fn user_line(user: Option<AuthUser>) -> String {
     match user {
         None => "Signed out".to_owned(),
@@ -132,8 +117,6 @@ fn user_line(user: Option<AuthUser>) -> String {
     }
 }
 
-/// A server reply lands on the field it names; everything else stays a
-/// form-level message with the code.
 fn submit_error(error: &FirebaseError) -> SubmitError {
     match error.code.as_str() {
         "auth/user-not-found" | "auth/email-already-in-use" => {
@@ -146,8 +129,6 @@ fn submit_error(error: &FirebaseError) -> SubmitError {
     }
 }
 
-/// The press that submits the form through `next`'s flow: one closure
-/// per button, each owning its client clone.
 fn submit_with(
     auth: Arc<Auth>,
     form: nsh_form::Form<SignIn>,
@@ -181,8 +162,6 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
     let password = field!(form, password)
         .rule(rules::required("Enter your password."))
         .rule(rules::min_length(8, "Use at least 8 characters."));
-    // The button decides which flow the submit runs; read at the submit,
-    // where the value is final.
     let mode = signal("signin");
     let user_text_auth = Arc::clone(&auth);
     let signed_in = computed({
@@ -215,7 +194,6 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
                     view()
                         .gap_3()
                         .pt_2()
-                        // The form keeps its draft while signed in; it only hides.
                         .style_when(signed_in, |s| s.hidden())
                         .child(
                             view()
@@ -284,8 +262,6 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
                         ),
                 ),
         )
-        // The session note and the sign-out replace the form while signed
-        // in; the form only hides, so its draft survives a sign-out.
         .child(
             view()
                 .gap_2()
@@ -310,9 +286,6 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
         .into_element()
 }
 
-// --- Realtime Database ------------------------------------------------------
-
-/// One row of the map the ref holds, newest first.
 #[derive(Clone, PartialEq)]
 struct ItemRow {
     id: String,
@@ -341,7 +314,6 @@ fn to_rows(value: Option<&serde_json::Value>) -> Vec<ItemRow> {
     rows
 }
 
-/// The live list's status, worded as the screen shows it.
 fn status_label(status: &nsh_firebase_database::ListenStatus) -> &'static str {
     use nsh_firebase_database::ListenStatus as Status;
     match status {
@@ -354,11 +326,6 @@ fn status_label(status: &nsh_firebase_database::ListenStatus) -> &'static str {
 
 pub fn database_screen(db: Arc<nsh_firebase_database::Database>) -> AnyElement {
     let r#ref = db.r#ref("demo/items");
-    // The value and the connection state as signals: the list and the
-    // status line update by themselves. The listener stops with this
-    // page (on_value registers the cleanup).
-    // on_value answers a Result of opening the stream; the demo's
-    // transport always opens and reports failures through the sink.
     let ListenSignals { value, status, .. } = r#ref
         .on_value()
         .expect("the demo's stream transport always opens");
@@ -467,9 +434,6 @@ pub fn database_screen(db: Arc<nsh_firebase_database::Database>) -> AnyElement {
         .into_element()
 }
 
-// --- Cloud Storage ----------------------------------------------------------
-
-/// 600_000 bytes: two full 256 KiB slices and a rest, so the bar steps.
 const PAYLOAD_LEN: usize = 600_000;
 const OBJECT_PATH: &str = "demo/notes.bin";
 
@@ -488,8 +452,6 @@ pub fn storage_screen(storage: Arc<FirebaseStorage>) -> AnyElement {
                 .r#ref(OBJECT_PATH)
                 .upload(vec![0x41; PAYLOAD_LEN], None);
             task.set(Some(upload.clone()));
-            // The object exists from the first slice on; a failed upload
-            // clears it through the delete path's own error line.
             uploaded.set(true);
             spawn(async move {
                 match upload.finished().await {
@@ -545,8 +507,6 @@ pub fn storage_screen(storage: Arc<FirebaseStorage>) -> AnyElement {
         .child(
             view()
                 .gap_2()
-                // The task's progress signal drives the bar; the closures
-                // read both the task slot and the progress signal.
                 .style_when(move || task.get().is_none(), |s| s.hidden())
                 .child(
                     view()
@@ -614,8 +574,6 @@ pub fn storage_screen(storage: Arc<FirebaseStorage>) -> AnyElement {
         )
         .into_element()
 }
-
-// --- Cloud Messaging --------------------------------------------------------
 
 pub fn messaging_screen(messaging: nsh_firebase_messaging::Messaging) -> AnyElement {
     let permission = signal(String::from("Not checked."));
@@ -715,12 +673,7 @@ pub fn messaging_screen(messaging: nsh_firebase_messaging::Messaging) -> AnyElem
         .into_element()
 }
 
-// --- Analytics --------------------------------------------------------------
-
 pub fn analytics_screen(analytics: Arc<nsh_firebase_analytics::Analytics>) -> AnyElement {
-    // The library's counters are plain reads, not signals: every handler
-    // bumps this version, and the status binding that reads it re-reads
-    // them.
     let version = signal(0_u32);
 
     let log = {

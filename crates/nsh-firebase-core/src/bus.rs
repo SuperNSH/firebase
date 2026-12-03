@@ -1,8 +1,3 @@
-//! The event bus, shared by every product. The TypeScript package's
-//! `EventBus` (packages/nsh-firebase/src/core/bus.ts) keeps the same
-//! behavior: listeners run in subscription order over a snapshot taken at
-//! `emit`, and an `off` during an emit affects only later emits.
-
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -10,14 +5,11 @@ use std::{
 
 use serde_json::Value as JsonValue;
 
-/// Identifies one subscription, for `EventBus::off`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListenerId(pub u64);
 
 type Listener = Arc<dyn Fn(&JsonValue) + Send + Sync>;
 
-/// A thread-safe on/off/emit bus. `on` hands back an id; `off` with it
-/// stops the delivery; an unknown id is a no-op.
 #[derive(Default)]
 pub struct EventBus(Mutex<Subscriptions>);
 
@@ -32,7 +24,6 @@ impl EventBus {
         Self::default()
     }
 
-    /// Subscribes to `event`; the id unsubscribes later.
     pub fn on(
         &self,
         event: &str,
@@ -49,7 +40,6 @@ impl EventBus {
         ListenerId(id)
     }
 
-    /// Removes one listener; one that never subscribed changes nothing.
     pub fn off(&self, id: ListenerId) {
         let mut state = self.0.lock().expect("event bus lock");
         for listeners in state.by_event.values_mut() {
@@ -57,8 +47,6 @@ impl EventBus {
         }
     }
 
-    /// Fans `payload` out to the subscribers of `event`, in subscription
-    /// order, over the snapshot taken here.
     pub fn emit(&self, event: &str, payload: &JsonValue) {
         let snapshot: Vec<Listener> = {
             let state = self.0.lock().expect("event bus lock");

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# The Rust gate for one crate: fmt, clippy -D warnings, test.
-# usage: gate-crate.sh <crate-name>
 set -euo pipefail
 if [ $# -ne 1 ]; then
   echo "usage: gate-crate.sh <crate-name>" >&2

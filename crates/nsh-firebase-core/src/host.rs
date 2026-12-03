@@ -1,41 +1,19 @@
-//! The native tier's facade: one trait the products call, an impl over
-//! the channel the embedding host injects, and the pure tier's stub.
-//! `packages/nsh-firebase/src/core/tier.ts` wraps the same channel from
-//! TypeScript with `host.call` / `host.on`; this side cannot reach
-//! `nsh-core`'s host bridge on 0.6.0 (its `host_call` is `pub(crate)`),
-//! so the embedding app injects its own [`HostChannel`].
-
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use serde_json::Value as JsonValue;
 
 use crate::error::FirebaseError;
 
-/// What a native handler call returns.
 pub type HostCallFuture = Pin<Box<dyn Future<Output = Result<JsonValue, FirebaseError>> + Send>>;
 
-/// The tier facade the products call. Handler names follow the
-/// `firebase.*` scheme the app declares under `capabilities.host`
-/// (`firebase.auth.getUser`, `firebase.messaging.token`).
 pub trait FirebaseHost: Send + Sync {
-    /// Whether this host answers at all: the pure tier's is false, and a
-    /// product that cannot degrade (messaging) gates on it instead of
-    /// leaving its listeners silent.
     fn available(&self) -> bool {
         true
     }
-    /// Calls the native handler `name` with `args`.
     fn call(&self, name: &str, args: JsonValue) -> HostCallFuture;
-    /// Fire-and-forget post of `args` to `name` (an analytics push). The
-    /// injected channel is what refuses: a name `capabilities.host` does
-    /// not grant comes back from [`HostChannel::post`] as the mapped
-    /// `ERR_ACCESS_DENIED` error.
     fn post(&self, name: &str, args: JsonValue) -> Result<(), FirebaseError>;
 }
 
-/// The channel the embedding host (native/ios, native/android, a Rust
-/// host) supplies. The failure keeps the platform's native code so
-/// [`FirebaseError::from_host_code`] can map it.
 pub trait HostChannel: Send + Sync {
     fn call(
         &self,
@@ -45,7 +23,6 @@ pub trait HostChannel: Send + Sync {
     fn post(&self, name: String, args: JsonValue) -> Result<(), FirebaseError>;
 }
 
-/// The native tier over an injected channel.
 pub struct NativeHost {
     channel: Arc<dyn HostChannel>,
 }
@@ -66,8 +43,6 @@ impl FirebaseHost for NativeHost {
     }
 }
 
-/// The tier a Rust app runs in when no host is granted: every native
-/// handler call fails clearly instead of silently degrading.
 pub struct PureHost;
 
 impl FirebaseHost for PureHost {

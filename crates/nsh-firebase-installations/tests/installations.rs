@@ -1,9 +1,3 @@
-//! Headless tests of the native-tier routing: the stub channel plays the
-//! native host with the same handler names and reply shapes the contract
-//! fixes, and the REST flows are never reached (those live in
-//! installations_ui.rs over a stubbed engine network). No real time: the
-//! stub's futures complete at once.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -14,9 +8,6 @@ use nsh_firebase_core::host::{FirebaseHost, HostChannel, NativeHost};
 use nsh_firebase_installations::{Installations, KeyValueStore, MemoryStore};
 use serde_json::{Value as JsonValue, json};
 
-/// The test's host: it records every call and answers from a fixed table,
-/// the way the native areas' handlers do. A name with no answer answers
-/// `null`.
 struct StubChannel {
     calls: Mutex<Vec<(String, JsonValue)>>,
     answers: HashMap<String, Answer>,
@@ -25,8 +16,6 @@ struct StubChannel {
 #[derive(Clone)]
 enum Answer {
     Value(JsonValue),
-    /// A rejection as the runtime carries it: the platform's code and the
-    /// handler's message.
     Error(String, String),
 }
 
@@ -98,7 +87,6 @@ async fn get_id_routes_through_the_host_and_reads_the_id() {
         json!({ "id": "native-fid-1" }),
     )]);
     assert_eq!(installations.get_id().await.unwrap(), "native-fid-1");
-    // The native tier's SDK id is not persisted here.
     assert_eq!(installations.id(), None);
     assert_eq!(
         calls(&channel),
@@ -112,8 +100,6 @@ async fn get_token_routes_through_the_host_and_reads_the_token() {
         "firebase.installations.getToken",
         json!({ "token": "native-token-1" }),
     )]);
-    // force_refresh has no meaning across the contract: the call carries
-    // no args either way.
     assert_eq!(
         installations.get_token(true).await.unwrap(),
         "native-token-1"
@@ -167,8 +153,6 @@ async fn a_failed_registration_keeps_the_host_error() {
 
 #[tokio::test]
 async fn a_refused_host_name_stays_a_denial() {
-    // A grant the app does not declare is a refusal, not something the
-    // facade rewrites.
     let (installations, _channel) = stub(&[rejected(
         "firebase.installations.getToken",
         "ERR_ACCESS_DENIED",

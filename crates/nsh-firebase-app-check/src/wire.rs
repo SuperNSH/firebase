@@ -1,34 +1,19 @@
-//! The App Check exchange wire shapes: the debug-token exchange URL,
-//! request, and the `{token, ttl}` reply parse, per the REST reference
-//! (firebaseappcheck.googleapis.com/v1, `AppCheckToken` = `{token, ttl}`)
-//! and the client SDKs' exchange (`debug_token` in the body, `ttl` a
-//! Protobuf Duration like `"1800s"`). The exchange carries only
-//! `Content-Type`: `X-Firebase-AppCheck` is the header CALLS to
-//! protected backends attach afterwards, not this exchange.
-
 use nsh_core::platform::HttpRequest;
 use nsh_firebase_core::{FirebaseError, join_url};
 use serde_json::{Value as JsonValue, json};
 
 use crate::error::invalid_response;
 
-/// The REST reference's service endpoint (the client SDKs use the
-/// `content-` frontend variant; both serve the same paths).
 pub const APP_CHECK_BASE: &str = "https://firebaseappcheck.googleapis.com/v1";
 
 const EXCHANGE_DEBUG_TOKEN: &str = "exchangeDebugToken";
 
-/// One success reply reduced to what the cache needs.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TokenReply {
     pub token: String,
     pub ttl_ms: u64,
 }
 
-/// The exchange URL:
-/// `{base}/projects/{project}/apps/{app_id}:exchangeDebugToken?key={api_key}`
-/// — the API key in the query as the client SDKs send it, the ids raw
-/// (`:` is legal in a path segment).
 pub(crate) fn exchange_debug_token_url(
     base: &str,
     project_id: &str,
@@ -44,9 +29,6 @@ pub(crate) fn exchange_debug_token_url(
     )
 }
 
-/// The exchange request: POST with `{"debug_token": ...}` (the snake_case
-/// spelling every client SDK sends; the API reference's camelCase
-/// `debugToken` is the same proto field, and no other header rides it).
 pub(crate) fn exchange_debug_token_request(
     base: &str,
     api_key: &str,
@@ -64,7 +46,6 @@ pub(crate) fn exchange_debug_token_request(
     .header("Content-Type", "application/json")
 }
 
-/// Reads a success reply.
 pub(crate) fn parse_token_reply(body: &str) -> Result<TokenReply, FirebaseError> {
     let reply: JsonValue =
         serde_json::from_str(body).map_err(|_| invalid_response("the reply is not JSON"))?;
@@ -85,8 +66,6 @@ pub(crate) fn parse_token_reply(body: &str) -> Result<TokenReply, FirebaseError>
     Ok(TokenReply { token, ttl_ms })
 }
 
-/// Parses a Protobuf Duration (`"1800s"`, `"0s"`, fractional allowed) to
-/// milliseconds, the way the client SDKs do (`^([\d.]+)(s)$`).
 pub(crate) fn parse_ttl_ms(ttl: &str) -> Option<u64> {
     let secs = ttl.strip_suffix('s')?;
     if secs.is_empty()
@@ -114,7 +93,6 @@ mod tests {
             exchange_debug_token_url(BASE, "demo-nsh", "1:000000000000:web:demo-nsh", "demo-key"),
             "https://firebaseappcheck.googleapis.com/v1/projects/demo-nsh/apps/1:000000000000:web:demo-nsh:exchangeDebugToken?key=demo-key"
         );
-        // A trailing slash on the base must not double.
         assert_eq!(
             exchange_debug_token_url("http://127.0.0.1:19191/v1/", "p", "a", "k"),
             "http://127.0.0.1:19191/v1/projects/p/apps/a:exchangeDebugToken?key=k"

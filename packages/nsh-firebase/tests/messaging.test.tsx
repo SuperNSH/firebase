@@ -1,21 +1,11 @@
-// Headless tests of the messaging facade on a manual clock: the test plays
-// the native host with the same handler names the native areas register,
-// and a run without host options plays the pure tier, whose every call
-// must fail naming what is missing.
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
 
-// The entry lives in src/messaging/ because nsh reads the nsh.json next
-// to the entry, and grants host functions never without a declaration; a
-// tests/ entry would have none. Tests run under capabilities.host
-// ["firebase.*"], as on a device.
 const ENTRY = "../src/messaging/app.tsx";
 
 const PURE =
   "core/unavailable (ERR_FEATURE_UNAVAILABLE_ON_PLATFORM): Firebase Messaging needs the native tier: iOS/Android host with firebase.messaging.* handlers";
 
-// The reply shapes the native tiers answer with (iOS {shown}, Android's
-// bare boolean on show — both must read as acceptance).
 const handlers = {
   "firebase.messaging.token": async () => ({ token: "tok-stub-123" }),
   "firebase.messaging.permission": async () => ({ permission: "granted" }),
@@ -43,9 +33,6 @@ describe("messaging", () => {
     await app.waitFor("text:show hidden: false");
     await app.press("id:show-bare");
     await app.waitFor("text:show bare: true");
-    // The Notifications module this mirrors shows an empty body as none,
-    // but rejects an empty title like an empty id: the body-only shape
-    // reaches the host, the empty title is refused before it.
     await app.press("id:show-empty");
     await app.waitFor("text:show empty: true");
     await app.press("id:show-empty-title");

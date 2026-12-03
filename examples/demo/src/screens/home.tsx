@@ -1,4 +1,3 @@
-// The home index: one row per product route the shell wires.
 import { Scroll, Text, View } from "nsh";
 import { nav } from "../../nav";
 import { Button } from "../../ui/button";

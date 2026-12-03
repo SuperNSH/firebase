@@ -1,6 +1,3 @@
-// The demo's Firebase clients, over core's emulator config (demoOptions:
-// demo-nsh on 127.0.0.1, every value fake). One instance per product at
-// the module level, so they survive hot updates like the nav stack.
 import { demoOptions, initializeApp, type FirebaseApp } from "nsh-firebase/core";
 import { Auth } from "nsh-firebase/auth";
 import { Database } from "nsh-firebase/database";

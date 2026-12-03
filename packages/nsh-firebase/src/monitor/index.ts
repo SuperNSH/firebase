@@ -1,6 +1,3 @@
-// Network monitoring for NSH TSX apps: the shared NetworkEvent, the
-// ring-buffer monitor, the instrumented fetch, the aggregates and the
-// screen's view model. Mirrors crates/nsh-firebase-perf name for name.
 export {
   NETWORK_INITIATOR,
   isNetworkError,

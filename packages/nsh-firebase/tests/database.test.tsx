@@ -1,18 +1,10 @@
-// Headless tests of the database on a manual clock with a stubbed
-// network: the REST verbs, push ordering, the transaction retry, a
-// queried read, and the live listener — one SSE route the test holds and
-// releases, the reconnect landing on the clock. The mirror of
-// crates/nsh-firebase-database/tests/database_ui.rs.
 import { describe, expect, open, test } from "nsh/test";
 import type { App, OpenOptions } from "nsh/test";
 import { FrameParser, applyEvent } from "../src/database";
 
 const DB = "http://127.0.0.1:19000";
-// A nested entry would make `nsh` treat tests/ as the app; this file
-// mounts its own exercise UI, next to the App.tsx the gate builds.
 const ENTRY = "./database-app.tsx";
 
-// One SSE frame: a put replacing the cache at `/`.
 function put(value: unknown): string {
   return `event: put\ndata: ${JSON.stringify({ path: "/", data: value })}\n\n`;
 }
@@ -58,16 +50,11 @@ describe("database", () => {
     const app = await openDatabase({
       [`PUT ${DB}/ui-pushed/*.json`]: { status: 200, body: "" },
     });
-    // Two pushes on the same manual clock tick: 20 characters each, the
-    // second sorting after the first.
     await app.press("id:push");
     await app.waitFor("text:push: 20 20 true");
-    // One millisecond later: the timestamp prefix alone orders it after.
     await app.clock!.runFor(1);
     await app.press("id:push-next");
     await app.waitFor("text:/^push-next: [^ ]+ < [^ ]+ = true$/");
-    // The pushes were plain PUTs at the generated children: no server
-    // key came back.
     const pushed = app
       .requests()
       .filter((r) => r.method === "PUT" && r.url.startsWith(`${DB}/ui-pushed/`));
@@ -85,7 +72,6 @@ describe("database", () => {
       [`PUT ${DB}/ui-count.json`]: () => {
         const which = puts++;
         if (which === 0) {
-          // Changed elsewhere: the current value 6 and a fresh ETag.
           return { status: 412, headers: { ETag: "etag-2" }, body: "6" };
         }
         return { status: 200, body: "7" };
@@ -93,8 +79,6 @@ describe("database", () => {
     });
     await app.press("id:transaction");
     await app.waitFor("text:transaction: committed=true snapshot=7");
-    // Two rounds: two tagged reads, two conditional writes with the ETag
-    // each read returned.
     const requests = app.requests();
     const getsOf = requests.filter((r) => r.method === "GET" && r.url.endsWith("/ui-count.json"));
     const putsOf = requests.filter((r) => r.method === "PUT" && r.url.endsWith("/ui-count.json"));
@@ -108,12 +92,8 @@ describe("database", () => {
 
   test("a queried get encodes the params and sorts children", async () => {
     const app = await openDatabase({
-      // The stub matches the URL whole: the encoding and the parameter
-      // order must be exactly the documented ones.
       [`GET ${DB}/ui-scores.json?orderBy=%22score%22&limitToFirst=2`]: {
         status: 200,
-        // A deliberately unsorted key order: the sort the screen shows
-        // is the client's.
         body: { b: { score: 9 }, d: { score: 1 }, a: { score: 5 } },
       },
     });
@@ -133,31 +113,20 @@ describe("database", () => {
       [`GET ${DB}/ui-live.json`]: () => {
         sseCalls += 1;
         if (sseCalls === 1) {
-          // The first stream delivers the put and then ends: a network
-          // loss.
           return { status: 200, body: put({ a: 1 }) };
         }
-        // The reconnect delivers the fresh value one and a half seconds
-        // after it opens, on the clock.
         return { status: 200, body: put({ a: 2 }), delay: 1_500 };
       },
     });
-    // The first stream: the put arrives (the value on screen), the end
-    // marks reconnecting attempt 1.
     await app.waitFor('text:live: reconnecting {"a":1}');
     expect(sseCalls).toBe(1);
-    // The listen request asked for the event stream, with no query and
-    // no auth on this ref.
     const listen = app
       .requests()
       .find((r) => r.method === "GET" && r.url === `${DB}/ui-live.json`);
     expect(listen?.headers["accept"]).toBe("text/event-stream");
-    // The clock runs past the backoff's second, the new stream opens,
-    // and its fresh put replaces the cache whole: the resync.
     await app.clock!.runFor(3_000);
     expect(sseCalls).toBe(2);
     await app.waitFor('text:live: reconnecting {"a":2}');
-    // Off before the next backoff: no third connection opens.
     await app.press("id:off");
     await app.clock!.runFor(2_000);
     expect(sseCalls).toBe(2);
@@ -171,8 +140,6 @@ describe("database", () => {
         if (sseCalls === 1) {
           return { status: 200, body: put({ c: { bar: 2 } }) };
         }
-        // A second stream: the patch merges into what the first put
-        // left, and the fresh value must reach the screen.
         return {
           status: 200,
           body: `event: patch\ndata: ${JSON.stringify({ path: "/c", data: { foo: 3 } })}\n\n`,
@@ -191,7 +158,6 @@ describe("database", () => {
       },
     });
     await app.waitFor("text:live: revoked none");
-    // Off was never pressed; the stopped listener opens nothing more.
     await app.clock!.runFor(2_000);
     expect(sseCalls).toBe(1);
   });
@@ -211,8 +177,6 @@ describe("database", () => {
   });
 
   test("a deep put and a patch yield a fresh cache reference", () => {
-    // The signal set compares references: a cache mutated in place
-    // would read right and notify never.
     const initial = { c: { bar: 2 } };
     const afterPut = applyEvent(initial, { kind: "put", path: "/c/x", data: 1 });
     expect(afterPut).not.toBe(initial);
@@ -223,8 +187,6 @@ describe("database", () => {
 
   test("getDatabase hands back one database per app, carrying the token", async () => {
     const app = await openDatabase({
-      // The route matches whole: the token set on the first instance
-      // must reach the second, or the URL misses.
       [`GET ${DB}/ui-auth.json?auth=tok-1`]: { status: 200, body: { v: 1 } },
     });
     await app.press("id:shared-db");
@@ -233,7 +195,6 @@ describe("database", () => {
 
   test("a path with a space or a question mark is percent-encoded", async () => {
     const app = await openDatabase({
-      // The route matches whole: an unencoded path would miss it.
       [`GET ${DB}/ui%20a%3Fb.json`]: { status: 200, body: { v: 1 } },
     });
     await app.press("id:get-encoded");
@@ -263,7 +224,6 @@ describe("database", () => {
     });
     await app.waitFor('text:live: reconnecting {"a":1}');
     await app.press("id:off");
-    // The backoff passes; off stopped the listener, so no stream opens.
     await app.clock!.runFor(2_000);
     expect(sseCalls).toBe(1);
     expect(app.texts()).toContain('live: reconnecting {"a":1}');

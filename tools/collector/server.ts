@@ -1,16 +1,3 @@
-// The local HTTP sink for the pure tier's analytics and perf transports.
-// It asserts what was actually sent, so no Firebase account is needed:
-//   bun tools/collector/server.ts [--out docs/evidence/perfmon/collector.jsonl] [--port 18742]
-// Routes:
-//   POST /collect                     append each JSON body as one line
-//   GET  /assert?contains=<s>&count=<n>  {"ok":bool,"count":n,"matches":k}
-//   GET|POST /slow?ms=1500            reply after ms (the demo's slow route)
-//   GET  /health                      200
-// `ok` needs both asks: every `count` is a minimum-lines ask, and a
-// `contains` ask needs at least one line with it; `matches` counts them.
-// The sink logic (`appendBody`, `assertLines`) is exported for unit tests,
-// which run without the server (`bun test tools/collector`).
-
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
@@ -28,7 +15,6 @@ export interface AssertAnswer {
   matches: number;
 }
 
-// One line per JSON body; blank lines (a trailing newline) change nothing.
 export function appendBody(lines: string[], body: string): number {
   const fresh = body.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
   lines.push(...fresh);

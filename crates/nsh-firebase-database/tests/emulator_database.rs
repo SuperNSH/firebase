@@ -1,11 +1,3 @@
-//! The labelled sandbox test against the Realtime Database emulator on
-//! 127.0.0.1:19000 (project `demo-nsh`, started by
-//! `bash scripts/start-emulator.sh`, run by `bash scripts/test-emulator.sh`):
-//! a write, a read back, a subscribed listener, and a live update written
-//! by a second client through the emulator's real SSE stream. This file
-//! talks to the network for real; nothing in it runs under the headless
-//! unit gates.
-
 use std::{
     sync::{Arc, Mutex, mpsc},
     time::Duration,
@@ -22,9 +14,6 @@ use serde_json::json;
 
 const BASE: &str = "http://127.0.0.1:19000";
 
-/// The engine's network stack as an SSE transport: the fetch thread
-/// feeds the sink, which is Sync, on whatever thread the engine's
-/// network reads from.
 struct EngineSse {
     network: Arc<dyn Network>,
 }
@@ -51,8 +40,6 @@ impl StreamTask for EngineTask {
     }
 }
 
-/// One blocking request straight over the network stack: the second
-/// client, which never touches the app.
 type SecondClientReply = (u16, String);
 
 fn blocking_request(network: &Arc<dyn Network>, request: HttpRequest) -> SecondClientReply {
@@ -92,10 +79,8 @@ fn blocking_request(network: &Arc<dyn Network>, request: HttpRequest) -> SecondC
     )
 }
 
-/// One entry of what the listener saw.
 type WatchedEntry = (Option<JsonValue>, ListenStatus);
 
-/// What the listener saw, filled from the transport's threads.
 #[derive(Clone, Default)]
 struct Watched {
     entries: Arc<Mutex<Vec<WatchedEntry>>>,
@@ -130,8 +115,6 @@ fn SandboxApp() -> impl IntoElement {
     let db = Database::from_app(&app, Arc::new(EngineSse { network: network() })).unwrap();
     let write_line = signal("write: idle".to_owned());
     let read_line = signal("read: idle".to_owned());
-    // The listener reports off the transport's threads; the display
-    // polls it on the engine, which owns the signals.
     let watched = Watched::default();
     let poll = watched.clone();
     let watch_line = signal("watch: idle".to_owned());
@@ -187,8 +170,6 @@ fn SandboxApp() -> impl IntoElement {
         )
 }
 
-/// The app's engine: the real network stack behind `fetch` (the REST
-/// calls) and the system's clock (a sandbox run keeps real time).
 fn config_of(root: Root) -> EngineConfig {
     let mut config = EngineConfig::new(root);
     config.network = Some(network());
@@ -199,8 +180,6 @@ fn config_of(root: Root) -> EngineConfig {
 #[test]
 fn writes_reads_and_receives_a_live_update_against_the_emulator() {
     let net = network();
-    // The second client clears both paths first, so the listener's
-    // initial put is deterministic.
     let (status, _) = blocking_request(
         &net,
         HttpRequest::new("DELETE", format!("{BASE}/sandbox-db.json")),
@@ -213,18 +192,13 @@ fn writes_reads_and_receives_a_live_update_against_the_emulator() {
     let mut app = Headless::start(config_of(Root::of::<SandboxApp>())).unwrap();
     app.wait_for("text:write: idle").unwrap();
 
-    // Write and read back through the REST API.
     app.press("id:write").unwrap();
     app.wait_for("text:write: ok").unwrap();
     app.press("id:read").unwrap();
     app.wait_for("text:read: \"from-rust\"").unwrap();
 
-    // The listener connected and got the initial put (an absent path:
-    // null), live on the emulator's event stream.
     app.wait_for("text:/^watch: live none/").unwrap();
 
-    // The second client writes the watched path; the live update lands
-    // in the app without any poll of the REST API.
     let (status, _) = blocking_request(
         &net,
         HttpRequest::new("PUT", format!("{BASE}/sandbox-db/watch.json")).body("\"second-client\""),

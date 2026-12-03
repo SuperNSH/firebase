@@ -1,8 +1,3 @@
-//! The facade itself: calls ride the app's [`FirebaseHost`], events fan
-//! out from an [`EventBus`] the Rust embedding host feeds through
-//! [`Messaging::dispatch`] (the TypeScript side reaches `host.on` of the
-//! runtime directly, so it needs no seam).
-
 use std::sync::Arc;
 
 use serde_json::{Value as JsonValue, json};
@@ -15,8 +10,6 @@ use nsh_firebase_core::{
 
 use crate::types::{Event, MessageNotification, Permission, unavailable_error, wire};
 
-/// The messaging facade over one host. Cheap to clone; the listeners are
-/// shared across the clones.
 #[derive(Clone)]
 pub struct Messaging {
     host: Arc<dyn FirebaseHost>,
@@ -24,10 +17,6 @@ pub struct Messaging {
 }
 
 impl Messaging {
-    /// The messaging of the host the embedding app injected: a
-    /// [`nsh_firebase_core::host::NativeHost`] where the native tier
-    /// registered the handlers, a [`nsh_firebase_core::host::PureHost`]
-    /// everywhere else.
     pub fn new(host: Arc<dyn FirebaseHost>) -> Self {
         Self {
             host,
@@ -35,9 +24,6 @@ impl Messaging {
         }
     }
 
-    /// The one call path: a no-host refusal becomes the error that names
-    /// what is missing; every other failure keeps the platform's code and
-    /// message.
     async fn call(&self, name: &str, args: JsonValue) -> Result<JsonValue, FirebaseError> {
         match self.host.call(name, args).await {
             Ok(value) => Ok(value),
@@ -46,9 +32,6 @@ impl Messaging {
         }
     }
 
-    /// The FCM registration token. Rejects with the host's own message
-    /// when the request fails, so a fake project's registration failure
-    /// reaches the app unchanged.
     pub async fn token(&self) -> Result<String, FirebaseError> {
         let reply = self.call(wire::TOKEN, JsonValue::Null).await?;
         reply
@@ -64,12 +47,10 @@ impl Messaging {
             })
     }
 
-    /// The permission without asking.
     pub async fn permission(&self) -> Result<Permission, FirebaseError> {
         self.read_permission(wire::PERMISSION).await
     }
 
-    /// The permission, showing the system's prompt the first time.
     pub async fn request_permission(&self) -> Result<Permission, FirebaseError> {
         self.read_permission(wire::REQUEST_PERMISSION).await
     }
@@ -88,12 +69,6 @@ impl Messaging {
         })
     }
 
-    /// Shows a local notification under `id`; showing again with the same
-    /// id replaces it. Resolves with whether the system took it (the iOS
-    /// host answers `{shown}`, the Android host the bare boolean). The
-    /// id and the title must be non-empty, as the Notifications module
-    /// this mirrors requires; the body may be empty, which it shows as
-    /// none.
     pub async fn show(&self, notification: &MessageNotification) -> Result<bool, FirebaseError> {
         if notification.id.is_empty() || notification.title.is_empty() {
             return Err(FirebaseError::new(
@@ -121,7 +96,6 @@ impl Messaging {
         })
     }
 
-    /// Removes the notification called `id`, shown or waiting to show.
     pub async fn close(&self, id: &str) -> Result<(), FirebaseError> {
         if id.is_empty() {
             return Err(FirebaseError::new(
@@ -133,7 +107,6 @@ impl Messaging {
         Ok(())
     }
 
-    /// Shows `count` on the app's icon; 0 clears it.
     pub async fn set_badge(&self, count: u32) -> Result<(), FirebaseError> {
         self.call(wire::SET_BADGE, json!({ "count": count }))
             .await?;
@@ -164,11 +137,6 @@ impl Messaging {
         Ok(())
     }
 
-    /// Subscribes to `event`; the id stops it again with
-    /// [`Messaging::off`]. Listeners registered before the host delivers
-    /// see every event the host has for them. The pure tier rejects: a
-    /// listener that never fires is the silent no-op this facade refuses
-    /// to be.
     pub fn on(
         &self,
         event: Event,
@@ -180,15 +148,10 @@ impl Messaging {
         Ok(self.events.on(event.name(), listener))
     }
 
-    /// Removes one listener; one that never subscribed changes nothing.
     pub fn off(&self, id: ListenerId) {
         self.events.off(id);
     }
 
-    /// The seam the embedding host delivers host→app events through:
-    /// `true` when `event` was one of the facade's and reached its
-    /// listeners, so a host can forward everything and ignore the rest.
-    /// Payloads pass through untouched.
     pub fn dispatch(&self, event: &str, payload: &JsonValue) -> bool {
         match Event::from_host_event(event) {
             Some(event) => {

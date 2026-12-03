@@ -1,7 +1,3 @@
-//! The exchange transports: the trait the client sends through, the one
-//! over the engine's `fetch`, and the recorder the tests (and an offline
-//! demo display) use.
-
 use std::{future::Future, pin::Pin, sync::Mutex};
 
 use nsh_core::{
@@ -10,10 +6,6 @@ use nsh_core::{
 };
 use nsh_firebase_core::{FirebaseError, send};
 
-/// One exchange attempt. The future is deliberately not `Send`: the
-/// engine's `fetch` is single-threaded, so [`FetchExchange`] (like
-/// [`nsh_firebase_core::send`]) must be awaited on the engine thread,
-/// never spawned across threads or blocked on.
 pub trait Exchange: Send + Sync {
     fn exchange<'a>(
         &'a self,
@@ -21,9 +13,6 @@ pub trait Exchange: Send + Sync {
     ) -> Pin<Box<dyn Future<Output = Result<HttpResponse, FirebaseError>> + 'a>>;
 }
 
-/// The real transport, over the engine's network stack under the app's
-/// `capabilities.network`. A refusal (or any failed request) surfaces as
-/// the core's stable error.
 pub struct FetchExchange;
 
 impl Exchange for FetchExchange {
@@ -35,7 +24,6 @@ impl Exchange for FetchExchange {
     }
 }
 
-/// What the recorder answers each exchange with.
 #[derive(Default)]
 enum Script {
     #[default]
@@ -44,9 +32,6 @@ enum Script {
     Fail(FirebaseError),
 }
 
-/// Records every request and answers with one scripted reply, standing
-/// until replaced. The unit tests' transport — and the shape a demo can
-/// show without touching the network.
 #[derive(Default)]
 pub struct RecordingExchange {
     requests: Mutex<Vec<HttpRequest>>,
@@ -58,7 +43,6 @@ impl RecordingExchange {
         Self::default()
     }
 
-    /// Answers every exchange with `status` and `body`.
     pub fn answer(&self, status: u16, body: impl Into<String>) {
         *self.script.lock().expect("recording exchange lock") = Script::Reply(HttpResponse {
             head: HttpHead {
@@ -69,12 +53,10 @@ impl RecordingExchange {
         });
     }
 
-    /// Fails every exchange like a refused or broken request would.
     pub fn fail(&self, error: FirebaseError) {
         *self.script.lock().expect("recording exchange lock") = Script::Fail(error);
     }
 
-    /// The requests so far, in order.
     pub fn requests(&self) -> Vec<HttpRequest> {
         self.requests
             .lock()

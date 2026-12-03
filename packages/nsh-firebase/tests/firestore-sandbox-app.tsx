@@ -1,7 +1,3 @@
-// The live-network sandbox entry: only the six buttons the emulator
-// sandbox test presses, so every pressable sits on a real screen. The
-// headless unit gates drive ../firestore-app.tsx instead. Network stays
-// 127.0.0.1-only per tests/nsh.json.
 import { mount, signal, Text, View } from "nsh";
 import { demoOptions, initializeApp, toFirebaseError } from "../src/core";
 import { firestore, type DocSnapshot } from "../src/firestore";

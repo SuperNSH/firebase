@@ -1,8 +1,3 @@
-// The Performance route: which calls took what time, slowest on top.
-// The calls are live against the collector on 127.0.0.1:18742 (its
-// deliberately slow route, two fast routes and the sink), measured by
-// the shared monitor the instrumented fetch feeds, so the list is the
-// same ring a real app's calls would fill.
 import { List, Text, View, cleanup, signal } from "nsh";
 import {
   instrumentFetch,
@@ -16,14 +11,11 @@ import { demoApp } from "../firebase";
 import { productEntry } from "../products";
 
 const COLLECTOR = "http://127.0.0.1:18742";
-// The collector's deliberately slow route: the row every demo looks for.
 const SLOW_ROUTE = `${COLLECTOR}/slow?ms=1200`;
 const HEALTH_ROUTE = `${COLLECTOR}/health`;
 const ASSERT_ROUTE = `${COLLECTOR}/assert?contains=demo&count=0`;
 const COLLECT_ROUTE = `${COLLECTOR}/collect`;
 
-// The visible filters. All is the unfiltered, slowest-first view; Slow
-// keeps the calls at or above a second; Errors keeps the failures.
 const FILTERS = [
   { key: "all", label: "All" },
   { key: "slow", label: "≥ 1 s" },
@@ -36,8 +28,6 @@ function isSlow(event: NetworkEvent): boolean {
   return event.durationMs >= 1000;
 }
 
-// Milliseconds as the rows read them; the clock is the engine's, so the
-// number is the measured call, not wall time.
 function ms(value: number | null): string {
   return value === null ? "—" : `${Math.round(value)} ms`;
 }
@@ -56,9 +46,7 @@ export function MonitorScreen() {
     rows.set(view);
   };
 
-  // The list follows the ring: every recorded call re-sorts the view.
   const stop = sharedMonitor.subscribe(() => applyView());
-  // The unsubscribe reads no signal, so it is safe after disposal.
   cleanup(() => stop());
 
   const load = () => {
@@ -74,15 +62,12 @@ export function MonitorScreen() {
       }),
     ];
     pending.set(calls.length);
-    // On a native host the trace reaches the SDK's Performance Monitoring.
     const perfmon = createPerfmon({ tier: demoApp().tier });
     const trace = perfmon.startTrace("monitor_load").catch(() => null);
     void Promise.allSettled(calls).then(async () => {
       await (await trace)?.stop().catch(() => {});
     });
     for (const call of calls) {
-      // A failed call is already an error event in the ring; its
-      // rejection has nowhere better to go.
       call.catch(() => {}).finally(() => {
         pending.update((n) => Math.max(0, n - 1));
       });
@@ -96,10 +81,6 @@ export function MonitorScreen() {
 
   void load();
 
-  // Both header numbers read the whole ring — a filter narrows the list
-  // below, not the summary's scope. The rows() read is what tracks the
-  // binding: the ring itself is plain state, so without it the summary
-  // would show its mount-time snapshot forever.
   const summary = () => {
     void rows();
     return {
@@ -167,9 +148,7 @@ export function MonitorScreen() {
             <Text class="text-sm text-muted-foreground">
               {pending() > 0
                 ? "Measuring the collector's slow and fast routes…"
-                : // A filtered empty is not an empty ring: the copy says
-                  // which one it is, so Reload is only offered when the
-                  // ring holds nothing to filter.
+                :
                   sharedMonitor.length > 0
                   ? "No calls match this filter."
                   : "No calls yet. Press Reload to measure them."}

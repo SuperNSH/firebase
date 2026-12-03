@@ -1,5 +1,3 @@
-// The app's progress bar: track and indicator styled once, a height the
-// user's text does not clip.
 import { Progress as BaseProgress } from "nsh/base";
 
 export function Progress(props: {

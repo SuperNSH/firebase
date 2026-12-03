@@ -1,35 +1,20 @@
-//! The batching queue's state machine, pure and synchronous so the tests
-//! (and the client) drive it with any clock. It owns: the bounded pending
-//! queue, the in-flight batch a failed or cancelled send retries, the
-//! consent gate, the user identity, and the send schedule. The client
-//! locks it only across synchronous work, never across a transport
-//! await.
-
 use std::collections::VecDeque;
 
 use serde_json::{Map, Value as JsonValue};
 
 use crate::model::{AnalyticsConfig, AnalyticsEvent, Batch, Consent, ConsentStatus};
 
-/// What [`QueueState::take_action`] decided is due.
 pub(crate) enum Action {
-    /// Nothing is due (or consent withholds sending).
     None,
-    /// Send this batch — either a fresh drain (moved into `in_flight`
-    /// first, so a cancelled poll retries it) or a retry of one.
     Send { batch: Batch },
 }
 
 pub(crate) struct QueueState {
     pub config: AnalyticsConfig,
-    /// The storage-backed client id, written once by the client.
     pub client_id: String,
     queue: VecDeque<AnalyticsEvent>,
     in_flight: Option<Batch>,
-    /// Retry attempts of the current in-flight batch.
     attempt: u32,
-    /// Earliest time the next send may fire: the interval after a
-    /// success, `now` on a size trigger, backoff after a failure.
     pub next_send_at_ms: u64,
     pub consent: Consent,
     pub user_id: Option<String>,
@@ -61,10 +46,6 @@ impl QueueState {
                 .map_or(0, |batch| batch.events.len())
     }
 
-    /// Queues `event`, unless consent denies collection, in which case it
-    /// is dropped on the floor (the SDK's own behavior with
-    /// `analytics_storage: denied`). Hitting the batch size makes the
-    /// next poll due immediately.
     pub fn push(&mut self, event: AnalyticsEvent, now_ms: u64) {
         if self.consent.analytics_storage == ConsentStatus::Denied {
             self.dropped_events += 1;
@@ -80,15 +61,11 @@ impl QueueState {
         }
     }
 
-    /// Whether a send may fire now. `force` (an explicit flush) skips the
-    /// schedule, never the consent gate.
     pub fn take_action(&mut self, now_ms: u64, force: bool) -> Action {
         if self.consent.analytics_storage == ConsentStatus::Denied {
             return Action::None;
         }
         if let Some(in_flight) = self.in_flight.clone() {
-            // A retry waits for its backoff; a flush does not cut it
-            // short, because the earlier batch may already have landed.
             if now_ms >= self.next_send_at_ms {
                 return Action::Send { batch: in_flight };
             }
@@ -119,11 +96,6 @@ impl QueueState {
         self.next_send_at_ms = now_ms.saturating_add(self.config.flush_interval_ms);
     }
 
-    /// Backoff after a failure; past the retry cap the batch is dropped
-    /// and the schedule resumes (an analytics queue must not block the
-    /// app on a dead transport). Duplicates are possible either way — a
-    /// send that failed after landing retries by design, which native
-    /// analytics tolerates too.
     pub fn record_failure(&mut self, now_ms: u64) {
         let Some(batch) = &self.in_flight else {
             return;
@@ -145,10 +117,6 @@ impl QueueState {
         self.next_send_at_ms = now_ms.saturating_add(backoff);
     }
 
-    /// Consent updates merge, matching the TS client and gtag's
-    /// consent-update semantics: analytics storage always comes from the
-    /// new call, each optional flag keeps its previous value until one
-    /// is stated.
     pub fn set_consent(&mut self, consent: Consent) {
         self.consent = Consent {
             analytics_storage: consent.analytics_storage,
@@ -164,15 +132,12 @@ impl QueueState {
         self.user_id = user_id.map(str::to_owned);
     }
 
-    /// `key`/`value` were validated by the caller; later calls for a key
-    /// win, so the map always holds the merged properties.
     pub fn set_user_property(&mut self, key: &str, value: JsonValue) {
         if let Some(object) = self.user_properties.as_object_mut() {
             object.insert(key.to_owned(), value);
         }
     }
 
-    /// The MP shape: `{"key": {"value": ...}}`.
     pub fn user_properties_mp(&self) -> JsonValue {
         let mut shaped = Map::new();
         if let Some(object) = self.user_properties.as_object() {
@@ -206,8 +171,6 @@ mod tests {
 
     #[test]
     fn a_full_batch_is_due_immediately_and_bounded() {
-        // First send scheduled at 10_000: only the size trigger can fire
-        // earlier.
         let mut state = QueueState::new(config(), 10_000);
         state.client_id = "cid".to_owned();
         state.push(event("a", 1), 1);
@@ -256,8 +219,6 @@ mod tests {
             ad_personalization: Some(ConsentStatus::Denied),
             ..Consent::default()
         });
-        // Re-stating analytics storage alone keeps the standing optional
-        // denials, as the TS client's consent update does.
         state.set_consent(Consent::default());
         state.push(event("a", 1), 1);
         state.push(event("b", 2), 2);
@@ -282,20 +243,16 @@ mod tests {
             panic!("full batch due");
         };
         state.record_failure(3);
-        // Backoff after the first failure: 1_000 ms, so due at 1_003.
         assert!(matches!(state.take_action(1_002, false), Action::None));
         let Action::Send { batch } = state.take_action(1_003, false) else {
             panic!("backoff elapsed at 1003");
         };
-        // The retry resends the whole earlier batch.
         assert_eq!(batch.events.len(), 3);
         state.record_failure(1_003);
-        // Backoff doubles: 2_000 ms, due at 3_003.
         let Action::Send { .. } = state.take_action(3_003, false) else {
             panic!("second backoff elapsed");
         };
         state.record_failure(3_003);
-        // The cap (max_retries: 2) dropped the batch.
         assert_eq!(state.dropped_events, 3);
         assert_eq!(state.pending(), 0);
         assert!(matches!(state.take_action(3_002, false), Action::None));

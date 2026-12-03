@@ -1,6 +1,3 @@
-# The nsh-firebase embedding host. Generated with `xcodegen generate` in this
-# directory. NativeShell is the 0.8.0 SDK that tools/fetch-nsh-embed.sh unpacks into
-# .nsh-embed/; override NSH_EMBED_IOS to use another copy.
 name: NshFirebaseHost
 options:
   bundleIdPrefix: dev.nsh
@@ -13,7 +10,6 @@ packages:
 settings:
   base:
     SWIFT_VERSION: "5.10"
-    # NativeShell.xcframework ships an arm64 simulator slice only.
     ARCHS: arm64
     NSH_EMBED_IOS: $(SRCROOT)/../../.nsh-embed/0.8.0/ios
 targets:
@@ -30,8 +26,6 @@ targets:
       - package: NshFirebase
       - framework: ${NSH_EMBED_IOS}/NativeShell.xcframework
         embed: false
-      # NativeShell's runtime references ASWebAuthenticationSession; older Xcode
-      # SDKs do not autolink it, so link the framework explicitly.
       - sdk: AuthenticationServices.framework
     info:
       path: Sources/Info.plist
@@ -40,8 +34,6 @@ targets:
         CFBundleShortVersionString: "0.1.0"
         CFBundleVersion: "1"
         UILaunchScreen: {}
-        # The SDK requires the UIScene life cycle; the delegate class is
-        # wired here and the window is built in SceneDelegate.
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:
@@ -50,8 +42,6 @@ targets:
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).SceneDelegate
         UIBackgroundModes:
           - remote-notification
-        # We own the UIApplicationDelegate and wire FCM explicitly, so no
-        # swizzler stands between it and us.
         FirebaseAppDelegateProxyEnabled: false
         CADisableMinimumFrameDurationOnPhone: true
     entitlements:

@@ -1,14 +1,6 @@
-// The messaging facade: the same calls and events over the native tier
-// and clear failures in the pure tier, mirroring
-// crates/nsh-firebase-messaging name for name. The native tier routes
-// through the app's tier facade with the firebase.messaging.* handler
-// names the native areas register and the host→app events they send.
-
 import { CODES, FirebaseError, getApp, toFirebaseError } from "../core";
 import type { FirebaseTier } from "../core";
 
-// The permission strings are NSH 0.6.0's Notifications module's, so the
-// module can drop in behind the same names.
 export type MessagingPermission = "default" | "granted" | "denied" | "unavailable";
 
 export interface NotificationContent {
@@ -31,9 +23,6 @@ export interface RemoteMessageNotification {
   body: string;
 }
 
-// The message payload the native areas send on firebase.messaging.message
-// (RNFB's serializer shape): message-level fields pulled out, `data`
-// riding as it came.
 export interface RemoteMessage {
   messageId?: string;
   messageType?: string;
@@ -73,8 +62,6 @@ function readPermission(name: string, raw: unknown): MessagingPermission {
 export class Messaging {
   constructor(private readonly tier: FirebaseTier) {}
 
-  // The one call path: the pure tier never reaches a host, and a native
-  // host answering "no host here" gets the same naming error.
   private async call(name: string, args?: unknown): Promise<unknown> {
     if (this.tier.kind === "pure") throw unavailable();
     try {
@@ -100,8 +87,6 @@ export class Messaging {
     return readPermission("firebase.messaging.requestPermission", reply?.permission);
   }
 
-  // Rejects with the host's own message when the token request fails (the
-  // fake project's clear registration failure rides it unchanged).
   async token(): Promise<string> {
     const reply = (await this.call("firebase.messaging.token")) as { token?: unknown } | null;
     if (typeof reply?.token !== "string" || reply.token === "") {
@@ -110,8 +95,6 @@ export class Messaging {
     return reply.token;
   }
 
-  // The id and the title must be non-empty, as the Notifications module
-  // this mirrors requires; the body may be empty, which it shows as none.
   async show(content: NotificationContent): Promise<boolean> {
     if (
       typeof content?.id !== "string" ||
@@ -127,8 +110,6 @@ export class Messaging {
       body: content.body,
       silent: content.silent ?? false,
     });
-    // iOS answers {shown}, Android's facade the bare boolean; anything
-    // else is "not shown".
     const shown = (reply as { shown?: unknown } | null)?.shown;
     return shown === true || reply === true;
   }
@@ -161,8 +142,6 @@ export class Messaging {
     await this.call("firebase.messaging.unsubscribe", { topic });
   }
 
-  // Throws in the pure tier: a listener that never fires is exactly the
-  // silent no-op this facade refuses to be.
   on(event: "press", listener: (payload: PressPayload) => void): () => void;
   on(event: "message", listener: (payload: RemoteMessage) => void): () => void;
   on(event: "token", listener: (payload: TokenPayload) => void): () => void;
@@ -179,8 +158,6 @@ export class Messaging {
   }
 }
 
-// The default app's messaging. Instances are cheap wrappers: the
-// subscriptions live in the host, so calling this again changes nothing.
 export function getMessaging(): Messaging {
   return new Messaging(getApp().tier);
 }

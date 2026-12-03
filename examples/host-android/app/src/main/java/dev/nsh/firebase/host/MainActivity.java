@@ -15,12 +15,6 @@ import com.longbridge.nsh.NshView;
 
 import dev.nsh.firebase.NshFirebase;
 
-/**
- * An embedding host, modelled on nsh 0.4.0's examples/embed-android: native UI
- * above an {@code NshView} whose app talks to Firebase through the {@code
- * firebase.*} handlers {@link NshFirebase#register} installs. The status line
- * logs every handler the app calls and every messaging event the host sends.
- */
 public final class MainActivity extends Activity {
     private static final String TAG = "nsh-firebase-host";
 
@@ -53,17 +47,12 @@ public final class MainActivity extends Activity {
         column.addView(statusScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, Math.round(110 * d)));
 
-        // The grant is the most the app may do: every firebase.* name (a
-        // trailing * is a prefix match in nsh's access.rs) and loopback only.
         nsh = new NshView(this);
         nsh.setGrantedCapabilities("{ \"host\": [\"firebase.*\"],"
                 + "\"network\": { \"hosts\": [\"127.0.0.1\"] } }");
         nsh.setErrorListener(message -> Log.e(TAG, message));
         NshFirebase.setListener(line -> runOnUiThread(() -> status.append("\n" + line)));
-        // Register before the load, so the app's first firebase.* call has a handler.
         NshFirebase.register(nsh);
-        // A notification tap that started the app reports before the app listens;
-        // the module queues the press until it does.
         NshFirebase.handleNotificationIntent(getIntent());
 
         FrameLayout frame = new FrameLayout(this);
@@ -76,8 +65,6 @@ public final class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
         setContentView(column);
-        // Only a loaded bundle drains the host's pending-event queue; a failed
-        // load must not flush it into a view that cannot deliver.
         if (nsh.loadAssetBundle("nsh")) NshFirebase.appLoaded();
         else Log.e(TAG, "the nsh bundle failed to load; queued firebase.messaging events stay pending");
     }
@@ -90,7 +77,6 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        // The static listener holds a lambda capturing this activity.
         NshFirebase.setListener(null);
         nsh.destroy();
         super.onDestroy();

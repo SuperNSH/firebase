@@ -1,30 +1,14 @@
-//! The Realtime Database's Server-Sent Events stream: the frame format
-//! of <https://firebase.google.com/docs/database/rest/retrieve-data>
-//! ("Streaming from the REST API") — `event:`/`data:` lines, the events
-//! `put`, `patch`, `keep-alive`, `cancel` and `auth_revoked`, and the
-//! `{path, data}` payload — and the listener cache those events apply
-//! to. A stream can break a frame across chunks, so the parser keeps
-//! bytes and splits on whole delimiters only.
-
 use serde_json::Value as JsonValue;
 
-/// One event of the stream.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SseEvent {
-    /// Replace the cache at `path` with `data` (a `null` data deletes).
     Put { path: String, data: JsonValue },
-    /// Merge each key of `data` into the cache at `path`.
     Patch { path: String, data: JsonValue },
-    /// The connection is alive; nothing to apply.
     KeepAlive,
-    /// Security rules no longer allow the read: stop, do not reconnect.
     Cancel,
-    /// The `auth` credential stopped being valid: stop and re-authenticate.
     AuthRevoked,
 }
 
-/// A frame-splitting parser: fed every chunk of the stream as it
-/// arrives, it gives the complete events.
 #[derive(Default)]
 pub struct FrameParser {
     buffer: Vec<u8>,
@@ -35,9 +19,6 @@ impl FrameParser {
         Self::default()
     }
 
-    /// Feeds one chunk of body bytes, giving every event a complete
-    /// frame carries. Chunks split anywhere, including inside a frame or
-    /// a multi-byte character.
     pub fn feed(&mut self, chunk: &[u8]) -> Vec<SseEvent> {
         self.buffer.extend_from_slice(chunk);
         let mut events = Vec::new();
@@ -51,8 +32,6 @@ impl FrameParser {
     }
 }
 
-/// Where a frame ends and its delimiter does: the earliest `\n\n` or
-/// `\r\n\r\n`. Frames end past the first newline of the delimiter.
 fn frame_end(buffer: &[u8]) -> Option<usize> {
     let mut at = 0;
     while at + 1 < buffer.len() {
@@ -71,9 +50,6 @@ fn frame_end(buffer: &[u8]) -> Option<usize> {
     None
 }
 
-/// One frame's event: `event:` and `data:` lines (`:` comments are
-/// keep-alives of another kind). An unknown event or an unreadable
-/// payload is ignored, as the format's forward compatibility asks.
 fn parse_frame(frame: &[u8]) -> Option<SseEvent> {
     let text = String::from_utf8_lossy(frame);
     let mut name = String::new();
@@ -110,10 +86,6 @@ fn parse_frame(frame: &[u8]) -> Option<SseEvent> {
     }
 }
 
-/// Applies `event` to the listener's cache: the value of the ref the
-/// stream listens at. `put` at `/` replaces it whole (that is how a
-/// reconnect resyncs), `put` deeper sets one path (a `null` deletes),
-/// `patch` merges keys.
 pub fn apply_event(cache: &mut Option<JsonValue>, event: &SseEvent) {
     match event {
         SseEvent::Put { path, data } => set_at(cache, path, data.clone()),
@@ -129,9 +101,6 @@ pub fn apply_event(cache: &mut Option<JsonValue>, event: &SseEvent) {
     }
 }
 
-/// Sets `value` at `path` (relative to the listen URL), creating the
-/// objects along it (a scalar in the way becomes an object); a `null`
-/// value removes what is there.
 fn set_at(cache: &mut Option<JsonValue>, path: &str, value: JsonValue) {
     let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
     if parts.is_empty() {
@@ -155,7 +124,6 @@ fn set_at(cache: &mut Option<JsonValue>, path: &str, value: JsonValue) {
     }
 }
 
-/// `at` as an object, a scalar in the way becoming an empty one.
 fn object_at(at: &mut JsonValue) -> &mut serde_json::Map<String, JsonValue> {
     if !at.is_object() {
         *at = JsonValue::Object(Default::default());
@@ -302,7 +270,6 @@ mod tests {
 
     #[test]
     fn a_patch_merges_its_keys_at_its_path() {
-        // The docs' example: patch /c with {foo: 3, baz: 4} keeps bar.
         let mut cache = Some(json!({"c": {"foo": 1, "bar": 2}}));
         apply_event(
             &mut cache,

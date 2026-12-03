@@ -1,16 +1,8 @@
-// The storage exercise UI the tests drive: the resumable upload (its
-// progress log, pause/resume/cancel, resume by a saved session id) and
-// the reads (download, download URL, metadata, list paging, delete, the
-// missing object's stable error). Mirrors the components in
-// crates/nsh-firebase-storage/tests/storage_ui.rs. All test ids and
-// lines carry the `st` prefix, so the core exercise app can share the
-// entry without its selectors colliding.
 import { effect, mount, signal, Text, View, type Signal } from "nsh";
 import { demoOptions, initializeApp } from "../src/core";
 import { FirebaseStorage, UploadTask } from "../src/storage";
 
 const PATH = "st/big.bin";
-// 600_000 bytes: two full 256 KiB slices and a final 75_712 one.
 const PAYLOAD_LEN = 600_000;
 
 function storageFor(): FirebaseStorage {
@@ -24,8 +16,6 @@ function uploadNow(
   session: string | null,
 ): void {
   const reference = storageFor().ref(PATH);
-  // ASCII on purpose: the test's stub reads slice bodies as text, so the
-  // string length must equal the byte count.
   const payload = new Uint8Array(PAYLOAD_LEN).fill(0x41);
   const newTask =
     session === null ? reference.upload(payload) : reference.resumeUpload(payload, session);
@@ -41,8 +31,6 @@ export function StorageExerciseApp() {
   const progressLog = signal("st: idle");
   const task = signal<UploadTask | null>(null);
 
-  // Re-runs when the task is replaced or its progress changes; appends
-  // every transition it sees.
   effect(() => {
     const current = task();
     if (current === null) {
@@ -65,8 +53,6 @@ export function StorageExerciseApp() {
     })();
   };
 
-  // What resumeUpload needs saved across a process death: the session
-  // URI the server issued.
   let savedSession: string | null = null;
   const saveSession = () => {
     savedSession = task()?.sessionUrl ?? null;
@@ -79,8 +65,6 @@ export function StorageExerciseApp() {
     </View>
   );
 
-  // The buttons sit in a compact grid: the core exercise app shares this
-  // entry, and everything must stay on screen for the test steps.
   return (
     <View class="flex-1 gap-1 bg-background p-2">
       <Text testID="st-progress">{progressLog()}</Text>
@@ -176,14 +160,10 @@ export function StorageExerciseApp() {
           "st sandbox",
           () =>
             runRead(async (storage) => {
-              // The labelled sandbox flow (tests/emulator): a small
-              // fixture, progress, its URL, the bytes back, then delete.
               const fixture = "nsh-firebase storage sandbox fixture";
               const bytes = Uint8Array.from(fixture, (char) => char.charCodeAt(0));
               const reference = storage.ref("st/sandbox-fixture.txt");
               const upload = reference.upload(bytes, { contentType: "text/plain" });
-              // Route the task through the same signal the progress log
-              // tracks, so the flow's progress events show on screen.
               task.set(upload);
               const metadata = await upload.result;
               const url = await reference.downloadUrl();

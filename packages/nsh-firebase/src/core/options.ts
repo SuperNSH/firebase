@@ -1,10 +1,6 @@
-// App options and the emulator switches, mirroring
-// crates/nsh-firebase-core/src/options.rs.
-
 import { CODES, FirebaseError } from "./error";
 
 export interface EmulatorEndpoint {
-  /** Missing: 127.0.0.1, the sandbox's. */
   host?: string;
   port: number;
 }
@@ -21,13 +17,10 @@ export interface FirebaseOptions {
   projectId: string;
   databaseURL?: string;
   authURL?: string;
-  /** The emulator's bucket name, without a gs:// prefix. */
   storageBucket?: string;
   emulator?: EmulatorOptions;
 }
 
-// The sandbox defaults: demo-nsh needs no account and no credentials;
-// every value here is fake.
 export function demoOptions(): FirebaseOptions {
   return {
     apiKey: "demo-nsh-fake-api-key",
@@ -48,8 +41,6 @@ function endpointUrl(endpoint: EmulatorEndpoint): string {
   return `http://${endpoint.host ?? "127.0.0.1"}:${endpoint.port}`;
 }
 
-// The emulator switch wins over the real URL field; without a switch the
-// configured URL stands.
 export function authBaseUrl(options: FirebaseOptions): string | null {
   if (options.emulator?.auth) return endpointUrl(options.emulator.auth);
   return options.authURL ?? null;
@@ -62,12 +53,10 @@ export function databaseBaseUrl(options: FirebaseOptions): string | null {
 
 export function storageBaseUrl(options: FirebaseOptions): string | null {
   if (options.emulator?.storage) return endpointUrl(options.emulator.storage);
-  // The REST host is unprefixed; the bucket goes in the path.
   const bucket = options.storageBucket;
   return bucket ? `https://firebasestorage.googleapis.com/v0/b/${bucket}/o` : null;
 }
 
-// A project id is the one option no call can do without.
 export function validateOptions(options: FirebaseOptions): FirebaseError | null {
   if (!options.projectId) {
     return new FirebaseError(CODES.invalidArgument, "FirebaseOptions.projectId is empty");
@@ -75,11 +64,6 @@ export function validateOptions(options: FirebaseOptions): FirebaseError | null 
   return null;
 }
 
-// Reads the options from a config document: apiKey, appId, projectId,
-// databaseUrl, authUrl, storageBucket and an optional emulator block with
-// per-product {host, port} endpoints. Mirrors from_config in
-// crates/nsh-firebase-core/src/options.rs: a wrong shape or an empty
-// projectId is invalid-argument.
 export function optionsFromConfig(config: unknown): FirebaseOptions {
   const object = shape(config, "the config is not a JSON object");
   const string = (key: string): string | undefined => {
@@ -99,7 +83,6 @@ export function optionsFromConfig(config: unknown): FirebaseOptions {
     if (value === undefined || value === null) return undefined;
     const endpoint = shape(value, `emulator.${product} is not an object`);
     const port = endpoint.port;
-    // Same messages the Rust from_config throws (as_u64 into u16).
     if (typeof port !== "number" || !Number.isInteger(port) || port < 0) {
       throw new FirebaseError(
         CODES.invalidArgument,
@@ -112,7 +95,6 @@ export function optionsFromConfig(config: unknown): FirebaseOptions {
         `emulator.${product}.port is out of range`,
       );
     }
-    // An explicit null host counts as absent, like every string field.
     const host = endpoint.host === null ? undefined : endpoint.host;
     if (host !== undefined && typeof host !== "string") {
       throw new FirebaseError(CODES.invalidArgument, `emulator.${product}.host is not a string`);

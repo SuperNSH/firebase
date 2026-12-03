@@ -1,5 +1,3 @@
-// The app's text input: one wrapper over nsh/base's Input; screens never
-// style the base control. Its props cover nsh-form's inputProps() spread.
 import type { InputRef } from "nsh";
 import { Input as BaseInput } from "nsh/base";
 

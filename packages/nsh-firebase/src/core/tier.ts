@@ -1,17 +1,9 @@
-// The tier facade. The native tier wraps `host.call` / `host.post` /
-// `host.on` with the firebase.* handler names the app declares under
-// capabilities.host; the pure tier is what every other target gets.
-// Mirrors crates/nsh-firebase-core/src/host.rs.
-
 import { host } from "nsh";
 import { CODES, FirebaseError, toFirebaseError } from "./error";
 
 export interface FirebaseTier {
   readonly kind: "native" | "pure";
   call(name: string, args?: unknown): Promise<unknown>;
-  // Fire-and-forget for the products that push (analytics). host.post
-  // throws when capabilities.host does not grant the name; the facade
-  // maps that to the stable codes.
   post(name: string, args?: unknown): void;
   on(event: string, listener: (payload: unknown) => void): () => void;
 }
@@ -64,9 +56,6 @@ function unavailable(name: string): FirebaseError {
   );
 }
 
-// host.available() tells the platform's answer; the handler names
-// themselves are the firebase.* entries of capabilities.host, which the
-// runtime checks before every call.
 export function createTier(): FirebaseTier {
   return host.available() ? new NativeTier() : new PureTier();
 }

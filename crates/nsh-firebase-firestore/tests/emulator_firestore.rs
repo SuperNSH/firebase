@@ -1,11 +1,3 @@
-//! The labelled sandbox test against the Firestore emulator on
-//! 127.0.0.1:18080 (project `demo-nsh`, started by
-//! `bash scripts/start-emulator.sh`, run by
-//! `bash scripts/test-emulator.sh`): set a doc, get it back, addDoc,
-//! runQuery with a where filter, deleteDoc, and getDoc answering
-//! exists=false. This file talks to the network for real; nothing in it
-//! runs under the headless unit gates.
-
 use nsh_core::{JsonValue, prelude::*, time::unix_ms};
 use nsh_engine::{EngineConfig, Root, net::network};
 use nsh_firebase_core::{FirebaseOptions, initialize_app};
@@ -26,8 +18,6 @@ fn show(snapshot: &DocSnapshot) -> String {
 fn SandboxApp() -> impl IntoElement {
     let app = initialize_app(FirebaseOptions::demo(), "sandbox-fs").unwrap();
     let fs = Firestore::new(&app);
-    // "set: ok" only lands after the write's read back exists, so the
-    // lines below are one step each.
     let set_line = signal("set: idle".to_owned());
     let add_line = signal("add: idle".to_owned());
     let query_line = signal("query: idle".to_owned());
@@ -47,9 +37,6 @@ fn SandboxApp() -> impl IntoElement {
                 .on_press(move || {
                     let fs = fs.clone();
                     spawn(async move {
-                        // A marker unique to this run: the query's where
-                        // filter matches exactly this run's two docs,
-                        // whatever earlier runs left behind.
                         let marker = format!("rust-{}", unix_ms() as i64);
                         let write = async {
                             fs.set_doc("sandbox-fs/one", &json!({ "kind": marker, "n": 1 }), false)
@@ -105,9 +92,6 @@ fn SandboxApp() -> impl IntoElement {
         )
 }
 
-/// The app's engine: the real network stack behind `fetch` (the REST
-/// calls) and the system's clock (a sandbox run keeps real time: the
-/// marker needs it).
 fn config_of(root: Root) -> EngineConfig {
     let mut config = EngineConfig::new(root);
     config.network = Some(network());
@@ -122,7 +106,6 @@ fn writes_reads_queries_and_deletes_against_the_emulator() {
     app.press("id:run").unwrap();
     app.wait_for("text:set: ok").unwrap();
     app.wait_for("text:add: ok").unwrap();
-    // The marker's uniqueness makes the count exact.
     app.wait_for("text:query: 2 docs").unwrap();
     app.wait_for("text:delete: ok").unwrap();
     app.wait_for("text:reget: exists=false").unwrap();

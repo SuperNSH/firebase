@@ -1,7 +1,3 @@
-// The demo's Firebase clients over core's demo options (demo-nsh on
-// 127.0.0.1, every value fake), one instance per product at the module
-// level, so hot updates keep them.
-
 use std::sync::Arc;
 
 use nsh_core::{platform::HttpRequest, prelude::*};
@@ -47,16 +43,10 @@ pub fn demo_analytics() -> Analytics {
     .expect("the demo analytics config is valid")
 }
 
-/// The messaging pure tier's refusal, word for word.
 pub fn messaging_needs_native() -> &'static str {
     NEEDS_NATIVE_TIER
 }
 
-// nsh 0.6.0 gives a Rust app no incremental fetch (the whole body
-// arrives at once), so the demo's stream transport reads the body whole
-// and delivers it as one chunk: a stubbed or ended stream resolves, a
-// live one that never ends would not. An embedding host replaces this
-// with its own stream transport.
 struct WholeBodyStream;
 
 impl StreamTransport for WholeBodyStream {

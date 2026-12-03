@@ -1,13 +1,3 @@
-// Firebase Cloud Firestore for Native Shell TSX apps: documents CRUD and
-// shallow structured queries over the v1 REST surface, or the native
-// firebase.firestore.* handlers when the host answers. The Rust crate
-// `nsh-firebase-firestore` mirrors this behavior name for name.
-//
-// The pure tier talks to the suite's Firestore emulator
-// (127.0.0.1:18080) by default; `firestore(app, { restBase })` points it
-// elsewhere. There are no realtime listeners here: the REST surface has
-// none to speak of, and none is faked.
-
 export {
   ADD_DOC,
   ALREADY_EXISTS,

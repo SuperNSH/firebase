@@ -1,8 +1,3 @@
-//! Headless UI tests of the collector transport over the engine's
-//! stubbed network: the queue's batch reaches `POST /collect` through
-//! the engine's `fetch`, and a refused send surfaces as a stable error
-//! with the events still queued. Manual clock, no real network.
-
 use std::{sync::Arc, time::Duration};
 
 use nsh_core::prelude::*;
@@ -41,8 +36,6 @@ fn collector_error() -> StubResponse {
 fn CollectorApp() -> impl IntoElement {
     let line = signal(String::new());
     let app = initialize_app(nsh_firebase_core::FirebaseOptions::demo(), "collector-ui").unwrap();
-    // with_parts, not with_collector: the client's clock must be the
-    // test's ManualClock, not the wall clock with_collector hardwires.
     let analytics = Arc::new(
         Analytics::with_parts(
             &app,
@@ -93,7 +86,6 @@ fn CollectorApp() -> impl IntoElement {
 fn the_collector_transport_posts_through_the_engine() {
     let network = StubNetwork::new([(format!("POST {COLLECTOR}/collect"), collector_response())]);
     let mut app = start(Root::of::<CollectorApp>(), network);
-    // `start` can return before the first frame, so wait for something.
     app.wait_for("text:").unwrap();
     app.press("id:log").unwrap();
     app.wait_for("text:pending 1").unwrap();
@@ -110,7 +102,6 @@ fn a_refused_collector_send_fails_with_the_events_still_queued() {
     app.press("id:flush").unwrap();
     app.wait_for("text:failed: core/network: connection refused")
         .unwrap();
-    // The failed batch is held for the retry backoff, not lost.
     app.press("id:log").unwrap();
     app.wait_for("text:pending 2").unwrap();
 }

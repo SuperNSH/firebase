@@ -1,9 +1,3 @@
-//! The resumable upload task: one spawned loop that starts a session,
-//! queries what the server already holds and pushes 256 KiB slices, with
-//! the progress signal and the caller's pause/resume/cancel. The whole
-//! state machine runs on the engine thread (the loop is a task of the
-//! owner that started it, so it dies with that component).
-
 use std::{cell::Cell, rc::Rc, time::Duration};
 
 use nsh_core::{element::HttpResponse, prelude::*};
@@ -12,7 +6,6 @@ use serde_json::Value as JsonValue;
 
 use crate::wire;
 
-/// The progress states, the same strings the TypeScript task uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UploadState {
     Paused,
@@ -32,7 +25,6 @@ impl UploadState {
     }
 }
 
-/// The snapshot the progress signal holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UploadProgress {
     pub bytes_transferred: u64,
@@ -40,21 +32,12 @@ pub struct UploadProgress {
     pub state: UploadState,
 }
 
-/// What one loop needs between spawns (a resume spawns a fresh loop at
-/// the same handle).
 pub(crate) struct UploadJob {
-    /// The URL the start command goes to.
     pub start_url: String,
-    /// The object path, which errors name.
     pub path: String,
-    /// The start body: the metadata's writable fields plus the name.
     pub start_body: Vec<u8>,
-    /// `X-Goog-Upload-Header-Content-Type` (the same value the body has).
     pub start_content_type: String,
-    /// The session URI; `None` until the start answers (a `resume_upload`
-    /// handle provides one up front). RefCell: the loop shares the handle.
     pub session_url: std::cell::RefCell<Option<String>>,
-    /// The whole payload, sliced from what the server reports it holds.
     pub bytes: Rc<Vec<u8>>,
 }
 
@@ -64,7 +47,6 @@ pub(crate) struct UploadTaskInner {
     pub paused: Cell<bool>,
     pub cancelled: Cell<bool>,
     pub job: UploadJob,
-    /// `Authorization: Firebase <token>` comes from here when wired.
     pub auth: Option<Rc<dyn Fn() -> Option<String>>>,
 }
 
@@ -78,8 +60,6 @@ impl UploadTaskInner {
     }
 }
 
-/// A resumable upload in flight: its progress as a signal, and the
-/// caller's [`pause`](Self::pause)/[`resume`](Self::resume)/[`cancel`](Self::cancel).
 #[derive(Clone)]
 pub struct UploadTask {
     pub(crate) inner: Rc<UploadTaskInner>,
@@ -102,29 +82,21 @@ impl UploadTask {
         Self { inner }
     }
 
-    /// The progress signal: `bytesTransferred`, `totalBytes`, `state`.
     pub fn progress(&self) -> ReadSignal<UploadProgress> {
         self.inner.progress.read_only()
     }
 
-    /// The current snapshot, without subscribing.
     pub fn snapshot(&self) -> Option<UploadProgress> {
         self.inner.progress.try_get()
     }
 
-    /// The session URI the server issued — what a resumed run persists
-    /// across process death — or `None` before the start answered.
     pub fn session_url(&self) -> Option<String> {
         self.inner.job.session_url.borrow().clone()
     }
 
-    /// The final metadata, or why there is none (cancel included);
-    /// resolves once the loop reached `done` or `error`.
     pub async fn finished(&self) -> Result<wire::ObjectMetadata, FirebaseError> {
         loop {
             match self.inner.result.try_get() {
-                // The signal is gone: its owner was disposed and the
-                // upload died with it (spawn cancels its tasks).
                 None => {
                     return Err(FirebaseError::new(
                         wire::CANCELED,
@@ -137,8 +109,6 @@ impl UploadTask {
         }
     }
 
-    /// Stops after the slice in flight; the loop ends in `paused` and the
-    /// session stays on the server for [`resume`](Self::resume).
     pub fn pause(&self) {
         let snapshot = match self.inner.progress.try_get() {
             Some(snapshot) => snapshot,
@@ -150,7 +120,6 @@ impl UploadTask {
         self.inner.paused.set(true);
     }
 
-    /// Queries the session for the server's offset and runs the rest.
     pub fn resume(&self) {
         let Some(snapshot) = self.inner.progress.try_get() else {
             return;
@@ -169,8 +138,6 @@ impl UploadTask {
         })));
     }
 
-    /// Abandons the upload: the loop ends in `error` with
-    /// `storage/canceled` (an in-flight slice still lands).
     pub fn cancel(&self) {
         let snapshot = match self.inner.progress.try_get() {
             Some(snapshot) => snapshot,
@@ -178,7 +145,6 @@ impl UploadTask {
         };
         self.inner.cancelled.set(true);
         if snapshot.state == UploadState::Paused {
-            // No loop is running: end it here.
             self.end(Err(FirebaseError::new(
                 wire::CANCELED,
                 "the upload was canceled",
@@ -186,8 +152,6 @@ impl UploadTask {
         }
     }
 
-    /// Records a final outcome (once) and moves the state to `done` or
-    /// `error`. A done upload reports all bytes: the finalize answered.
     pub(crate) fn end(&self, outcome: Result<wire::ObjectMetadata, FirebaseError>) {
         if self.inner.result.try_get().flatten().is_some() {
             return;
@@ -222,8 +186,6 @@ impl UploadTask {
         }
     }
 
-    /// Advances `bytesTransferred` while the loop is still running (a
-    /// late slice response after a pause leaves the state alone).
     pub(crate) fn transferred(&self, bytes_transferred: u64) {
         if let Some(snapshot) = self.inner.progress.try_get()
             && snapshot.state == UploadState::Running
@@ -236,7 +198,6 @@ impl UploadTask {
         }
     }
 
-    /// The loop ended at a pause boundary: state `paused`, no result.
     pub(crate) fn mark_paused(&self) {
         if let Some(snapshot) = self.inner.progress.try_get() {
             self.inner.progress.try_set(UploadProgress {
@@ -259,7 +220,6 @@ impl UploadTask {
         auth_header(self.inner.auth.as_deref())
     }
 
-    /// Sends `request`, adding the auth header when a provider is wired.
     async fn send(
         &self,
         request: nsh_core::platform::HttpRequest,
@@ -283,12 +243,8 @@ pub(crate) fn auth_header(
     }
 }
 
-/// The loop's sentinel for "the caller paused": `run_loop` turns it into
-/// the paused state, never into a task result.
 const PAUSED: &str = "storage/paused";
 
-/// Runs the session to its end: start (when the session URI is unknown),
-/// a query for the server's offset, then 256 KiB slices to the last one.
 pub(crate) async fn run_loop(task: Rc<UploadTask>) {
     task.set_running(task.snapshot().map_or(0, |s| s.bytes_transferred));
     match run_session(&task).await {
@@ -300,8 +256,6 @@ pub(crate) async fn run_loop(task: Rc<UploadTask>) {
 async fn run_session(task: &Rc<UploadTask>) -> Result<wire::ObjectMetadata, FirebaseError> {
     let total = task.snapshot().map_or(0, |s| s.total_bytes);
     let path = task.inner.job.path.clone();
-    // A denial carries `x-goog-upload-status: final` even on a 403:
-    // the HTTP status is read before any upload-status header.
     let ensure_ok = |response: &HttpResponse| -> Result<(), FirebaseError> {
         if response.ok() {
             Ok(())
@@ -342,8 +296,6 @@ async fn run_session(task: &Rc<UploadTask>) -> Result<wire::ObjectMetadata, Fire
         }
     };
 
-    // The server's offset is the truth: it may hold a slice whose
-    // response was lost, which is what makes resume-from-id safe.
     let query = task
         .send(
             nsh_core::platform::HttpRequest::post(session.clone(), Vec::new())
@@ -384,8 +336,6 @@ async fn run_session(task: &Rc<UploadTask>) -> Result<wire::ObjectMetadata, Fire
             ));
         }
         if task.is_paused() {
-            // Leave the session live; resume() starts a fresh loop that
-            // queries before it slices.
             return Err(FirebaseError::new(
                 PAUSED,
                 "the upload is paused; resume() continues it",
@@ -416,8 +366,6 @@ async fn run_session(task: &Rc<UploadTask>) -> Result<wire::ObjectMetadata, Fire
         task.transferred(offset);
     }
 
-    // Every byte landed but nothing finalized (the size hit the chunk
-    // boundary): an empty `finalize` asks for the object metadata.
     if task.is_cancelled() {
         return Err(FirebaseError::new(
             wire::CANCELED,
@@ -437,8 +385,6 @@ async fn run_session(task: &Rc<UploadTask>) -> Result<wire::ObjectMetadata, Fire
     parse_final_metadata(&response)
 }
 
-/// The upload status header must name one of `allowed`
-/// (`checkResumeHeader_` in the SDK; a miss is the retry-limit error).
 fn check_upload_status(response: &HttpResponse, allowed: &[&str]) -> Result<String, FirebaseError> {
     let status = response.header("X-Goog-Upload-Status").ok_or_else(|| {
         FirebaseError::new(
@@ -461,7 +407,6 @@ fn check_upload_status(response: &HttpResponse, allowed: &[&str]) -> Result<Stri
     Ok(status.to_owned())
 }
 
-/// A `final` slice response carries the object metadata as its body.
 fn parse_final_metadata(response: &HttpResponse) -> Result<wire::ObjectMetadata, FirebaseError> {
     let json: JsonValue = serde_json::from_str(&response.text()).map_err(|error| {
         FirebaseError::new(
@@ -472,7 +417,6 @@ fn parse_final_metadata(response: &HttpResponse) -> Result<wire::ObjectMetadata,
     Ok(wire::ObjectMetadata::parse(&json))
 }
 
-/// HTTP error statuses become the SDK's storage errors.
 pub(crate) fn map_status_error(status: u16, path: &str, body: &str) -> FirebaseError {
     let code = match status {
         401 => wire::UNAUTHENTICATED,

@@ -1,11 +1,3 @@
-//! Parsing and validation of a Remote Config template: the REST
-//! `RemoteConfig` resource shape (`conditions`, `parameters`,
-//! `parameterGroups`, `version`), read from the v1 discovery document of
-//! `firebaseremoteconfig.googleapis.com`. A parameter value is a oneof:
-//! `{value}` is the only shape resolvable without the backend;
-//! `useInAppDefault` and the dynamic personalization/experiment/rollout
-//! values leave the parameter unset for the client.
-
 use std::collections::BTreeMap;
 
 use serde_json::{Map, Value as JsonValue};
@@ -23,12 +15,7 @@ pub struct RemoteConfigCondition {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemoteConfigParameter {
-    /// The `{value}` string of `defaultValue`; `None` for
-    /// `useInAppDefault`, a dynamic value, or no default at all.
     pub default_value: Option<String>,
-    /// Condition name -> `{value}` string. Recorded, never evaluated:
-    /// the condition expression language needs the backend's instance
-    /// context, so the pure tier resolves the default value only.
     pub conditional_values: BTreeMap<String, String>,
     pub description: Option<String>,
     pub value_type: Option<String>,
@@ -36,18 +23,12 @@ pub struct RemoteConfigParameter {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RemoteConfigTemplate {
-    /// Descending priority, unique names, as the REST docs define.
     pub conditions: Vec<RemoteConfigCondition>,
-    /// Top-level parameters plus every parameter group's, merged (the
-    /// REST rule: a parameter appears once per template).
     pub parameters: BTreeMap<String, RemoteConfigParameter>,
     pub version: Option<JsonValue>,
 }
 
 impl RemoteConfigTemplate {
-    /// The values the template resolves to for a client that evaluates
-    /// no conditions: the resource's own rule — with no true condition
-    /// the default value stands, and unset defaults are omitted.
     pub fn resolved_values(&self) -> BTreeMap<String, String> {
         self.parameters
             .iter()
@@ -98,8 +79,6 @@ fn required_string(
     }
 }
 
-/// One `RemoteConfigParameterValue`: `{value}` resolves to its string;
-/// `useInAppDefault` and the dynamic value objects resolve to none.
 fn parameter_value(value: &JsonValue, what: &str) -> Result<Option<String>, FirebaseError> {
     let value = as_object(value, what)?;
     if let Some(inner) = value.get("value") {
@@ -123,7 +102,6 @@ fn parameter_value(value: &JsonValue, what: &str) -> Result<Option<String>, Fire
     if dynamic {
         return Ok(None);
     }
-    // An empty object sets no value option: the parameter stays unset.
     if value.is_empty() {
         return Ok(None);
     }
@@ -170,9 +148,6 @@ fn parse_parameters(
     Ok(parameters)
 }
 
-/// Parses and validates the fetched document. Lenient about unknown
-/// fields (the REST surface is additive) and strict about the shapes it
-/// resolves, so a corrupt template is named, not silently half-applied.
 pub fn parse_template(document: &JsonValue) -> Result<RemoteConfigTemplate, FirebaseError> {
     let root = as_object(document, "the template")?;
 

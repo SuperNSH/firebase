@@ -1,18 +1,3 @@
-//
-//  NshFirebase.swift
-//  The native tier of nsh-firebase on iOS: the Firebase Apple SDK wired
-//  to an NSH app's `host` channel. The embedding host registers the handlers
-//  on its `NshAppView` (it owns the framework; this package cannot link it)
-//  and forwards its own notification delegates here, the way
-//  React Native Firebase's RNFBAppDelegate and RNFBMessaging+UNUserNotificationCenter
-//  take the delegates over and forward.
-//
-//  The handler and event names are this repo's native-tier messaging
-//  contract; the notification-facing half keeps the shape of NSH 0.6.0's
-//  `Notifications` module (documented in docs/research.md §5): `default | granted | denied | unavailable`
-//  permissions and `{ id, title, body, silent }` shows.
-//
-
 import FirebaseAnalytics
 import FirebaseAppCheck
 import FirebaseCore
@@ -31,20 +16,12 @@ import Foundation
 
 @MainActor
 public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, MessagingDelegate {
-    /// Process-wide: `FirebaseApp`, the FCM delegate and the notification
-    /// center's delegate are singletons of the process, so the facade is one.
     public static let shared = NshFirebase()
 
-    /// Where host→app events go: the host sets this to `app.send(_,_)`
-    /// before configuring, so presses queue in the view's channel until the
-    /// app listens (`app.send` keeps them even before a bundle loads).
     public var sendEvent: (@MainActor (String, Any?) -> Void)?
 
-    /// One line per handler call or event sent, for the host's status view.
     public var onActivity: (@MainActor (String) -> Void)?
 
-    /// The names this facade answers. The host registers each on its
-    /// `NshAppView` and routes the call to `dispatch(name:data:reply:)`.
     public static let handlerNames: [String] = [
         "firebase.messaging.token",
         "firebase.messaging.permission",
@@ -83,24 +60,15 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         "firebase.functions.call",
     ]
 
-    /// Delegates that were set before ours; RNFB keeps and forwards to the
-    /// previous ones instead of dropping them.
     private nonisolated(unsafe) var previousCenterDelegate: UNUserNotificationCenterDelegate?
     private nonisolated(unsafe) var previousMessagingDelegate: MessagingDelegate?
 
-    /// iOS 18.0 calls `willPresent` twice per notification (Apple bug,
-    /// developer.apple.com/forums/thread/761597); FlutterFire drops the
-    /// repeat by remembering the last message id. Touched only from the
-    /// center's serialized delegate callbacks.
     private nonisolated(unsafe) var lastWillPresentMessageId: String?
 
     #if os(iOS)
         private var traces: [String: Trace] = [:]
     #endif
 
-    /// Configures Firebase from a GoogleService-Info.plist and takes over the
-    /// FCM and notification-center delegates. Call once, before loading a
-    /// bundle, on the main thread.
     public func configure(from plist: URL) throws {
         guard FirebaseApp.app() == nil else { return }
         guard let options = FirebaseOptions(contentsOfFile: plist.path) else {
@@ -110,8 +78,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
         FirebaseApp.configure(options: options)
 
-        // Automatic traces and NSURLSession capture are on by default; set
-        // them so an Info.plist flag cannot silently turn them off.
         #if os(iOS)
             Performance.sharedInstance().isInstrumentationEnabled = true
             Performance.sharedInstance().isDataCollectionEnabled = true
@@ -125,9 +91,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         log("configured")
     }
 
-    // MARK: App delegate hooks (the host owns the UIApplicationDelegate)
-
-    /// The APNs token, once registration succeeds; FCM needs it to register.
     public func setAPNSToken(_ deviceToken: Data) {
         Messaging.messaging().setAPNSToken(deviceToken, type: .unknown)
         log("apns token set")
@@ -137,19 +100,9 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         log("apns registration failed: \(error.localizedDescription)")
     }
 
-    /// A remote notification delivered through the app delegate's
-    /// `didReceiveRemoteNotification`, which Apple calls in the foreground
-    /// as well as the background. RNFB's app-delegate branch reports only
-    /// FCM messages (`gcm.message_id`), and the center's delegate owns the
-    /// visible-alert ones, so only the rest emit here.
     public func onRemoteMessage(_ userInfo: [AnyHashable: Any]) {
         guard userInfo["gcm.message_id"] != nil else { return }
         #if os(iOS)
-            // FlutterFire's foreground branch: willPresent owns plain alerts
-            // while the app is visible (including its re-call on the way
-            // back to the foreground after a tap-open). An alert carrying
-            // content-available is skipped by willPresent, so it still
-            // emits here.
             let aps = userInfo["aps"] as? [String: Any]
             let alerting = aps?["alert"] != nil
             let contentAvailable = (aps?["content-available"] as? NSNumber)?.boolValue == true
@@ -162,11 +115,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
     }
 
-    // MARK: The host channel
-
-    /// Answers one registered host call. `reply` goes to the app's promise:
-    /// give it once, from any thread; a rejection surfaces as
-    /// `ERR_NSH_HOST_ERROR` with the message.
     public func dispatch(
         name: String, data: Any?,
         reply: @escaping (_ value: Any?, _ error: String?) -> Void
@@ -174,10 +122,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         log(name)
         switch name {
         case "firebase.messaging.token":
-            // RNFB's getToken goes through retrieveFCMTokenForSenderID: with
-            // the configured sender id. 13.x deprecates it for
-            // `register(completion:)`, which cannot hand back a token to a
-            // `host.call`, so the deprecation warning is expected.
             guard let senderId = FirebaseApp.app()?.options.gcmSenderID else {
                 reply(nil, "Firebase is not configured; call configure(from:) first")
                 return
@@ -234,7 +178,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
                 guard let traceName = string(data, "name") else {
                     reply(nil, "firebase.perf.startTrace needs a name"); return
                 }
-                // The SDK asserts (an uncatchable NSException) on these names.
                 guard (1...100).contains(traceName.count),
                     !traceName.hasPrefix("_"), !traceName.hasSuffix("_"),
                     traceName == traceName.trimmingCharacters(in: .whitespaces)
@@ -290,14 +233,10 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
                 if let fid {
                     reply(["id": fid], nil)
                 } else {
-                    // The fake project has no backend: this rejection is the
-                    // honest proof the request was made, like the FCM token's.
                     reply(nil, "firebase/installations: getId failed: \(error?.localizedDescription ?? "no error given")")
                 }
             }
         case "firebase.installations.getToken":
-            // authTokenWithCompletion is the forcing-refresh-false form;
-            // the labeled variant does not survive the ObjC importer.
             Installations.installations().authToken { result, error in
                 if let result {
                     reply(["token": result.authToken], nil)
@@ -314,11 +253,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
     }
 
-    // MARK: Messaging handlers
-
-    /// The permission names are NSH 0.6.0's Notifications module's:
-    /// not determined → `default`, denied → `denied`, any authorization
-    /// (including provisional and ephemeral) → `granted`.
     private func permission(ask: Bool, _ reply: @escaping (Any?, String?) -> Void) {
         let center = UNUserNotificationCenter.current()
         let report: (UNNotificationSettings) -> Void = { settings in
@@ -333,8 +267,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         if ask {
             center.requestAuthorization(options: [.alert, .sound, .badge]) { _, error in
                 if let error {
-                    // `unavailable` is a normal resolution, as the
-                    // Notifications module answers when the framework fails.
                     Task { @MainActor in self.log(error.localizedDescription) }
                     reply(["permission": "unavailable"], nil)
                 } else {
@@ -346,8 +278,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
     }
 
-    /// Shows a local notification under `id`; adding the same id again
-    /// replaces the old one, as the Notifications module's `show` does.
     private func show(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
         let args = data as? [String: Any] ?? [:]
         guard let id = args["id"] as? String,
@@ -364,8 +294,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             if let error {
-                // `shown: false` is the answer, not a rejection — show must
-                // resolve either way, as the Notifications module's does.
                 Task { @MainActor in self.log(error.localizedDescription) }
                 reply(["shown": false], nil)
             } else {
@@ -387,8 +315,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
     private func setBadge(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
         let count = (data as? [String: Any])?["count"] as? Int ?? 0
         let center = UNUserNotificationCenter.current()
-        // `setBadgeCount` is iOS 16+ (macOS 13); the application property
-        // covers older iOS, on the main thread as it requires.
         if #available(iOS 16.0, macOS 13.0, *) {
             center.setBadgeCount(count) { error in
                 reply(nil, error?.localizedDescription)
@@ -420,12 +346,9 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
     }
 
-    // MARK: Analytics handlers
-
     private func setConsent(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
         let args = data as? [String: Any] ?? [:]
         var consent: [ConsentType: ConsentStatus] = [:]
-        // A missing key stays out: `setConsent` persists only what it gets.
         for (key, type) in ["adStorage": ConsentType.adStorage,
             "analyticsStorage": ConsentType.analyticsStorage,
             "adUserData": ConsentType.adUserData,
@@ -437,12 +360,7 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         reply(["set": consent.count], nil)
     }
 
-    // MARK: Performance handlers
-
     #if os(iOS)
-        /// Records one already-completed HTTP metric from a `NetworkEvent`
-        /// (the cross-host shape: `status`, `requestBytes`, `responseBytes`):
-        /// the caller measured, we report.
         private func recordHttpMetric(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
             let args = data as? [String: Any] ?? [:]
             guard let urlString = args["url"] as? String, let url = URL(string: urlString),
@@ -471,12 +389,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
     #endif
 
-    // MARK: Stretch handlers (Firestore, Remote Config, Crashlytics,
-    // Installations, App Check, Functions)
-
-    /// Set once the App Check provider factory was swapped; the factory must
-    /// be in place before the first token fetch (the SDK keeps whichever
-    /// provider was created first).
     private static var appCheckFactorySet = false
 
     private func firestore(_ name: String, _ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
@@ -492,8 +404,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
                     reply(nil, "firebase/firestore: getDoc \(path) failed: \(error.localizedDescription)")
                     return
                 }
-                // A missing document resolves with exists:false, data:null —
-                // it is not an error (Firestore's own semantics).
                 reply([
                     "exists": snapshot?.exists ?? false,
                     "data": snapshot?.data() ?? NSNull(),
@@ -522,9 +432,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             else {
                 reply(nil, "firebase.firestore.addDoc needs a collectionPath and a data object"); return
             }
-            // The document reference is created synchronously, so the
-            // completion can name it; addDocument's completion carries
-            // only the error.
             let document = db.collection(collectionPath).document()
             document.setData(docData) { error in
                 if let error {
@@ -553,7 +460,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
                 guard let field = cond["field"] as? String, let op = cond["op"] as? String else {
                     reply(nil, "firebase/firestore: runQuery where needs a field and an op"); return
                 }
-                // A JSON null (or a missing value) compares against Firestore null.
                 let value = cond["value"] ?? NSNull()
                 switch op {
                 case "==": query = query.whereField(field, isEqualTo: value)
@@ -606,23 +512,18 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             guard let map = (data as? [String: Any])?["map"] as? [String: Any] else {
                 reply(nil, "firebase.remote-config.setDefaults needs a map"); return
             }
-            // setDefaults takes NSString-keyed NSObject values.
             let nsDefaults = map.mapValues { ($0 as? NSObject) ?? NSString(string: "\($0)") }
             config.setDefaults(nsDefaults)
             reply([:], nil)
         case "firebase.remote-config.getDefaults":
             var map: [String: Any] = [:]
             for key in config.allKeys(from: .default) {
-                // jsonValue hands back the stored type (string/number/bool),
-                // not the string view.
                 map[key] = config.configValue(forKey: key, source: .default).jsonValue ?? NSNull()
             }
             reply(["map": map], nil)
         case "firebase.remote-config.fetchAndActivate":
             config.fetchAndActivate { status, error in
                 if let error {
-                    // The fake project's backend refuses: the rejection is the
-                    // proof, the way the FCM and installations tokens reject.
                     reply(nil, "firebase/remote-config: fetchAndActivate failed: \(error.localizedDescription)")
                     return
                 }
@@ -636,17 +537,12 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
                 reply(nil, "firebase.remote-config.get needs a key"); return
             }
             let value = config.configValue(forKey: key)
-            // Static source = neither the backend nor a default ever set it:
-            // null, not an empty string.
             reply(["value": value.source == .static ? nil : value.stringValue], nil)
         default:
             reply(nil, "no handler for \(name)")
         }
     }
 
-    /// The fetch status names the facade uses (`no-fetch-yet` mirrors the
-    /// SDK's LAST_FETCH_STATUS_NO_FETCH_YET). Nonisolated: the fetchAndActivate
-    /// completion runs off the main actor.
     nonisolated private func fetchStatusName(_ status: RemoteConfigFetchStatus) -> String {
         switch status {
         case .success: return "success"
@@ -674,8 +570,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             guard let key = args["key"] as? String else {
                 reply(nil, "firebase.crashlytics.setCustomKey needs a key"); return
             }
-            // Scalars ride as-is (NSString/NSNumber); null clears the key,
-            // which is setCustomValue(_:forKey:) passing nil.
             crashlytics.setCustomValue(args["value"], forKey: key)
             reply([:], nil)
         case "firebase.crashlytics.recordError":
@@ -683,9 +577,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
                 reply(nil, "firebase.crashlytics.recordError needs a message"); return
             }
             let code = (args["code"] as? NSNumber)?.intValue ?? 0
-            // A JS stack is not a native one: it rides as a breadcrumb log
-            // next to the synthesized NSError, RNFB's
-            // recordJavaScriptError shape (NativeRNFBTurboCrashlytics.java).
             if let stack = args["stack"] as? String {
                 crashlytics.log(stack)
             }
@@ -704,9 +595,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
     }
 
     private func appCheckGetToken(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
-        // The debug provider only prints a token the backend accepts in debug
-        // mode; under the fake project the fetch itself still fails and the
-        // handler rejects.
         if (data as? [String: Any])?["debug"] as? Bool == true, !Self.appCheckFactorySet {
             AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
             Self.appCheckFactorySet = true
@@ -725,8 +613,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             reply(nil, "firebase.functions.call needs a name"); return
         }
         let payload = (data as? [String: Any])?["data"]
-        // Default instance = us-central1; a named region is not in the
-        // handler contract.
         Functions.functions().httpsCallable(name).call(payload) { result, error in
             if let error {
                 reply(nil, "firebase/functions: call \(name) failed: \(error.localizedDescription)")
@@ -736,16 +622,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
     }
 
-    // MARK: Incoming FCM messages
-
-    /// The dictionary the app gets on `firebase.messaging.message`, after
-    /// RNFB's RNFBMessagingSerializerStorage.remoteMessageUserInfoToDict:
-    /// message-level fields pulled out, `data` carrying everything that is
-    /// neither those nor the notification part (`aps`, `gcm.*`, `google.*`).
-    /// Omitted next to RNFB: `category` and `threadId` (aps), the
-    /// `contentAvailable`/`mutableContent` flags, the alert loc-keys, and
-    /// the whole `notification.ios` sub-object (badge, subtitle, sound); the
-    /// TSX RemoteMessage carries this narrower shape.
     private func messageDict(_ userInfo: [AnyHashable: Any]) -> [String: Any] {
         var message: [String: Any] = [:]
         var data: [String: Any] = [:]
@@ -786,8 +662,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         return message
     }
 
-    /// `google.c.a.ts` is seconds, as a string or a number; RNFB keeps only a
-    /// decimal integer and converts to milliseconds.
     private func sentTimeSeconds(_ value: Any) -> Int64? {
         let text: String?
         switch value {
@@ -812,11 +686,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         log("press \(identifier)")
     }
 
-    // MARK: UNUserNotificationCenterDelegate
-
-    /// Called on the center's queue, not the main actor. The completion must
-    /// run exactly once, so forward only when the previous delegate really
-    /// implemented the method (RNFB's `respondsToSelector:` guards).
     nonisolated private func forwardWillPresent(
         _ center: UNUserNotificationCenter, _ notification: UNNotification,
         _ completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
@@ -833,10 +702,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         return true
     }
 
-    /// Foreground presentation of a notification, ours or an FCM one: an FCM
-    /// alert replays the Notifications module's banner + list + badge (sound
-    /// rides the payload), and data-only ones arrive through the app delegate
-    /// instead, as RNFB documents.
     nonisolated public func userNotificationCenter(
         _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
@@ -844,9 +709,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         let userInfo = notification.request.content.userInfo
         let contentAvailable = (userInfo["aps"] as? [String: Any])?["content-available"]
         if userInfo["gcm.message_id"] != nil, (contentAvailable as? NSNumber)?.boolValue != true {
-            // An alert delivered in the foreground: the app delegate's
-            // `didReceiveRemoteNotification` owns data-only ones, so skip
-            // them here (RNFB skips them for the same reason).
             let messageId = userInfo["gcm.message_id"] as? String
             var repeated = false
             if #available(iOS 18.0, *) {
@@ -863,14 +725,9 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             }
         }
         if forwardWillPresent(center, notification, completionHandler) { return }
-        // The Notifications module's presentation set: badge, sound, list,
-        // banner.
         completionHandler([.badge, .sound, .list, .banner])
     }
 
-    /// A tap on a notification, including one that started the app: the
-    /// identifier rides `firebase.messaging.press` (the `{id}` shape), and
-    /// `app.send` holds it until the app listens.
     nonisolated public func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
@@ -890,8 +747,6 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             completionHandler()
         }
     }
-
-    // MARK: MessagingDelegate
 
     nonisolated public func messaging(
         _ messaging: Messaging, didReceiveRegistrationToken fcmToken: String?

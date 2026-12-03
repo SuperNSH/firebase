@@ -1,28 +1,11 @@
-//! The installations stable codes and the mapping from an Installations
-//! REST error reply to them (the shapes are documented in docs/research.md
-//! §4). Transport failures keep the core's stable codes
-//! (`core/network`, `core/access-denied`): only a server reply maps to an
-//! `installations/*` code.
-
 use nsh_firebase_core::FirebaseError;
 
-/// The options lack a value the calls need (`apiKey`, `appId`) — the
-/// js-SDK's `installations/missing-app-config-values`.
 pub const MISSING_APP_CONFIG: &str = "installations/missing-app-config-values";
-/// A 4xx reply: the server refused (a fake `demo-` project lands here).
 pub const REQUEST_FAILED: &str = "installations/request-failed";
-/// The server failed on its side (5xx).
 pub const INTERNAL_ERROR: &str = "installations/internal-error";
-/// The server's success reply lacks a field the flow needs.
 pub const INVALID_RESPONSE: &str = "installations/invalid-response";
-/// A registration is already in flight; wait for it instead of starting
-/// one.
 pub const REGISTER_IN_PROGRESS: &str = "installations/register-in-progress";
 
-/// Builds the error for a non-2xx reply. A 4xx body's `error` object
-/// (`{code, message, status}`) goes into the message in the js-SDK's
-/// `request-failed` shape, so the server's own code and status stay
-/// diagnosable; a 5xx is the server's failure, not the request's.
 pub(crate) fn reply_error(request_name: &str, status: u16, body: &str) -> FirebaseError {
     if status >= 500 {
         return FirebaseError::new(

@@ -1,10 +1,3 @@
-// Headless tests of the remote-config on a manual clock: the pure
-// tier's defaults and typed reads, template activation over a stubbed
-// transport, the honest refusal to fetch without one, and the native
-// tier's firebase.remote-config.* routing (the test plays the host).
-// No emulator test exists: the emulator suite has no Remote Config
-// service. The app root is tests/remote-config-app.tsx; capabilities
-// come from tests/nsh.json, the nsh.json next to the entry.
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
 
@@ -28,7 +21,6 @@ describe("remote-config", () => {
     await app.waitFor("text:defaults: {}");
     await app.press("id:set-defaults");
     await app.waitFor("text:defaults set");
-    // The defaults line renders on a read, so read back after setting.
     await app.press("id:read-defaults");
     await app.waitFor(`text:${PURE_DEFAULTS_LINE}`);
     await app.press("id:read-values");
@@ -143,9 +135,6 @@ describe("remote-config", () => {
     );
     await app.press("id:fetch");
     await app.waitFor('text:fetch: {"activated":true,"lastFetchStatus":"success"}');
-    // The wire calls, in order: the map rides setDefaults, the key rides
-    // get, getDefaults and fetchAndActivate carry no arguments — the
-    // shapes the native areas' handlers must answer.
     expect(app.host.calls()).toEqual([
       {
         name: "firebase.remote-config.setDefaults",
@@ -194,7 +183,6 @@ describe("remote-config", () => {
       clock: {},
       host: {
         handlers: {
-          // The backend refusing a fake project, played by the host.
           "firebase.remote-config.fetchAndActivate": () => {
             throw new Error("401: the backend refused the fake project");
           },
@@ -222,7 +210,6 @@ describe("remote-config", () => {
     await app.waitFor("text:transport client ready");
     await app.press("id:fetch");
     await app.waitFor('text:fetch: {"activated":true,"lastFetchStatus":"success"}');
-    // Nothing reached the host: the transport owned the fetch.
     expect(app.host.calls()).toEqual([]);
   });
 });

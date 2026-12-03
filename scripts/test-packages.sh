@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# The package unit gates, one explicit entry/test pair per area. A pair
-# runs only once its test file exists; until then the area is a stub and
-# the pair prints SKIPPED.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PKG="$ROOT/packages/nsh-firebase"

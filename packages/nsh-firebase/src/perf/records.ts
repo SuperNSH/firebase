@@ -1,9 +1,3 @@
-// The records a perf transport delivers: a stopped trace, or an HTTP
-// metric built from a monitor event. Mirrors
-// crates/nsh-firebase-perf/src/perf.rs. The JSON of one record is one
-// collector line; an http record's NetworkEvent fields sit flat beside
-// `type` so lines stay greppable by host and path.
-
 import type { NetworkEvent } from "../monitor";
 
 export interface TraceRecord {
@@ -17,7 +11,6 @@ export interface TraceRecord {
 
 export interface HttpMetricRecord {
   type: "http";
-  // The event's own fields, flattened into the record line.
   id: string;
   method: string;
   url: string;
@@ -35,7 +28,6 @@ export interface HttpMetricRecord {
 
 export type PerfRecord = TraceRecord | HttpMetricRecord;
 
-// Builds an HTTP metric record from a monitor event.
 export function httpMetric(event: NetworkEvent): HttpMetricRecord {
   return { type: "http", ...event };
 }

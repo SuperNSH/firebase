@@ -1,13 +1,7 @@
-// The messaging exercise UI the tests drive: every facade call on a
-// button, the three host→app events behind a listen press, errors shown
-// with their stable code, native code and message. The entry that mounts
-// it is src/messaging/app.tsx, whose nsh.json grants the host names.
 import { signal, Text, View } from "nsh";
 import { demoOptions, initializeApp, toFirebaseError } from "../src/core";
 import { getMessaging, type RemoteMessage } from "../src/messaging";
 
-// FirebaseError's message already carries the stable code and the native
-// code, so the tests match on exactly what the facade produced.
 function describeError(error: unknown): string {
   return toFirebaseError(error).message;
 }
@@ -19,7 +13,6 @@ export function MessagingExerciseApp() {
   const messageLine = signal("message: none");
   const tokenEventLine = signal("token event: none");
 
-  // Each test opens a fresh VM: initialize before the facade's first call.
   initializeApp(demoOptions());
   const messaging = getMessaging();
 

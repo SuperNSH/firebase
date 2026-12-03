@@ -1,9 +1,3 @@
-// The remote-config clients, mirroring crates/nsh-firebase-remote-config/
-// src/client.rs. RemoteConfig owns the pure tier (defaults, typed reads,
-// template activation through a pluggable transport, an honest refusal to
-// fetch without one); NativeRemoteConfig does the same work through the
-// firebase.remote-config.* handlers an embedding host registers.
-
 import { getApp, type FirebaseApp } from "../core/app";
 import { CODES, FirebaseError, toFirebaseError } from "../core/error";
 import type { FirebaseTier } from "../core/tier";
@@ -19,16 +13,13 @@ import type {
   RemoteConfigTransport,
 } from "./types";
 
-/** The firebase.remote-config.* handler names the native areas register. */
 export const NATIVE_SET_DEFAULTS = "firebase.remote-config.setDefaults";
 export const NATIVE_GET_DEFAULTS = "firebase.remote-config.getDefaults";
 export const NATIVE_FETCH_AND_ACTIVATE = "firebase.remote-config.fetchAndActivate";
 export const NATIVE_GET = "firebase.remote-config.get";
 
-// The truthy spellings the web SDK's asBoolean accepts, lowercased.
 const SDK_BOOL_TRUE = ["1", "true", "t", "yes", "y", "on"];
 
-// Why the pure tier refuses to fetch, named on the error.
 export const OAUTH_MESSAGE =
   "Remote Config fetch needs an OAuth 2.0 access token from a service account " +
   "(scope https://www.googleapis.com/auth/firebase.remoteconfig); the web API key " +
@@ -49,8 +40,6 @@ function stringDefault(value: string | number | boolean): string {
   return typeof value === "string" ? value : String(value);
 }
 
-// Rejects anything but a flat map of string, number or boolean — RNFB's
-// ConfigDefaults shape — before a value is stored or sent.
 function validateDefaults(defaults: RemoteConfigDefaults): void {
   if (typeof defaults !== "object" || defaults === null || Array.isArray(defaults)) {
     throw new FirebaseError(CODES.invalidArgument, "defaults is not an object");
@@ -88,9 +77,6 @@ function mapOf(result: unknown, handler: string): RemoteConfigDefaults {
   return map as RemoteConfigDefaults;
 }
 
-/** The pure tier's client. Reads resolve the activated template values
- * first, then the app defaults; anything else is unset. State is
- * in-memory only — nothing here persists across a restart. */
 export class RemoteConfig implements RemoteConfigClient {
   private defaults: RemoteConfigDefaults = {};
   private active: Record<string, string> = {};
@@ -103,14 +89,10 @@ export class RemoteConfig implements RemoteConfigClient {
     return this.status;
   }
 
-  // Follows the app's clock: real time in production, the manual test
-  // clock under nsh test.
   get lastFetchTimeMs(): number | null {
     return this.fetchedAtMs;
   }
 
-  // Replaces the whole defaults map (the JS SDK's setDefaults
-  // semantics: later calls do not merge).
   async setDefaults(defaults: RemoteConfigDefaults): Promise<void> {
     validateDefaults(defaults);
     this.defaults = { ...defaults };
@@ -120,8 +102,6 @@ export class RemoteConfig implements RemoteConfigClient {
     return { ...this.defaults };
   }
 
-  // The activated template value, else the default's string form, else
-  // nothing.
   async get(key: string): Promise<string | null> {
     if (key === "") throw new FirebaseError(CODES.invalidArgument, "the key is empty");
     if (key in this.active) return this.active[key];
@@ -141,11 +121,6 @@ export class RemoteConfig implements RemoteConfigClient {
     return toNumber(await this.get(key));
   }
 
-  // Fetches through the transport, validates the document and activates
-  // its resolved values. Without one this refuses with
-  // remote-config/unavailable: no fake fetch is attempted, because the
-  // REST API is OAuth-token-only and the emulator suite has no Remote
-  // Config service.
   async fetchAndActivate(): Promise<FetchAndActivateResult> {
     if (this.transport === null) {
       throw new FirebaseError(RC_CODES.unavailable, OAUTH_MESSAGE);
@@ -176,10 +151,6 @@ export class RemoteConfig implements RemoteConfigClient {
   }
 }
 
-/** The native tier's client: validated arguments, then a host call per
- * the fixed contract. The typed reads coerce the wire value locally, as
- * the native SDKs do; the fetch status is the local echo of the last
- * result the host returned. */
 export class NativeRemoteConfig implements RemoteConfigClient {
   private status: RemoteConfigStatus = "no_fetch_yet";
 
@@ -238,9 +209,6 @@ export class NativeRemoteConfig implements RemoteConfigClient {
   }
 }
 
-/** The remote config for `app`: native routing when the host answers and
- * no transport was configured, the honest pure path otherwise (mirrors
- * RemoteConfig::new / NativeRemoteConfig in Rust, where the caller picks). */
 export function getRemoteConfig(
   app: FirebaseApp = getApp(),
   config: RemoteConfigConfig = {},

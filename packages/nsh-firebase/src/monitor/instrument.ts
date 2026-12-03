@@ -1,16 +1,6 @@
-// The instrumented fetch wrapper: a drop-in for the global fetch (same
-// `(input, init) => Promise<Response>` shape, `init.signal` passed
-// through, so a `nsh-query` `fetch` option can take it) that records one
-// NetworkEvent per exchange, even a failed one. Mirrors
-// crates/nsh-firebase-perf/src/instrument.rs.
-
 import { NETWORK_INITIATOR, nextEventId, splitHostPath, type NetworkEvent } from "./event";
 import type { Monitor } from "./monitor";
 
-// The JS fetch resolves when the response headers are ready (the body
-// still streams afterwards), so this side has a ttfb and its durationMs
-// covers start-to-headers; the monitor never reads the caller's body,
-// which is why responseBytes needs a content-length to be known.
 export function instrumentFetch(
   monitor: Monitor,
   fetchImpl: typeof fetch = fetch,

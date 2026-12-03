@@ -1,8 +1,3 @@
-//! Headless tests of the messaging facade: the stub channel plays the
-//! native host with the same handler names and reply shapes the native
-//! areas register, and `PureHost` plays the pure tier. No real time: the
-//! stub's futures complete at once.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -17,9 +12,6 @@ use nsh_firebase_messaging::{
 };
 use serde_json::{Value as JsonValue, json};
 
-/// The test's host: it records every call and answers from a fixed table,
-/// the way the native areas' handlers do. A name with no answer answers
-/// `null`.
 struct StubChannel {
     calls: Mutex<Vec<(String, JsonValue)>>,
     answers: HashMap<String, Answer>,
@@ -28,8 +20,6 @@ struct StubChannel {
 #[derive(Clone)]
 enum Answer {
     Value(JsonValue),
-    /// A rejection as the runtime carries it: the platform's code and the
-    /// handler's message.
     Error(String, String),
 }
 
@@ -201,8 +191,6 @@ async fn show_reads_the_silent_flag_and_a_false_reply() {
 
 #[tokio::test]
 async fn show_reads_a_bare_boolean_reply() {
-    // Android's facade answers the bare boolean where iOS answers
-    // {shown}: both are acceptance.
     let (messaging, _channel) = stub(&[answered("firebase.messaging.show", json!(true))]);
     let notification = MessageNotification::new("chat:42", "Ada", "Are you coming?");
     assert!(messaging.show(&notification).await.unwrap());
@@ -220,8 +208,6 @@ async fn show_needs_its_content() {
 
 #[tokio::test]
 async fn show_needs_a_title() {
-    // The Notifications module this mirrors rejects an empty title the
-    // same way it rejects an empty id; only body is ""-for-none.
     let (messaging, channel) = stub(&[]);
     let notification = MessageNotification::new("quiet", "", "Are you coming?");
     let error = messaging.show(&notification).await.unwrap_err();
@@ -332,7 +318,6 @@ async fn presses_messages_and_token_refreshes_reach_their_listeners() {
         "firebase.messaging.tokenRefreshed",
         &json!({ "token": "tok-9" })
     ));
-    // Not one of the facade's events: the host ignores it, so must the seam.
     assert!(!messaging.dispatch("firebase.analytics.logEvent", &JsonValue::Null));
 
     assert_eq!(
@@ -349,7 +334,6 @@ async fn presses_messages_and_token_refreshes_reach_their_listeners() {
     );
     assert_eq!(messages.lock().expect("messages").len(), 1);
 
-    // Off stops one listener and leaves the others.
     messaging.off(second_press);
     assert!(messaging.dispatch("firebase.messaging.press", &json!({ "id": "second" })));
     assert_eq!(
@@ -386,8 +370,6 @@ async fn the_pure_tier_names_what_is_missing() {
         assert_eq!(error.message, NEEDS_NATIVE_TIER, "{error}");
     }
 
-    // A listener that never fires is the silent no-op the contract
-    // forbids: on() refuses like every other call.
     let listened: Arc<Mutex<Vec<JsonValue>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&listened);
     let error = messaging
@@ -402,8 +384,6 @@ async fn the_pure_tier_names_what_is_missing() {
 
 #[tokio::test]
 async fn a_refused_host_name_stays_a_denial() {
-    // A grant the app does not declare is a refusal, not "unavailable":
-    // the facade must not rewrite it into its own message.
     let (messaging, _channel) = stub(&[rejected(
         "firebase.messaging.token",
         "ERR_ACCESS_DENIED",

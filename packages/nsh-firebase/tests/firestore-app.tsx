@@ -1,25 +1,16 @@
-// The Firestore exercise UI the tests drive: documents CRUD and the
-// structured query over one app instance, so the same buttons run the
-// pure tier (network routes) and the native tier (host handlers).
-// Mounted at the bottom, like tests/database-app.tsx.
 import { mount, signal, Text, View } from "nsh";
 import { demoOptions, initializeApp, toFirebaseError } from "../src/core";
 import { firestore, type DocSnapshot, type Json, type WhereOp } from "../src/firestore";
 
-// The failure text the screens show: the stable code first.
 function failed(error: unknown): string {
   const err = toFirebaseError(error);
   return `${err.code} (${err.nativeCode ?? "-"})`;
 }
 
-// The same, with the message: for a failure whose text pins behavior
-// (the typed-value refusals, the validation messages).
 function failedWithMessage(error: unknown): string {
-  // A FirebaseError's message already leads with its code.
   return toFirebaseError(error).message;
 }
 
-// The snapshot text the screens show.
 function show(snapshot: DocSnapshot): string {
   const data = snapshot.data === null ? "none" : JSON.stringify(snapshot.data);
   return `exists=${snapshot.exists} data=${data}`;
@@ -41,7 +32,6 @@ async function runMessage(name: string, call: () => Promise<string>): Promise<st
   }
 }
 
-// The data the set button writes, in the key order its test asserts.
 const SET_DATA: Record<string, Json> = {
   done: false,
   title: "one",
@@ -93,8 +83,6 @@ export function FirestoreExerciseApp() {
 
   const removeMissing = () =>
     run("delete-missing", async () => {
-      // An absent document deletes done: Firestore deletes are
-      // idempotent.
       await fs.deleteDoc("ui-gone/x");
       return "delete-missing: ok";
     }).then((value) => line.set(value));

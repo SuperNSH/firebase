@@ -1,14 +1,3 @@
-//! Firebase Analytics for Native Shell Rust apps.
-//!
-//! Events, user properties, screen views, consent, a clock-driven
-//! batching queue with retrying sends, and pluggable transports: the
-//! in-memory recorder, the GA4 Measurement Protocol (limits documented
-//! on the transport), and the sandbox collector. The native tier routes
-//! the same calls to the `firebase.analytics.*` handlers an embedding
-//! host registers ([`NativeAnalytics`]). The TypeScript package
-//! `packages/nsh-firebase/src/analytics` mirrors this behavior name for
-//! name.
-
 pub mod client;
 pub mod clock;
 pub mod model;

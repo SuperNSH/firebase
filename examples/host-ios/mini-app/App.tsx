@@ -1,15 +1,9 @@
-// The fallback bundle for the iOS host: it exercises the `firebase.*`
-// handlers from the app side, so the host is testable before the full demo
-// bundle lands. The host grants `host: ["firebase.*"]`, this nsh.json
-// declares the same names.
 import { host, mount, signal, Text, View } from "nsh";
 
 function App() {
   const lines = signal<string[]>([]);
   const add = (line: string) => lines.set([...lines(), line]);
 
-  // Presses of notifications that started the app queue in the channel
-  // until this listener exists, so registering at startup loses nothing.
   host.on("firebase.messaging.press", (event) => {
     add(`press ${(event as { id: string }).id}`);
   });
@@ -26,7 +20,6 @@ function App() {
       const token = (await host.call("firebase.messaging.token")) as { token: string };
       add(`token ${token.token}`);
     } catch (error) {
-      // The fake project cannot fetch a real token; the failure must say why.
       add(`token failed: ${(error as { message?: string }).message ?? String(error)}`);
     }
     const permission = (await host.call("firebase.messaging.permission")) as {

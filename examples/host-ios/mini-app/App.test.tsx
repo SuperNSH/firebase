@@ -1,6 +1,3 @@
-// Headless run with the test playing the host: the same handler names the
-// native NshFirebase facade answers, so the app side of the contract is
-// proven without a simulator.
 import { expect, open, test } from "nsh/test";
 
 const handlers = {

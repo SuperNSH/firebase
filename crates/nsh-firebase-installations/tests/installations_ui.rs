@@ -1,9 +1,3 @@
-//! Headless UI tests of the pure-tier REST flows: every step goes through
-//! a test component on a manual clock (no real time) and a stubbed
-//! network (no real requests), with the reply shapes the real service
-//! gives (verified against the firebase-js-sdk). The native-tier routing
-//! is tests/installations.rs.
-
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -19,20 +13,13 @@ use nsh_firebase_installations::{Installations, KeyValueStore, MemoryStore, is_v
 use nsh_testing::{Headless, StubNetwork, StubResponse, StubRoute};
 use serde_json::json;
 
-/// The manual clock's fixed instant; every expected timestamp below
-/// derives from it.
 const T0_SECS: u64 = 1_767_258_000;
 const T0_MS: u64 = T0_SECS * 1000;
 const REGISTER_URL: &str =
     "https://firebaseinstallations.googleapis.com/v1/projects/demo-nsh/installations";
 const TOKEN_GLOB: &str = "POST https://firebaseinstallations.googleapis.com/v1/projects/demo-nsh/installations/*/authTokens:generate";
-/// The register reply's token stays valid a week, and a token minted at
-/// the due point expires a week past it.
 const REFRESHED_EXPIRES_MS: u64 = T0_MS + 604_800_000 - 3_600_000 + 604_800_000;
-/// The store key the record lives under (one name per app).
 const STORE_KEY: &str = "nsh.firebase.installations.inst-ui";
-/// The demo- project's refusal: the body shape the real service answers a
-/// fake project with.
 const DENIED_BODY: &str = r#"{"error":{"code":403,"message":"Firebase Installations service is disabled for this project","status":"PERMISSION_DENIED"}}"#;
 const BACKEND_BODY: &str = r#"{"error":{"code":500,"message":"backend"}}"#;
 
@@ -53,7 +40,6 @@ fn failing(message: &str) -> StubResponse {
     response
 }
 
-/// One request as the flow sent it, so a test can assert what went out.
 #[derive(Clone)]
 struct Sent {
     method: String,
@@ -90,10 +76,6 @@ fn header_of(sent: &Sent, name: &str) -> String {
         .unwrap_or_default()
 }
 
-/// The register route: records the request, echoes the FID it carried as
-/// the server does, and answers with the reply shape the service gives.
-/// Logs the request and answers with the refusal body, so a test can
-/// assert the request was made while the registration still failed.
 fn refusal_route(log: &RequestLog) -> StubRoute {
     let log = Arc::clone(log);
     StubRoute::Handler(Arc::new(move |request: HttpRequest, reply_channel| {
@@ -149,9 +131,6 @@ fn start(root: Root, network: StubNetwork) -> Headless {
     Headless::start(config).unwrap()
 }
 
-/// One exercise component: a button per flow, one result line, the
-/// restore-on-init read behind a press. Every network flow runs in
-/// `spawn`, as an app's handlers would.
 #[component]
 fn InstallationsApp() -> impl IntoElement {
     let app = initialize_app(FirebaseOptions::demo(), "inst-ui").unwrap();
@@ -217,9 +196,6 @@ fn InstallationsApp() -> impl IntoElement {
             })
         }
     };
-    // Restore-on-init: a fresh Installations over the same store, what
-    // the app's next launch does. Sync, so no spawn; the store read must
-    // already have happened by the time the line renders.
     let reinstall = {
         let (app, store, restored) = (app, Arc::clone(&store), restored);
         move || {
@@ -271,8 +247,6 @@ fn InstallationsApp() -> impl IntoElement {
         )
 }
 
-/// Restore-on-init from a record a previous launch (or the TypeScript
-/// tier) wrote, seeded by the test.
 static RESTORE_STORE: OnceLock<Arc<MemoryStore>> = OnceLock::new();
 
 #[component]
@@ -326,12 +300,10 @@ fn register_persists_and_get_token_serves_the_cached_token_until_it_is_due() {
     assert_eq!(body["appId"], json!("1:000000000000:web:demo-nsh"));
     assert_eq!(body["sdkVersion"], json!("w:0.1.0"));
 
-    // The record the store now holds is the one a later launch restores.
     app.press("id:reinstall").unwrap();
     app.wait_for(&format!("text:restored: fid={fid} refresh=refresh-token-1"))
         .unwrap();
 
-    // The register reply's token is already cached: no second request.
     app.press("id:get-token").unwrap();
     app.wait_for("text:token: auth-token-1").unwrap();
     assert_eq!(requests(&log).len(), 1);
@@ -339,7 +311,6 @@ fn register_persists_and_get_token_serves_the_cached_token_until_it_is_due() {
     app.wait_for(&format!("text:expires: {}", T0_MS + 604_800_000))
         .unwrap();
 
-    // Due only once the clock passes the one-hour margin before expiry.
     app.press("id:due").unwrap();
     app.wait_for("text:due: false").unwrap();
     app.set_system_time(t0() + Duration::from_millis(604_800_000 - 3_600_000))
@@ -379,13 +350,11 @@ fn a_force_refresh_skips_the_cache_but_a_plain_get_token_keeps_it() {
     let mut app = start(Root::of::<InstallationsApp>(), network);
     app.first_render().unwrap();
 
-    // Force on an unregistered installation registers first, then mints.
     app.press("id:force").unwrap();
     app.wait_for("text:refresh: auth-token-gen-1").unwrap();
     let sent = requests(&log);
     assert_eq!(sent.len(), 2);
 
-    // The fresh token is cached: a plain get_token stays off the network.
     app.press("id:get-token").unwrap();
     app.wait_for("text:token: auth-token-gen-1").unwrap();
     assert_eq!(requests(&log).len(), 2);
@@ -404,7 +373,6 @@ fn a_fake_project_refusal_maps_to_a_clear_request_failed_and_persists_nothing() 
     )
     .unwrap();
     assert_eq!(requests(&log).len(), 1);
-    // Nothing was persisted: the next launch starts unregistered.
     app.press("id:reinstall").unwrap();
     app.wait_for("text:restored: fid=none refresh=none")
         .unwrap();
@@ -437,8 +405,6 @@ fn a_transport_failure_keeps_the_core_network_code() {
 
 #[test]
 fn a_fresh_installations_restores_the_record_another_tier_wrote() {
-    // The camelCase record the TypeScript side writes, handed to the Rust
-    // side verbatim: either tier restores the other's record.
     RESTORE_STORE
         .set(Arc::new(MemoryStore::seeded([(
             STORE_KEY.to_owned(),

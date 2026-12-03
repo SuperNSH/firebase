@@ -1,22 +1,12 @@
-// The pluggable transport and its two shapes: batching (queue, flush at
-// the batch size or on demand) and the newline-JSON sink poster for
-// tools/collector. Mirrors crates/nsh-firebase-perf/src/perf.rs.
-
 import { CODES, FirebaseError, requestText } from "../core";
 import type { FirebaseRequestInit } from "../core";
 import type { PerfRecord } from "./records";
 
-// Where records go in the pure tier. Analytics uses the same shape: one
-// `send` per batch, resolving when they are accepted.
 export interface PerfTransport {
   send(records: PerfRecord[]): Promise<void>;
-  // Delivers whatever the transport queued; a non-batching transport has
-  // nothing to flush.
   flush(): Promise<void>;
 }
 
-// Queues records and delivers them through `inner` once `maxBatch` are
-// waiting, or when flush() is called.
 export class BatchingTransport implements PerfTransport {
   readonly capacity: number;
   private readonly queue: PerfRecord[] = [];
@@ -44,10 +34,6 @@ export class BatchingTransport implements PerfTransport {
   }
 }
 
-// Posts each batch as newline-separated JSON records
-// (`application/x-ndjson`) to `url` — the shape tools/collector appends
-// to its sink. The sandbox's stand-in for Performance's own ingestion,
-// which has no public REST to call.
 export class HttpLineTransport implements PerfTransport {
   constructor(private readonly url: string) {}
 
@@ -65,6 +51,5 @@ export class HttpLineTransport implements PerfTransport {
     }
   }
 
-  // Delivers as it goes: nothing is ever queued.
   async flush(): Promise<void> {}
 }

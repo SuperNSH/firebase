@@ -1,9 +1,3 @@
-//! The analytics client: the pure tier's queue owner and the native
-//! tier's post router. The queue is driven by [`Analytics::poll`] with a
-//! clock the caller controls (manual in tests, the system clock in an
-//! app), so flushing and retries are deterministic and no timer thread
-//! exists.
-
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicBool, Ordering},
@@ -21,8 +15,6 @@ use crate::{
 };
 use nsh_firebase_core::{FirebaseApp, FirebaseError, FirebaseHost};
 
-/// The `firebase.analytics.*` handler names the native areas register;
-/// [`NativeAnalytics`] posts to exactly these.
 pub const NATIVE_LOG_EVENT: &str = "firebase.analytics.logEvent";
 pub const NATIVE_SET_USER_PROPERTY: &str = "firebase.analytics.setUserProperty";
 pub const NATIVE_SET_USER_ID: &str = "firebase.analytics.setUserId";
@@ -30,8 +22,6 @@ pub const NATIVE_LOG_SCREEN_VIEW: &str = "firebase.analytics.logScreenView";
 pub const NATIVE_SET_CONSENT: &str = "firebase.analytics.setConsent";
 pub const NATIVE_SET_DEBUG_VIEW: &str = "firebase.analytics.setDebugViewEnabled";
 
-/// Resets the send-in-progress flag no matter how the poll future ends,
-/// including cancellation mid-await.
 struct SendingGuard<'a>(&'a AtomicBool);
 
 impl Drop for SendingGuard<'_> {
@@ -40,9 +30,6 @@ impl Drop for SendingGuard<'_> {
     }
 }
 
-/// The pure tier's analytics client: validation, the consent gate, the
-/// bounded batching queue with retrying sends, and the pluggable
-/// transport.
 pub struct Analytics {
     app: Arc<FirebaseApp>,
     transport: Arc<dyn Transport>,
@@ -52,8 +39,6 @@ pub struct Analytics {
 }
 
 impl Analytics {
-    /// A client over `transport` with the system clock and in-memory
-    /// storage (the client id then lives for the process only).
     pub fn new(
         app: &Arc<FirebaseApp>,
         transport: Arc<dyn Transport>,
@@ -68,7 +53,6 @@ impl Analytics {
         )
     }
 
-    /// The client tests drive: any clock and storage.
     pub fn with_parts(
         app: &Arc<FirebaseApp>,
         transport: Arc<dyn Transport>,
@@ -90,7 +74,6 @@ impl Analytics {
         })
     }
 
-    /// The client the sandbox's collector receives events from.
     pub fn with_collector(
         app: &Arc<FirebaseApp>,
         endpoint: impl Into<String>,
@@ -99,9 +82,6 @@ impl Analytics {
         Self::new(app, Arc::new(CollectorTransport::new(endpoint)), config)
     }
 
-    /// The client GA4's Measurement Protocol receives events from. See
-    /// [`crate::transport::MeasurementProtocolTransport`] for the
-    /// protocol's limits.
     pub fn with_measurement_protocol(
         app: &Arc<FirebaseApp>,
         base_url: impl Into<String>,
@@ -120,8 +100,6 @@ impl Analytics {
         )
     }
 
-    /// An in-memory-transport client over the given clock and storage,
-    /// for tests that assert batches directly.
     pub fn recording(
         app: &Arc<FirebaseApp>,
         clock: Arc<dyn Clock>,
@@ -139,9 +117,6 @@ impl Analytics {
         Ok((client, transport))
     }
 
-    /// Validates and queues `name`; sending happens in [`Self::poll`].
-    /// While consent denies analytics storage the event is dropped and
-    /// counted, matching the SDK's collection-off behavior.
     pub fn log_event(&self, name: &str, params: Option<JsonValue>) -> Result<(), FirebaseError> {
         validate_event_name(name)?;
         validate_params(params.as_ref())?;
@@ -154,7 +129,6 @@ impl Analytics {
         Ok(())
     }
 
-    /// `screen_view` with GA4's `screen_name`/`screen_class` params.
     pub fn log_screen_view(
         &self,
         screen_name: &str,
@@ -167,41 +141,30 @@ impl Analytics {
         self.log_event("screen_view", Some(params))
     }
 
-    /// Merges one property; a later call for the same key wins.
     pub fn set_user_property(&self, key: &str, value: JsonValue) -> Result<(), FirebaseError> {
         validate_user_property(key, &value)?;
         self.lock().set_user_property(key, value);
         Ok(())
     }
 
-    /// `None` clears the id.
     pub fn set_user_id(&self, user_id: Option<&str>) {
         self.lock().set_user_id(user_id);
     }
 
-    /// The gate: while `analytics_storage` is denied, nothing queued
-    /// sends and nothing new queues.
     pub fn set_consent(&self, consent: Consent) {
         self.lock().set_consent(consent);
     }
 
-    /// Pure tier: a documented no-op. There is no debug view to switch
-    /// on without the SDK; callers keep the flag for their own logging.
-    /// The native tier routes it through [`NativeAnalytics`].
     pub fn set_debug_view_enabled(&self, _enabled: bool) {}
 
-    /// The app the client was built for (its options and event bus).
     pub fn app(&self) -> &Arc<FirebaseApp> {
         &self.app
     }
 
-    /// The client id this client stamps every batch with, stable across
-    /// clients over the same storage.
     pub fn client_id(&self) -> String {
         self.lock().client_id.clone()
     }
 
-    /// Events held (queued or in flight).
     pub fn pending(&self) -> usize {
         self.lock().pending()
     }
@@ -210,30 +173,20 @@ impl Analytics {
         self.lock().dropped_events
     }
 
-    /// Earliest time the next send may fire (the clock's ms).
     pub fn next_send_at_ms(&self) -> u64 {
         self.lock().next_send_at_ms
     }
 
-    /// The scheduler tick: sends one batch if one is due (interval
-    /// elapsed, queue full, or a retry's backoff elapsed), gated on
-    /// consent. Concurrent and reentrant calls are safe: only one send
-    /// runs at a time, and a cancelled poll leaves its batch queued for
-    /// the next poll's retry.
     pub async fn poll(&self, now_ms: u64) -> Result<(), FirebaseError> {
         self.poll_inner(now_ms, false).await
     }
 
-    /// Sends now, consent permitting, even if the interval has not
-    /// elapsed and the batch is partial. A batch already in flight keeps
-    /// its retry schedule.
     pub async fn flush(&self) -> Result<(), FirebaseError> {
         self.poll_inner(self.clock.now_ms(), true).await
     }
 
     async fn poll_inner(&self, now_ms: u64, force: bool) -> Result<(), FirebaseError> {
         if self.sending.swap(true, Ordering::SeqCst) {
-            // A send is running; its completion reschedules the queue.
             return Ok(());
         }
         let _guard = SendingGuard(&self.sending);
@@ -241,8 +194,6 @@ impl Analytics {
         let Action::Send { batch } = action else {
             return Ok(());
         };
-        // The lock is released before the await: the transport may take
-        // as long as the network does.
         let result = self.transport.send(&batch).await;
         match result {
             Ok(()) => self.lock().record_success(now_ms),
@@ -259,9 +210,6 @@ impl Analytics {
     }
 }
 
-/// The native tier's analytics: the same validation, posted to the
-/// `firebase.analytics.*` handlers the native areas register. A refused
-/// or failed post surfaces as its [`FirebaseError`].
 pub struct NativeAnalytics {
     host: Arc<dyn FirebaseHost>,
 }
@@ -356,7 +304,6 @@ mod tests {
         .unwrap()
     }
 
-    /// Records what a native tier would hand the embedding host.
     #[derive(Default)]
     struct RecordingHost {
         posts: Mutex<Vec<(String, JsonValue)>>,
@@ -465,7 +412,6 @@ mod tests {
         assert!(host.posts().is_empty(), "a rejected call must not post");
     }
 
-    /// A transport whose first `failures` sends fail.
     struct FlakyTransport {
         failures: AtomicU32,
     }
@@ -475,7 +421,6 @@ mod tests {
             &'a self,
             _batch: &'a crate::model::Batch,
         ) -> Pin<Box<dyn Future<Output = Result<(), FirebaseError>> + 'a>> {
-            // Consume one of the configured failures, if any remain.
             let mut current = self.failures.load(SeqCst);
             let will_fail = loop {
                 if current == 0 {
@@ -566,8 +511,6 @@ mod tests {
         clock.advance(10_000);
         let error = client.poll(clock.now_ms()).await.unwrap_err();
         assert_eq!(error.code, NETWORK);
-        // The retry waits for its backoff even though the interval has
-        // long elapsed.
         clock.advance(500);
         client.poll(clock.now_ms()).await.unwrap();
         assert_eq!(client.pending(), 1, "the batch waits out its backoff");

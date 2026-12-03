@@ -1,8 +1,3 @@
-//! Integration tests of the analytics client on a manual clock with the
-//! in-memory transport: batching at the size limit, interval flushes,
-//! the consent gate, retry-then-success, screen-view shapes and user
-//! property merging. No real network and no real time.
-
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -46,7 +41,6 @@ fn client_with(clock: &Arc<ManualClock>) -> (Analytics, Arc<InMemoryTransport>) 
     .unwrap()
 }
 
-/// A transport whose first `failures` sends fail, for the retry test.
 struct FlakyTransport {
     failures: AtomicU32,
 }
@@ -91,16 +85,12 @@ async fn events_batch_at_max_batch_size_without_waiting_for_the_interval() {
             .unwrap();
     }
     assert_eq!(client.pending(), 5);
-    // The fifth event filled the batch: a poll sends immediately, well
-    // before the 10_000 ms interval.
     client.poll(clock.now_ms()).await.unwrap();
     let batches = transport.batches();
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].events.len(), 5);
     assert_eq!(batches[0].events[4].params, json!({ "level": 4 }));
     assert_eq!(client.pending(), 0);
-    // Events after the flush wait for the interval, not the (passed)
-    // size trigger.
     client.log_event("level_up", None).unwrap();
     client.poll(clock.now_ms()).await.unwrap();
     assert_eq!(transport.batches().len(), 1);
@@ -124,7 +114,6 @@ async fn events_flush_on_the_interval_and_no_earlier() {
     let batches = transport.batches();
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].events[0].name, "quest_done");
-    // The next interval starts at the flush.
     assert_eq!(client.next_send_at_ms(), 1_000_000 + 10_000 + 10_000);
 }
 
@@ -138,7 +127,6 @@ async fn denied_consent_blocks_the_transport_until_it_is_reganted() {
         ad_storage: Some(ConsentStatus::Denied),
         ..Consent::default()
     });
-    // Nothing new queues while denied.
     client.log_event("while_denied", None).unwrap();
     clock.advance(60_000);
     client.poll(clock.now_ms()).await.unwrap();
@@ -149,7 +137,6 @@ async fn denied_consent_blocks_the_transport_until_it_is_reganted() {
     );
     assert_eq!(client.dropped(), 1, "the event logged while denied");
     assert_eq!(client.pending(), 1, "the queued event is held, not sent");
-    // Regranting resumes: the held event goes out on the next poll.
     client.set_consent(Consent::default());
     client.poll(clock.now_ms()).await.unwrap();
     let batches = transport.batches();
@@ -176,11 +163,9 @@ async fn a_failed_send_retries_with_backoff_and_then_succeeds() {
     let error = client.poll(clock.now_ms()).await.unwrap_err();
     assert_eq!(error.code, NETWORK);
     assert_eq!(client.pending(), 1, "the failed batch is held for retry");
-    // Halfway through the 1_000 ms backoff: no send.
     clock.advance(500);
     client.poll(clock.now_ms()).await.unwrap();
     assert_eq!(client.pending(), 1);
-    // Backoff elapsed: the retry succeeds with the same event.
     clock.advance(500);
     client.poll(clock.now_ms()).await.unwrap();
     assert_eq!(client.pending(), 0);
@@ -223,12 +208,10 @@ async fn user_properties_and_the_user_id_merge_into_every_batch() {
     let batches = transport.batches();
     assert_eq!(batches.len(), 1);
     assert_eq!(batches[0].user_id.as_deref(), Some("user-41"));
-    // The MP shape, with the second difficulty winning the merge.
     assert_eq!(
         batches[0].user_properties,
         json!({ "difficulty": { "value": "easy" }, "guild": { "value": "nsh" } })
     );
-    // Clearing the user id clears it in the next batch too.
     client.set_user_id(None);
     client.log_event("quest_done", None).unwrap();
     client.flush().await.unwrap();
@@ -276,7 +259,6 @@ async fn an_overfull_queue_drops_the_oldest_and_counts_them() {
             .unwrap();
     }
     assert_eq!(client.dropped(), 3, "15 queued into a 12-slot queue");
-    // Two full batches drain back to back; the remainder waits.
     client.poll(clock.now_ms()).await.unwrap();
     client.poll(clock.now_ms()).await.unwrap();
     let sent: i64 = transport
@@ -299,7 +281,6 @@ fn validation_refuses_bad_names_params_and_properties() {
     assert!(validate_params(Some(&json!({ "deep": { "x": 1 } }))).is_err());
     assert!(validate_user_property("guild", &json!("nsh")).is_ok());
     assert!(validate_user_property("google_guild", &json!("nsh")).is_err());
-    // And the client surfaces the same errors through logEvent.
     let clock = clock();
     let (client, _transport) = client_with(&clock);
     let error = client.log_event("session_start", None).unwrap_err();

@@ -1,5 +1,3 @@
-// Unit tests of the collector's sink logic, without the server.
-// Run: bun test tools/collector
 import { describe, expect, test } from "bun:test";
 import { appendBody, assertLines } from "./server.ts";
 

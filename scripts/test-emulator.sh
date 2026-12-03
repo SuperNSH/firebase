@@ -1,13 +1,8 @@
 #!/usr/bin/env bash
-# The labelled sandbox tests against the emulator suite on 127.0.0.1. Each
-# test runs only if its file exists; missing areas print SKIPPED. No real
-# Firebase account is ever touched.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-# The Functions emulator loads emulator/functions at start-up, so its one
-# dependency must be installed before the suite starts, not after.
 if [ -f emulator/functions/package.json ] && [ ! -d emulator/functions/node_modules ]; then
   (cd emulator/functions && (bun install || npm install --no-audit --no-fund))
 fi
@@ -34,8 +29,6 @@ for file in tests/emulator/auth.sandbox.test.tsx tests/emulator/database.sandbox
   fi
 done
 
-# The analytics and monitor sandbox tests assert against tools/collector on
-# 127.0.0.1:18742; perfmon owns that process and its start instructions.
 collector_up() {
   curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:18742/health
 }
@@ -51,9 +44,6 @@ else
   echo "SKIPPED tests/emulator/{analytics,monitor}.sandbox.test.tsx (tools/collector not running on 127.0.0.1:18742; start it per docs/status/perfmon.md)"
 fi
 
-# The functions runtime spawns on its first invocation and that spawn can
-# hang on a cold machine; ping one callable with a bounded window so a
-# broken runtime skips with the suite log instead of stalling the run.
 ping_code=$(curl -s -o /tmp/functions-ping.json -w '%{http_code}' --max-time 30 \
   -H 'Content-Type: application/json' -X POST \
   -d '{"data":{}}' http://127.0.0.1:15001/demo-nsh/us-central1/ping || true)

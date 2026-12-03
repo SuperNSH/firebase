@@ -1,22 +1,13 @@
-// Persistence: the key-value store an app provides (nsh's Storage by
-// default, an in-memory one the tests use) and the session record both
-// this package and the Rust crate (crates/nsh-firebase-auth/src/store.rs)
-// persist as one JSON shape.
-
 import { Storage } from "nsh";
 
 import type { AuthUser } from "./user";
 
-// Where the auth keeps its session record. The calls are promises: the
-// flows await them, so an await of a sign-in covers the persisted write.
 export interface KeyValueStore {
   get(key: string): Promise<string | null>;
   set(key: string, value: string): Promise<void>;
   remove(key: string): Promise<void>;
 }
 
-// Keeps entries in process memory; a session in it does not survive a
-// restart. What the tests use, and what a cache-only app may pass.
 export class MemoryStore implements KeyValueStore {
   private readonly entries = new Map<string, string>();
 
@@ -37,11 +28,6 @@ export class MemoryStore implements KeyValueStore {
   }
 }
 
-// Stores the session in the app's own storage (nsh/storage), the same
-// entries a Rust app's EngineStore writes. Every call swallows platform
-// failures, like the Rust EngineStore: a read failure reads as signed
-// out, and a write failure keeps what was there — none of it rejects up
-// into restore(), which an app may never await.
 export class StorageStore implements KeyValueStore {
   async get(key: string): Promise<string | null> {
     try {
@@ -52,12 +38,9 @@ export class StorageStore implements KeyValueStore {
   }
 
   async set(key: string, value: string): Promise<void> {
-    // A full storage keeps the old record; the session then just does not
-    // survive the launch, which sign-in on the next one repairs.
     try {
       await Storage.setItem(key, value);
     } catch {
-      // The record stays as it was.
     }
   }
 
@@ -65,18 +48,14 @@ export class StorageStore implements KeyValueStore {
     try {
       await Storage.removeItem(key);
     } catch {
-      // The record staying is the signed-in state it came from.
     }
   }
 }
 
-// One name per app, so two apps of a process do not share a session.
 export function storeKey(appName: string): string {
   return `nsh.firebase.auth.${appName}`;
 }
 
-// The persisted record: the version, then the user fields. Field names
-// are camelCase so either tier restores the other's record.
 export function encodeSession(user: AuthUser): string {
   return JSON.stringify({
     v: 1,
@@ -90,10 +69,6 @@ export function encodeSession(user: AuthUser): string {
   });
 }
 
-// null for anything not the version-1 shape: a corrupt record is treated
-// as signed out, not as an error to surface at startup. A valid-JSON
-// non-object ("null", a number) is corrupt too, like the Rust
-// as_object() read.
 export function decodeSession(text: string): AuthUser | null {
   let parsed: unknown;
   try {
@@ -112,8 +87,6 @@ export function decodeSession(text: string): AuthUser | null {
   const uid = string("uid");
   const idToken = string("idToken");
   const refreshToken = string("refreshToken");
-  // The Rust read is as_u64: an integer at least 0. (Values past the
-  // safe range stay a JS-side difference: they are still integers here.)
   const timestamp = (name: string): number | null => {
     const value = record[name];
     return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : null;

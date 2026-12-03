@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Starts the Firebase emulator suite detached for demo-nsh, exactly as
-# core starts it: JAVA_HOME from Android Studio's JDK, a pid file and a
-# log under emulator/, then waits until the auth and database ports
-# answer. Idempotent: if the suite is already up, it does nothing.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
@@ -18,8 +14,6 @@ if [ ! -x node_modules/.bin/firebase ]; then
 fi
 
 mkdir -p emulator
-# /usr/bin/java is a stub on this Mac; the suite needs a real JDK (CI sets
-# JAVA_HOME itself, so only fall back to Android Studio's JBR when unset).
 if [ -z "${JAVA_HOME:-}" ]; then
   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 fi

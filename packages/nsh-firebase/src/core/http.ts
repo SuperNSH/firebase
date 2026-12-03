@@ -1,6 +1,3 @@
-// The pure tier's transports over the app's fetch, with error mapping.
-// Mirrors crates/nsh-firebase-core/src/transport.rs.
-
 import { connect, type WebSocketConnection } from "websocket";
 import { toFirebaseError } from "./error";
 
@@ -16,8 +13,6 @@ export interface FirebaseResponse {
   text: string;
 }
 
-// A refusal (a host not granted) or a failed request surfaces as a
-// FirebaseError; an HTTP error status does not throw.
 export async function requestText(url: string, init?: FirebaseRequestInit): Promise<FirebaseResponse> {
   try {
     const response = await fetch(url, init);
@@ -27,7 +22,6 @@ export async function requestText(url: string, init?: FirebaseRequestInit): Prom
   }
 }
 
-// The socket the database's live listeners use, refused like fetch.
 export async function connectSocket(
   url: string,
   headers?: Record<string, string>,
@@ -39,7 +33,6 @@ export async function connectSocket(
   }
 }
 
-// Joins a base URL and a path with exactly one slash.
 export function joinUrl(base: string, path: string): string {
   return `${base.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
 }

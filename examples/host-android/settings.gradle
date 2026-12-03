@@ -17,6 +17,5 @@ dependencyResolutionManagement {
 rootProject.name = 'nsh-firebase-host-android'
 
 include ':app'
-// One copy of the module: the host builds it in place from native/android.
 include ':nshfirebase'
 project(':nshfirebase').projectDir = file('../../native/android')

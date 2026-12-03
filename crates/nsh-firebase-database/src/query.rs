@@ -1,32 +1,18 @@
-//! Query params and the client-side sort: the REST filters of
-//! <https://firebase.google.com/docs/database/rest/retrieve-data>
-//! (`orderBy`, `startAt`, `endAt`, `equalTo`, `limitToFirst`,
-//! `limitToLast`), encoded as URL query parameters. The server answers
-//! unsorted; [`sort_children`] puts the children in the documented
-//! order.
-
 use serde_json::Value as JsonValue;
 
 use nsh_firebase_core::error::{FirebaseError, INVALID_ARGUMENT};
 
-/// `$key`: order children by their keys.
 pub const ORDER_KEY: &str = "$key";
-/// `$value`: order children by their values.
 pub const ORDER_VALUE: &str = "$value";
 
-/// What an `orderBy` orders by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Order {
-    /// A child's value, at `key` (a `/`-separated path for nested keys).
     Child(String),
-    /// The children's keys.
     Key,
-    /// The children's values.
     Value,
 }
 
 impl Order {
-    /// The `orderBy` string of it.
     pub fn as_param(&self) -> String {
         match self {
             Order::Child(key) => key.clone(),
@@ -35,7 +21,6 @@ impl Order {
         }
     }
 
-    /// Parses an `orderBy` value (`"$key"`, `"$value"`, or a child path).
     pub fn parse(order_by: &str) -> Order {
         match order_by {
             ORDER_KEY => Order::Key,
@@ -45,24 +30,17 @@ impl Order {
     }
 }
 
-/// The query a [`crate::DatabaseReference`] carries, encoded on `get`
-/// and on listeners as REST query parameters.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct QueryParams {
     pub order_by: Option<String>,
-    /// Inclusive lower bound (a JSON value).
     pub start_at: Option<JsonValue>,
-    /// Inclusive upper bound.
     pub end_at: Option<JsonValue>,
-    /// Exactly this value.
     pub equal_to: Option<JsonValue>,
     pub limit_to_first: Option<u32>,
     pub limit_to_last: Option<u32>,
 }
 
 impl QueryParams {
-    /// The filters the docs document: one `orderBy` per request, and
-    /// every filter needs one; a request has one limit at most.
     pub fn validate(&self) -> Result<(), FirebaseError> {
         let filtered = self.start_at.is_some()
             || self.end_at.is_some()
@@ -84,9 +62,6 @@ impl QueryParams {
         Ok(())
     }
 
-    /// The query as ordered `(name, encoded value)` pairs (the order is
-    /// fixed, so a test's stub route can match the URL whole). `auth` is
-    /// appended by the caller that knows the token.
     pub fn encode(&self) -> Result<Vec<(String, String)>, FirebaseError> {
         self.validate()?;
         let mut params = Vec::new();
@@ -114,15 +89,11 @@ impl QueryParams {
         Ok(params)
     }
 
-    /// Whether a query is set at all.
     pub fn is_empty(&self) -> bool {
         *self == QueryParams::default()
     }
 }
 
-/// The children of an object value, in the order `order` puts them. A
-/// non-object keeps as it is. The sort is stable, and object values
-/// compare as equal (the docs put objects last without an inner order).
 pub fn sort_children(root: &mut JsonValue, order: &Order) {
     let JsonValue::Object(entries) = root else {
         return;
@@ -144,9 +115,6 @@ pub fn sort_children(root: &mut JsonValue, order: &Order) {
     *entries = sorted.into_iter().collect();
 }
 
-/// The value an order reads: the child at its key (`Order::Child`), or
-/// the value itself (`Order::Value`). A missing child is null, which the
-/// documented order puts first.
 fn child_value(value: &JsonValue, order: &Order) -> JsonValue {
     match order {
         Order::Child(key) => {
@@ -161,8 +129,6 @@ fn child_value(value: &JsonValue, order: &Order) -> JsonValue {
     }
 }
 
-/// The documented total order: null < false < true < numbers < strings
-/// < objects; within numbers and strings, their natural order.
 pub fn compare_values(a: &JsonValue, b: &JsonValue) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     let rank = |value: &JsonValue| match value {
@@ -186,8 +152,6 @@ pub fn compare_values(a: &JsonValue, b: &JsonValue) -> std::cmp::Ordering {
     }
 }
 
-/// Keys parseable as 32-bit integers come first, in numeric order; the
-/// rest follow lexicographically.
 fn compare_keys(a: &str, b: &str) -> std::cmp::Ordering {
     use std::cmp::Ordering;
     match (a.parse::<i32>(), b.parse::<i32>()) {
@@ -198,9 +162,6 @@ fn compare_keys(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Percent-encodes a query parameter's value, as `encodeURIComponent`
-/// does but keeping only the RFC 3986 unreserved set, so the TypeScript
-/// side's URLs match character for character on everything else.
 pub fn encode_component(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
@@ -345,7 +306,6 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect();
-        // `c` has no meta/score: null sorts first.
         assert_eq!(order, ["c", "a", "b"]);
     }
 

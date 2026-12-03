@@ -1,28 +1,13 @@
-//! The Firestore v1 REST wire format: the document URLs, the typed-value
-//! encoding, the structured-query builder and the response/error mapping,
-//! exactly as the REST reference
-//! (<https://firebase.google.com/docs/firestore/reference/rest/v1>) writes
-//! it and as the firebase-js-sdk's JsonProtoSerializer encodes values
-//! (`@firebase/firestore` 4.18, `__PRIVATE_parseScalarValue`, `toNumber`,
-//! `__PRIVATE_toInt32Proto`, `__PRIVATE_toQueryTarget`, the direction and
-//! operator maps). `packages/nsh-firebase/src/firestore/wire.ts` mirrors
-//! this name for name.
-
 use serde_json::Value as JsonValue;
 use serde_json::json;
 
 use nsh_core::element::HttpResponse;
 use nsh_firebase_core::error::{FirebaseError, INVALID_ARGUMENT};
 
-/// The sandbox suite's Firestore emulator (emulator/firebase.json).
 pub const EMULATOR_PORT: u16 = 18_080;
-/// The production REST host; the emulator base wins in this sandbox.
 pub const PRODUCTION_BASE: &str = "https://firestore.googleapis.com";
-/// The database every call here names; named databases are not configured.
 pub const DEFAULT_DATABASE: &str = "(default)";
 
-/// The native handlers this crate routes through when a host is wired
-/// (coordinator-fixed; see the crate docs for the full shapes).
 pub mod native {
     pub const GET_DOC: &str = "firebase.firestore.getDoc";
     pub const SET_DOC: &str = "firebase.firestore.setDoc";
@@ -31,16 +16,9 @@ pub mod native {
     pub const RUN_QUERY: &str = "firebase.firestore.runQuery";
 }
 
-/// A getDoc reply that breaks its contract (`firestore/invalid-response`).
 pub const INVALID_RESPONSE: &str = "firestore/invalid-response";
-/// A value the JSON contract cannot carry (`firestore/invalid-data`):
-/// non-finite doubles read back, and typed values beyond the seven this
-/// client speaks (timestampValue, bytesValue, geoPointValue,
-/// referenceValue and friends).
 pub const INVALID_DATA: &str = "firestore/invalid-data";
 
-/// The canonical error statuses the REST error body carries, each as the
-/// `firestore/`-prefixed code the SDK's `FirestoreError` uses.
 pub const CANCELLED: &str = "firestore/cancelled";
 pub const UNKNOWN: &str = "firestore/unknown";
 pub const INVALID_ARGUMENT_CODE: &str = "firestore/invalid-argument";
@@ -58,9 +36,6 @@ pub const INTERNAL: &str = "firestore/internal";
 pub const UNAVAILABLE: &str = "firestore/unavailable";
 pub const DATA_LOSS: &str = "firestore/data-loss";
 
-/// The largest integer the JSON contract carries exactly
-/// (`Number.MAX_SAFE_INTEGER`); larger integers go over as doubles, as
-/// the SDK's `isSafeInteger` gate does.
 const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
 
 pub fn invalid_argument(message: impl Into<String>) -> FirebaseError {
@@ -75,13 +50,10 @@ pub fn invalid_data(message: impl Into<String>) -> FirebaseError {
     FirebaseError::new(INVALID_DATA, message)
 }
 
-/// The emulator base for `EMULATOR_PORT` (a host override keeps http).
 pub fn emulator_base(host: Option<&str>) -> String {
     format!("http://{}:{EMULATOR_PORT}", host.unwrap_or("127.0.0.1"))
 }
 
-/// Percent-encodes one URL path segment, as `encodeURIComponent` does (the
-/// SDK's `toUriEncodedString`); `(default)` keeps its parentheses.
 pub fn encode_segment(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
@@ -104,8 +76,6 @@ pub fn encode_segment(text: &str) -> String {
     out
 }
 
-/// The documents root of the v1 surface:
-/// `{base}/v1/projects/{project}/databases/(default)/documents`.
 pub fn documents_base(rest_base: &str, project_id: &str) -> String {
     format!(
         "{}/v1/projects/{}/databases/{}/documents",
@@ -121,10 +91,6 @@ enum PathKind {
     Collection,
 }
 
-/// Splits `path` into its segments, checking the shape Firestore gives
-/// each kind: a document path names collection/document pairs (even
-/// count), a collection path an odd count; ids may not be empty, `.`
-/// or `..`.
 fn split_path(path: &str, kind: PathKind) -> Result<Vec<String>, FirebaseError> {
     let segments: Vec<String> = path
         .trim_matches('/')
@@ -177,25 +143,16 @@ fn encoded(segments: &[String]) -> String {
     parts.join("/")
 }
 
-/// The URL of one document: `{base}/{segments}`, each segment
-/// percent-encoded.
 pub fn document_url(base: &str, path: &str) -> Result<String, FirebaseError> {
     let segments = split_doc_path(path)?;
     Ok(format!("{base}/{}", encoded(&segments)))
 }
 
-/// The URL one document is created under: the collection path itself,
-/// whose last segment is the collectionId.
 pub fn collection_url(base: &str, path: &str) -> Result<String, FirebaseError> {
     let segments = split_collection_path(path)?;
     Ok(format!("{base}/{}", encoded(&segments)))
 }
 
-/// What one runQuery needs on the wire: the POST URL (the parent path,
-/// minus the collectionId, then `:runQuery`), the JSON body (`parent`
-/// carried canonically, unencoded) and the native handler's args
-/// (`{collectionPath, where?, orderBy?, limit?}`). One plan so both
-/// tiers validate identically.
 #[derive(Debug)]
 pub struct QueryPlan {
     pub url: String,
@@ -203,8 +160,6 @@ pub struct QueryPlan {
     pub native_args: JsonValue,
 }
 
-/// The where filter the facade carries: an op is the SDK's client string
-/// (`"=="`, `"array-contains"`, ...).
 #[derive(Debug, Clone, PartialEq)]
 pub struct WhereFilter {
     pub field: String,
@@ -212,8 +167,6 @@ pub struct WhereFilter {
     pub value: JsonValue,
 }
 
-/// The filter operators the wire speaks, in client and canonical form
-/// (the SDK's `kt` map).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WhereOp {
     Equal,
@@ -229,7 +182,6 @@ pub enum WhereOp {
 }
 
 impl WhereOp {
-    /// The client string the facade's args carry.
     pub fn as_client(self) -> &'static str {
         match self {
             Self::Equal => "==",
@@ -245,7 +197,6 @@ impl WhereOp {
         }
     }
 
-    /// The canonical name the structured query carries.
     pub fn as_wire(self) -> &'static str {
         match self {
             Self::Equal => "EQUAL",
@@ -262,14 +213,12 @@ impl WhereOp {
     }
 }
 
-/// One sort: a field and its direction.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OrderBy {
     pub field: String,
     pub direction: Direction,
 }
 
-/// The sort directions, in client and canonical form (the SDK's `Ut` map).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Direction {
     #[default]
@@ -293,9 +242,6 @@ impl Direction {
     }
 }
 
-/// The structured query one runQuery runs: a shallow collection query
-/// with one optional where filter, sorts, and a limit. Composite
-/// filters, cursors and offsets have no facade surface.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct FirestoreQuery {
     pub collection_path: String,
@@ -304,9 +250,6 @@ pub struct FirestoreQuery {
     pub limit: Option<u32>,
 }
 
-/// Builds the plan for `query` against `rest_base`. Every validation the
-/// two tiers share lives here, so a refusal is identical whichever tier
-/// answers.
 pub fn run_query_plan(
     rest_base: &str,
     project_id: &str,
@@ -321,8 +264,6 @@ pub fn run_query_plan(
     );
     let mut structured = serde_json::Map::new();
     structured.insert("from".to_owned(), json!([{ "collectionId": last }]));
-    // Key order is load-bearing: the TS side builds the same literal, so
-    // the JSON bodies match character for character.
     if let Some(filter) = &query.r#where {
         structured.insert("where".to_owned(), field_filter(filter)?);
     }
@@ -354,8 +295,6 @@ pub fn run_query_plan(
     })
 }
 
-/// The resource name of the query's parent, canonical (unencoded) as the
-/// request body's `parent` carries it.
 fn canonical_parent(project_id: &str, parent: &[String]) -> String {
     let base = format!("projects/{project_id}/databases/{DEFAULT_DATABASE}/documents");
     if parent.is_empty() {
@@ -398,8 +337,6 @@ fn order_entry(order: &OrderBy) -> Result<JsonValue, FirebaseError> {
     }))
 }
 
-/// The native handler's args: the contract's optional keys appear only
-/// when set, in the contract's order.
 fn native_query_args(query: &FirestoreQuery) -> JsonValue {
     let mut args = serde_json::Map::new();
     args.insert("collectionPath".to_owned(), json!(query.collection_path));
@@ -432,9 +369,6 @@ fn native_query_args(query: &FirestoreQuery) -> JsonValue {
     JsonValue::Object(args)
 }
 
-/// Encodes one JSON value as the REST typed value: null to the
-/// `NULL_VALUE` sentinel, safe integers to their string form, `-0` to
-/// the SDK's "-0" spelling.
 pub fn encode_value(value: &JsonValue) -> Result<JsonValue, FirebaseError> {
     Ok(match value {
         JsonValue::Null => json!({ "nullValue": "NULL_VALUE" }),
@@ -462,7 +396,6 @@ fn encode_number(number: &serde_json::Number) -> Result<JsonValue, FirebaseError
     let value = number
         .as_f64()
         .ok_or_else(|| invalid_data(format!("the number {number} has no wire form")))?;
-    // -0 as a JSON number would lose its sign; the SDK spells it "-0".
     if value == 0.0 && value.is_sign_negative() {
         return Ok(json!({ "doubleValue": "-0" }));
     }
@@ -474,9 +407,6 @@ fn encode_number(number: &serde_json::Number) -> Result<JsonValue, FirebaseError
     Ok(json!({ "doubleValue": number }))
 }
 
-/// Decodes one typed value back to JSON. Types beyond the seven this
-/// client speaks (a timestamp written by another client, say) are an
-/// [`INVALID_DATA`] error, not a silent loss.
 pub fn decode_value(typed: &JsonValue) -> Result<JsonValue, FirebaseError> {
     let Some(entries) = typed.as_object() else {
         return Err(invalid_data("the value is not a typed value object"));
@@ -534,8 +464,6 @@ fn decode_integer(inner: &JsonValue) -> Result<JsonValue, FirebaseError> {
             "the integerValue `{text}` is not a number"
         )));
     };
-    // Beyond the safe range, TypeScript's Number() already lost
-    // precision; land in the same float here.
     if parsed.abs() <= MAX_SAFE_INTEGER {
         return Ok(json!(parsed));
     }
@@ -547,8 +475,6 @@ fn decode_integer(inner: &JsonValue) -> Result<JsonValue, FirebaseError> {
 fn decode_double(inner: &JsonValue) -> Result<JsonValue, FirebaseError> {
     let number = match inner {
         JsonValue::Number(number) => number.clone(),
-        // Only the SDK's spellings decode; other strings are not on the
-        // wire.
         JsonValue::String(text) => decode_double_text(text)?,
         _ => {
             return Err(invalid_data(format!(
@@ -572,8 +498,6 @@ fn decode_double_text(text: &str) -> Result<serde_json::Number, FirebaseError> {
         .ok_or_else(|| invalid_data(format!("the doubleValue `{text}` is not a number")))
 }
 
-/// Encodes the document data (a JSON object of fields) as the wire's
-/// `fields` map.
 pub fn encode_fields(data: &JsonValue) -> Result<JsonValue, FirebaseError> {
     let entries = data
         .as_object()
@@ -585,7 +509,6 @@ pub fn encode_fields(data: &JsonValue) -> Result<JsonValue, FirebaseError> {
     Ok(JsonValue::Object(fields))
 }
 
-/// Decodes the wire's `fields` map (absent: an empty object).
 pub fn decode_fields(fields: Option<&JsonValue>) -> Result<JsonValue, FirebaseError> {
     let Some(entries) = fields.map(JsonValue::as_object) else {
         return Ok(JsonValue::Object(serde_json::Map::new()));
@@ -600,11 +523,6 @@ pub fn decode_fields(fields: Option<&JsonValue>) -> Result<JsonValue, FirebaseEr
     Ok(JsonValue::Object(out))
 }
 
-/// The leaf field paths of `data` (dot-joined; maps descend, arrays and
-/// empty maps are leaves): what a merge write sends as
-/// `updateMask.fieldPaths`. Keys a dot path cannot address (`.`,
-/// backtick, `~`, `*`, `/`, `\`) are refused — the server would read them
-/// as other fields.
 pub fn leaf_paths(data: &JsonValue) -> Result<Vec<String>, FirebaseError> {
     let entries = data
         .as_object()
@@ -647,7 +565,6 @@ fn collect_leaf_paths(
             }
             Ok(())
         }
-        // An empty map is itself the leaf value.
         _ => {
             paths.push(prefix);
             Ok(())
@@ -655,8 +572,6 @@ fn collect_leaf_paths(
     }
 }
 
-/// The merge patch's query string: one `updateMask.fieldPaths=` pair per
-/// leaf path, in the data's order.
 pub fn merge_mask_query(paths: &[String]) -> String {
     paths
         .iter()
@@ -665,7 +580,6 @@ pub fn merge_mask_query(paths: &[String]) -> String {
         .join("&")
 }
 
-/// The document id: the last segment of the resource name.
 pub fn id_from_name(name: &str) -> Result<String, FirebaseError> {
     name.rsplit('/')
         .next()
@@ -674,23 +588,18 @@ pub fn id_from_name(name: &str) -> Result<String, FirebaseError> {
         .ok_or_else(|| invalid_response(format!("the document name `{name}` has no id")))
 }
 
-/// One query result: the id the server assigned and its JSON data.
 #[derive(Debug, Clone, PartialEq)]
 pub struct QueryDoc {
     pub id: String,
     pub data: JsonValue,
 }
 
-/// A getDoc outcome: `data` is none exactly when the document is absent
-/// (the REST read answers 404, which the facade turns into
-/// `exists: false`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DocSnapshot {
     pub exists: bool,
     pub data: Option<JsonValue>,
 }
 
-/// Maps a query result document to its id and JSON data.
 pub fn query_doc_from(document: &JsonValue) -> Result<QueryDoc, FirebaseError> {
     let name = document
         .get("name")
@@ -702,8 +611,6 @@ pub fn query_doc_from(document: &JsonValue) -> Result<QueryDoc, FirebaseError> {
     })
 }
 
-/// Maps a present document (a getDoc or createDocument reply) to a
-/// snapshot.
 pub fn snapshot_from(document: &JsonValue) -> Result<DocSnapshot, FirebaseError> {
     Ok(DocSnapshot {
         exists: true,
@@ -711,16 +618,11 @@ pub fn snapshot_from(document: &JsonValue) -> Result<DocSnapshot, FirebaseError>
     })
 }
 
-/// Parses a JSON reply body (a non-JSON 2xx body is a broken server, not
-/// a network loss).
 pub fn parse_body(text: &str) -> Result<JsonValue, FirebaseError> {
     serde_json::from_str(text)
         .map_err(|_| invalid_response("the server sent a body that is not JSON"))
 }
 
-/// Maps a runQuery reply (the REST streaming shape: a JSON array whose
-/// items carry `document` and `readTime`, the trailing ones only
-/// `readTime`/`done`) to its documents.
 pub fn docs_from_run_query(text: &str) -> Result<Vec<QueryDoc>, FirebaseError> {
     let items = parse_body(text)?
         .as_array()
@@ -728,7 +630,6 @@ pub fn docs_from_run_query(text: &str) -> Result<Vec<QueryDoc>, FirebaseError> {
         .clone();
     let mut docs = Vec::new();
     for item in &items {
-        // The stream's tail items mark progress, not documents.
         let Some(document) = item.get("document") else {
             continue;
         };
@@ -737,7 +638,6 @@ pub fn docs_from_run_query(text: &str) -> Result<Vec<QueryDoc>, FirebaseError> {
     Ok(docs)
 }
 
-/// A 2xx stands; anything else maps through the REST error body.
 pub fn ensure_ok(response: HttpResponse) -> Result<HttpResponse, FirebaseError> {
     if (200..300).contains(&response.status()) {
         return Ok(response);
@@ -745,8 +645,6 @@ pub fn ensure_ok(response: HttpResponse) -> Result<HttpResponse, FirebaseError> 
     Err(error_for_response(response.status(), &response.text()))
 }
 
-/// The canonical statuses the REST error body carries
-/// (`{error: {code, message, status}}`), to their client codes.
 fn canonical_client_code(canonical: &str) -> Option<&'static str> {
     Some(match canonical {
         "CANCELLED" => CANCELLED,
@@ -769,9 +667,6 @@ fn canonical_client_code(canonical: &str) -> Option<&'static str> {
     })
 }
 
-/// The HTTP status fallback (google/rpc/code.proto's mapping, as the
-/// SDK's `mapCodeFromRpcCode` applies it), used when the body names no
-/// status.
 fn client_code_for_status(status: u16) -> &'static str {
     match status {
         400 => INVALID_ARGUMENT_CODE,
@@ -789,16 +684,9 @@ fn client_code_for_status(status: u16) -> &'static str {
     }
 }
 
-/// The error a non-2xx reply carries: the body's canonical `status`
-/// names the code (an unknown name is `firestore/unknown`), its
-/// `message` is the message, and the HTTP status stands when the body
-/// carries neither.
 pub fn error_for_response(status: u16, text: &str) -> FirebaseError {
     let body: JsonValue = serde_json::from_str(text).unwrap_or(JsonValue::Null);
     let error = body.get("error");
-    // A body status always names the code: recognized canonical names
-    // map, an unrecognized one is UNKNOWN; only an absent status falls
-    // back to the HTTP status, like the js-sdk's rpc-status mapping.
     let code = match error
         .and_then(|error| error.get("status"))
         .and_then(JsonValue::as_str)
@@ -839,7 +727,6 @@ mod tests {
             encode_value(&json!(1.5)).unwrap(),
             json!({ "doubleValue": 1.5 })
         );
-        // At the safe-integer boundary and past it: integer, then double.
         assert_eq!(
             encode_value(&json!(9_007_199_254_740_991i64)).unwrap(),
             json!({ "integerValue": "9007199254740991" })
@@ -852,10 +739,6 @@ mod tests {
             encode_value(&json!(-0.0)).unwrap(),
             json!({ "doubleValue": "-0" })
         );
-        // NaN and the infinities cannot exist in a JsonValue at all (the
-        // TypeScript side refuses them as invalid-data, since JSON has no
-        // form for them); the wire's spellings only ever appear on decode,
-        // where they fail.
         let not_a_number = json!({ "doubleValue": "NaN" });
         let error = decode_value(&not_a_number).unwrap_err();
         assert_eq!(error.code, INVALID_DATA);
@@ -877,13 +760,10 @@ mod tests {
         );
         let empty = encoded["mapValue"]["fields"]["meta"]["mapValue"]["fields"]["empty"].clone();
         assert_eq!(empty, json!({ "mapValue": { "fields": {} } }));
-        // An empty array keeps its (empty) values list.
         assert_eq!(
             encoded["mapValue"]["fields"]["none"],
             json!({ "arrayValue": { "values": [] } })
         );
-        // The object's key order survives: the TS side builds the same
-        // literal order, so the JSON bodies match character for character.
         let text = serde_json::to_string(&encoded).unwrap();
         let at = |marker: &str| text.find(marker).expect(marker);
         assert!(at(r#""tags""#) < at(r#""meta""#));
@@ -911,7 +791,6 @@ mod tests {
             decode_value(&json!({ "doubleValue": 1.5 })).unwrap(),
             json!(1.5)
         );
-        // Past the safe range the float stands, as TypeScript's Number().
         let big = json!({ "integerValue": "9007199254740993" });
         assert_eq!(decode_value(&big).unwrap(), json!(9_007_199_254_740_992.0));
         assert_eq!(
@@ -920,7 +799,6 @@ mod tests {
         );
         let nested = json!({ "mapValue": { "fields": { "a": { "integerValue": "1" } } } });
         assert_eq!(decode_value(&nested).unwrap(), json!({ "a": 1 }));
-        // Absent containers decode empty, as the server omits them.
         assert_eq!(decode_value(&json!({ "mapValue": {} })).unwrap(), json!({}));
         assert_eq!(
             decode_value(&json!({ "arrayValue": {} })).unwrap(),
@@ -959,8 +837,6 @@ mod tests {
             base,
             "http://127.0.0.1:18080/v1/projects/demo-nsh/databases/(default)/documents"
         );
-        // A trailing slash is trimmed, `(default)` keeps its parentheses,
-        // and ids with spaces or question marks percent-encode per segment.
         let spaced = document_url(&base, "cities/a b?c").unwrap();
         assert_eq!(spaced, format!("{base}/cities/a%20b%3Fc"));
         let nested = collection_url(&base, "groups/g1/people").unwrap();
@@ -996,8 +872,6 @@ mod tests {
             limit: Some(2),
         };
         let plan = run_query_plan("http://127.0.0.1:18080", "demo-nsh", &query).unwrap();
-        // The URL parent is the collection's parent path; the body's
-        // `parent` is the canonical, unencoded resource name.
         assert_eq!(
             plan.url,
             "http://127.0.0.1:18080/v1/projects/demo-nsh/databases/(default)/documents/ui-groups/g1:runQuery"
@@ -1053,8 +927,6 @@ mod tests {
                 }
             })
         );
-        // The native args carry only the keys the contract names, only
-        // when set.
         assert_eq!(
             plan.native_args,
             json!({ "collectionPath": "cities", "limit": 5 })
@@ -1122,8 +994,6 @@ mod tests {
             "updateMask.fieldPaths=title&updateMask.fieldPaths=meta.deep\
              &updateMask.fieldPaths=meta.list&updateMask.fieldPaths=meta.void"
         );
-        // An empty merge has no REST mask shape: refused, not a silent
-        // replace.
         let error = leaf_paths(&json!({})).unwrap_err();
         assert_eq!(
             error.message,
@@ -1147,8 +1017,6 @@ mod tests {
             r#"{"done":{"booleanValue":false},"title":{"stringValue":"one"},"count":{"integerValue":"3"}}"#
         );
         assert_eq!(decode_fields(Some(&fields)).unwrap(), data);
-        // Absent fields decode to an empty document; broken ones are a
-        // server shape error.
         assert_eq!(decode_fields(None).unwrap(), json!({}));
         let broken = json!("x");
         assert_eq!(
@@ -1166,7 +1034,6 @@ mod tests {
         let full = "projects/p/databases/(default)/documents/cities/LA";
         assert_eq!(id_from_name(full).unwrap(), "LA");
         assert_eq!(id_from_name("cities/one").unwrap(), "one");
-        // A name with no id is broken server output.
         assert_eq!(id_from_name("").unwrap_err().code, INVALID_RESPONSE);
         let trailing = "projects/p/databases/(default)/documents/cities/";
         assert_eq!(id_from_name(trailing).unwrap_err().code, INVALID_RESPONSE);
@@ -1204,7 +1071,6 @@ mod tests {
         let ids: Vec<&str> = docs.iter().map(|doc| doc.id.as_str()).collect();
         assert_eq!(ids, vec!["SERVER1", "SERVER2"]);
         assert_eq!(docs[1].data, json!({ "pop": 300 }));
-        // An empty result set and a broken shape are distinct.
         assert_eq!(docs_from_run_query("[]").unwrap(), Vec::new());
         let object = docs_from_run_query(r#"{"document": {}}"#).unwrap_err();
         assert_eq!(object.code, INVALID_RESPONSE);
@@ -1234,15 +1100,12 @@ mod tests {
         let missing_body =
             r#"{"error": {"code": 404, "message": "no doc", "status": "NOT_FOUND"}}"#;
         assert_eq!(error_for_response(404, missing_body).code, NOT_FOUND);
-        // The body's status stands over the HTTP status.
         let mismatched_body =
             r#"{"error": {"code": 400, "message": "bad", "status": "INVALID_ARGUMENT"}}"#;
         let mismatched = error_for_response(500, mismatched_body);
         assert_eq!(mismatched.code, INVALID_ARGUMENT_CODE);
-        // An unknown canonical name is unknown, not the status default.
         let weird_body = r#"{"error": {"message": "m", "status": "WEIRD"}}"#;
         assert_eq!(error_for_response(400, weird_body).code, UNKNOWN);
-        // Without a body, the HTTP status names the code.
         assert_eq!(error_for_response(404, "").code, NOT_FOUND);
         assert_eq!(error_for_response(400, "oops").code, INVALID_ARGUMENT_CODE);
         assert_eq!(error_for_response(401, "").code, UNAUTHENTICATED);

@@ -1,11 +1,3 @@
-//! Headless tests of the callable wire protocol: request URL and body
-//! shape, result mapping (both `data` and legacy `result` answers), the
-//! backend error mapping to `functions/*` codes, an unknown canonical
-//! status, and the emulator's missing-function shape — all through a
-//! test-only component on a manual clock with the network stubbed, no
-//! real time and no real server. Native routing is exercised without an
-//! engine in `src/functions.rs`'s inline tests.
-
 use std::{sync::Arc, time::Duration, time::SystemTime};
 
 use nsh_core::{
@@ -18,12 +10,10 @@ use nsh_firebase_functions::{Functions, FunctionsError};
 use nsh_testing::{Headless, StubNetwork, StubResponse, StubRoute, WAIT};
 use serde_json::Value as JsonValue;
 
-/// The emulator URL the sandbox default config builds.
 fn url(name: &str) -> String {
     format!("http://127.0.0.1:15001/demo-nsh/us-central1/{name}")
 }
 
-/// `StubResponse` is `#[non_exhaustive]`: fields are set on the default.
 fn stub(status: u16, body: &str) -> StubResponse {
     let mut response = StubResponse::default();
     response.status = status;
@@ -47,9 +37,6 @@ fn header_of(request: &HttpRequest, name: &str) -> Option<String> {
 }
 
 fn start_app() -> (Headless, Arc<StubNetwork>) {
-    // The add route answers by body: the good call, the bad call whose
-    // backend throws HttpsError("invalid-argument"), each the shape the
-    // real emulator's firebase-functions v1 runtime sends.
     let add = StubRoute::Handler(Arc::new(
         |request: HttpRequest, reply: nsh_testing::StubReply| {
             let body = body_text(&request);
@@ -69,14 +56,10 @@ fn start_app() -> (Headless, Arc<StubNetwork>) {
             StubRoute::from(stub(200, r#"{"result":{"pong":true,"sent":null}}"#)),
         ),
         (format!("POST {}", url("add")), add),
-        // A 200 answer may still carry an error body: the canonical name
-        // decides, and an unknown one is internal.
         (
             format!("POST {}", url("weird")),
             StubRoute::from(stub(200, r#"{"error":{"status":"WEIRD","message":"m"}}"#)),
         ),
-        // The emulator's missing-function answer: 404 with a plain-text
-        // body (functionsEmulator.js), which is not JSON.
         (
             format!("POST {}", url("missing")),
             StubRoute::from(stub(
@@ -91,7 +74,6 @@ fn start_app() -> (Headless, Arc<StubNetwork>) {
                 r#"{"error":{"status":"FAILED_PRECONDITION","message":"no","details":{"quota":9}}}"#,
             )),
         ),
-        // The legacy `data` key: the SDK reads data before result.
         (
             format!("POST {}", url("legacy")),
             StubRoute::from(stub(200, r#"{"data":{"old":1}}"#)),
@@ -107,7 +89,6 @@ fn start_app() -> (Headless, Arc<StubNetwork>) {
     (app, network)
 }
 
-/// Waits until a text on screen ends with `suffix` (the line grows).
 fn wait_text(app: &mut Headless, suffix: &str) {
     app.wait_until(&format!("text ending `{suffix}`"), WAIT, |screen| {
         screen.texts().iter().any(|text| text.ends_with(suffix))
@@ -231,8 +212,6 @@ fn FunctionsApp() -> impl IntoElement {
         )
 }
 
-/// The line a failed call shows: the message plus what details reached
-/// the client (the wire's optional `error.details`).
 fn render(error: &FunctionsError) -> String {
     match &error.details {
         Some(details) => format!("{} details={}", error, details),
@@ -240,7 +219,6 @@ fn render(error: &FunctionsError) -> String {
     }
 }
 
-/// The recorded request must speak the exact protocol.
 #[test]
 fn the_request_speaks_the_callable_wire_protocol() {
     let (mut app, network) = start_app();
@@ -259,7 +237,6 @@ fn the_request_speaks_the_callable_wire_protocol() {
     assert_eq!(body_text(request), r#"{"data":{"a":1,"b":2}}"#);
 }
 
-/// Absent data still sends the `data` key, as null.
 #[test]
 fn absent_data_is_null_in_the_body() {
     let (mut app, network) = start_app();
@@ -272,7 +249,6 @@ fn absent_data_is_null_in_the_body() {
     assert_eq!(body_text(&requests[0]), r#"{"data":null}"#);
 }
 
-/// The backend's HttpsError body maps to the SDK's functions/* code.
 #[test]
 fn a_backend_error_maps_to_the_functions_code() {
     let (mut app, _network) = start_app();
@@ -283,8 +259,6 @@ fn a_backend_error_maps_to_the_functions_code() {
     );
 }
 
-/// An unknown canonical status in the body is internal, not the
-/// HTTP-status default — and it is read even on a 200.
 #[test]
 fn an_unknown_backend_status_is_internal() {
     let (mut app, _network) = start_app();
@@ -295,7 +269,6 @@ fn an_unknown_backend_status_is_internal() {
     );
 }
 
-/// The emulator's 404 with a plain-text body: functions/not-found.
 #[test]
 fn a_missing_function_is_not_found() {
     let (mut app, _network) = start_app();
@@ -306,7 +279,6 @@ fn a_missing_function_is_not_found() {
     );
 }
 
-/// The wire's optional `error.details` reaches the error object.
 #[test]
 fn details_reach_the_error() {
     let (mut app, _network) = start_app();
@@ -317,7 +289,6 @@ fn details_reach_the_error() {
     );
 }
 
-/// A `{data}`-shaped answer maps too: the SDK reads data before result.
 #[test]
 fn a_data_shaped_answer_maps() {
     let (mut app, _network) = start_app();

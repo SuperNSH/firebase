@@ -1,21 +1,3 @@
-//! Live listeners: one SSE connection per [`crate::DatabaseReference::listen`],
-//! its events applied to a per-listener cache, and the honest behavior
-//! on network loss.
-//!
-//! On network loss (the stream ends, fails, or never answered with a
-//! success status), the listener reports
-//! [`ListenStatus::Reconnecting`], waits [`ReconnectPolicy::delay_ms`]
-//! on the caller's [`ReconnectClock`] and opens a new stream. The server
-//! answers a fresh stream with a `put` at `/` — the ref's whole,
-//! current value — so the cache is rebuilt from the server's truth, not
-//! patched on top of what the client guessed while offline. Locally
-//! issued writes do not queue offline: a write that cannot reach the
-//! server rejects. `cancel` or `auth_revoked`, or a stream answered
-//! with a failure status, stops reconnecting: the caller re-authenticates
-//! and listens again. This pure tier has no server-side `onDisconnect`:
-//! what the SDK registers there (a write or a presence flip when the
-//! connection drops) has no documented REST surface, and is not faked.
-
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -25,64 +7,34 @@ use serde_json::Value as JsonValue;
 
 use crate::sse::{FrameParser, SseEvent, apply_event};
 
-/// The request a connection opens, rebuilt per attempt so a refreshed
-/// auth token lands in the reconnect's URL.
 type RequestFactory = Arc<dyn Fn() -> HttpRequest + Send + Sync>;
 
-/// What a listener reports: the ref's current value (none before the
-/// first `put`) and the connection's state.
 pub type Listener = Arc<dyn Fn(Option<&JsonValue>, ListenStatus) + Send + Sync>;
 
-/// What one SSE connection delivers, in order: `head` once, then any
-/// number of `data`, then `end` — or `failed` at any point. Every
-/// callback runs where the transport runs it: on the engine thread when
-/// the transport delivers there, on the transport's own thread when it
-/// does not (a callback that touches signals needs the engine thread).
 pub trait StreamSink: Send + Sync {
-    /// The response status arrived (2xx: the stream is live).
     fn head(&self, status: u16);
-    /// Bytes of the body, in order.
     fn data(&self, chunk: Vec<u8>);
-    /// The stream ended (a live one ending is a network loss).
     fn end(&self);
-    /// The request failed (no response, or the body broke off).
     fn failed(&self, message: String);
 }
 
-/// A transport's handle on one open stream: cancelled, the delivery
-/// stops.
 pub trait StreamTask: Send {
     fn cancel(self: Box<Self>);
 }
 
-/// The streaming GET a live listener holds. nsh 0.6.0 hands a Rust app
-/// no incremental fetch (`element::fetch` returns the whole body, and a
-/// live SSE stream never completes), so an app supplies this itself —
-/// from its embedding host's stream, or a stub in tests. The TypeScript
-/// package reads `response.body.getReader()` and needs no injection.
 pub trait StreamTransport: Send + Sync {
-    /// Opens `request` (a GET asking for `text/event-stream`) and feeds
-    /// it to `sink` until the stream ends. The returned task is
-    /// cancelled once the listener goes off or its stream is lost.
     fn open(&self, request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask>;
 }
 
-/// A listener's connection state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListenStatus {
-    /// The first stream is opening.
     Connecting,
-    /// A stream is open and answered with a success status.
     Live,
-    /// A stream was lost; `attempt` names the reconnect in waiting.
     Reconnecting { attempt: u32 },
-    /// `cancel` or `auth_revoked` arrived (or the stream answered with a
-    /// failure status): the listener stopped for good until listened again.
     Revoked,
 }
 
 impl ListenStatus {
-    /// The string the TypeScript side reports.
     pub fn label(&self) -> &'static str {
         match self {
             ListenStatus::Connecting => "connecting",
@@ -93,15 +45,10 @@ impl ListenStatus {
     }
 }
 
-/// Runs the reconnect's wait after a stream loss. The fire runs wherever
-/// the clock runs it.
 pub trait ReconnectClock: Send + Sync {
     fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>);
 }
 
-/// The engine's timers: the wait lands on the app's clock, so a manual
-/// test clock moves it. `after` must be called on the engine thread —
-/// a sink delivering there (the engine's own network does) qualifies.
 pub struct EngineReconnect;
 
 impl ReconnectClock for EngineReconnect {
@@ -110,8 +57,6 @@ impl ReconnectClock for EngineReconnect {
     }
 }
 
-/// A thread of its own on the system's time: where no engine runs (a
-/// labelled sandbox run driving a listener from its test's threads).
 pub struct ThreadReconnect;
 
 impl ReconnectClock for ThreadReconnect {
@@ -123,10 +68,6 @@ impl ReconnectClock for ThreadReconnect {
     }
 }
 
-/// The reconnect waits: one second after the first loss, doubling, at
-/// thirty seconds at most (the SDK's order of magnitude, without its
-/// jitter, to stay deterministic under a test clock). A stream that
-/// opens resets the count.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ReconnectPolicy {
     pub base_ms: u64,
@@ -147,7 +88,6 @@ impl ReconnectPolicy {
         Self { base_ms, cap_ms }
     }
 
-    /// The wait before reconnect number `attempt` (1, 2, ...).
     pub fn delay_ms(&self, attempt: u32) -> u64 {
         self.base_ms
             .saturating_mul(1_u64 << attempt.saturating_sub(1).min(31))
@@ -155,9 +95,6 @@ impl ReconnectPolicy {
     }
 }
 
-/// Stops a listener: its open stream is cancelled and no reconnect
-/// fires. [`crate::DatabaseReference::listen`] and
-/// [`crate::DatabaseReference::on_value`] return one.
 #[derive(Clone)]
 pub struct ListenHandle {
     state: Arc<ListenState>,
@@ -169,12 +106,8 @@ impl ListenHandle {
     }
 }
 
-/// What [`crate::DatabaseReference::on_value`] gives: the value and the
-/// status as signals, and the handle to stop with.
 pub struct ListenSignals {
-    /// The ref's value; none until the first `put` arrives.
     pub value: nsh_core::prelude::Signal<Option<JsonValue>>,
-    /// The connection's state.
     pub status: nsh_core::prelude::Signal<ListenStatus>,
     pub handle: ListenHandle,
 }
@@ -185,12 +118,8 @@ impl ListenSignals {
     }
 }
 
-/// What one listener's callbacks share, on whatever threads the
-/// transport uses.
 struct ListenState {
     cancelled: AtomicBool,
-    /// Set on `off`, `revoked` or a failure status: no reconnect, and
-    /// further events change nothing.
     stopped: AtomicBool,
     attempts: AtomicU32,
     cache: Mutex<Option<JsonValue>>,
@@ -207,7 +136,6 @@ impl ListenState {
         }
     }
 
-    /// Reports the current cache and status.
     fn report(&self, listener: &Listener) {
         let cache = self.cache.lock().expect("listener cache");
         let status = *self.status.lock().expect("listener status");
@@ -215,10 +143,6 @@ impl ListenState {
     }
 }
 
-/// Starts a listener: connects at once, applies every stream event to a
-/// per-listener cache, reports the value and the status through
-/// `listener`, and reconnects per `policy` on `clock` after a loss. Off
-/// with the returned handle.
 pub fn start_listen(
     request: impl Fn() -> HttpRequest + Send + Sync + 'static,
     transport: Arc<dyn StreamTransport>,
@@ -265,9 +189,6 @@ fn connect(
     });
     let task = transport.open(request(), sink);
     *state.task.lock().expect("listener task") = Some(task);
-    // A head delivered inside `open` (or an off in the window) may have
-    // stopped the listener before the store: the task then goes the way
-    // off puts it, or it would outlive the listener.
     if (state.cancelled.load(Ordering::SeqCst) || state.stopped.load(Ordering::SeqCst))
         && let Some(task) = state.task.lock().expect("listener task").take()
     {
@@ -275,8 +196,6 @@ fn connect(
     }
 }
 
-/// The stream's events, shared with the transport on whatever thread it
-/// delivers.
 struct Sink {
     state: Arc<ListenState>,
     request: RequestFactory,
@@ -288,8 +207,6 @@ struct Sink {
 }
 
 impl Sink {
-    /// The stream was lost (ended or failed) while not stopped: mark
-    /// reconnecting, then open a new stream after the policy's wait.
     fn lost(&self) {
         if self.state.stopped.load(Ordering::SeqCst) || self.state.cancelled.load(Ordering::SeqCst)
         {
@@ -316,9 +233,6 @@ impl Sink {
         );
     }
 
-    /// A self-stop (a failure status, `cancel`, `auth_revoked`): no
-    /// reconnect, and the open stream goes the way `off` puts it —
-    /// taken and cancelled — or it would outlive the listener.
     fn revoke(&self) {
         self.state.stopped.store(true, Ordering::SeqCst);
         *self.state.status.lock().expect("listener status") = ListenStatus::Revoked;
@@ -338,8 +252,6 @@ impl StreamSink for Sink {
             self.state.attempts.store(0, Ordering::SeqCst);
             *self.state.status.lock().expect("listener status") = ListenStatus::Live;
         } else {
-            // A failure status (permission denied, auth rejected) is not
-            // a network loss: retrying cannot succeed.
             self.revoke();
         }
         self.state.report(&self.listener);
@@ -379,8 +291,6 @@ impl StreamSink for Sink {
     }
 
     fn failed(&self, _message: String) {
-        // The message names the loss for a debug log; the listener acts
-        // as on an end: reconnect.
         self.lost();
     }
 }
@@ -413,8 +323,6 @@ mod tests {
         assert_eq!(ListenStatus::Revoked.label(), "revoked");
     }
 
-    /// Holds the reconnect fires a test releases by hand, so the waits
-    /// pass with no clock and no real time.
     struct Hold(Mutex<Vec<Box<dyn FnOnce() + Send>>>);
 
     impl Hold {
@@ -435,10 +343,6 @@ mod tests {
         }
     }
 
-    /// A transport whose streams play scripted frames, in the order the
-    /// connections open. A script's frames go out as one chunk and the
-    /// stream ends; an empty script is a stream that answers and stays
-    /// open.
     struct Scripted {
         scripts: Mutex<Vec<Vec<u8>>>,
         opens: Mutex<Vec<String>>,
@@ -483,10 +387,8 @@ mod tests {
         fn cancel(self: Box<Self>) {}
     }
 
-    /// One entry of what a listener saw.
     type SeenEntry = (Option<JsonValue>, ListenStatus);
 
-    /// Collects what a listener saw, off the engine (no signals here).
     #[derive(Default, Clone)]
     struct Seen {
         entries: Arc<Mutex<Vec<SeenEntry>>>,
@@ -523,8 +425,6 @@ mod tests {
             ReconnectPolicy::default(),
             seen.clone().listener(),
         );
-        // The first stream: connecting, live with the put, then the end
-        // marks reconnecting attempt 1. No second connection yet.
         let entries = seen.entries();
         assert_eq!(
             entries,
@@ -540,8 +440,6 @@ mod tests {
             "{entries:?}"
         );
         assert_eq!(transport.opens().len(), 1);
-        // The wait passes: the new stream opens, and its put (here: the
-        // empty script's plain head) makes it live again.
         clock.release_all();
         let entries = seen.entries();
         let last = entries.last().expect("reported after the reconnect");
@@ -627,9 +525,6 @@ mod tests {
         handle.off();
     }
 
-    /// A stream the listener has revoked (a failure head, a cancel)
-    /// must be cancelled even when the caller never calls off: the
-    /// transport's task reports its own cancellation here.
     #[test]
     fn a_revoked_stream_is_cancelled_without_the_caller_going_off() {
         struct LateForbidden {
@@ -648,8 +543,6 @@ mod tests {
                 _request: HttpRequest,
                 sink: Arc<dyn StreamSink>,
             ) -> Box<dyn StreamTask> {
-                // Delivered after `open` returns, as a real transport's
-                // fetch thread does.
                 *self.sink.lock().unwrap() = Some(sink);
                 Box::new(LateTask(Arc::clone(&self.cancelled)))
             }
@@ -686,9 +579,6 @@ mod tests {
         handle.off();
     }
 
-    /// A failure head delivered synchronously inside `open` stops the
-    /// listener before the task is stored; the store must then notice
-    /// and cancel, leaving no live stream behind.
     #[test]
     fn a_stream_revoked_inside_open_is_cancelled_once_stored() {
         struct SyncForbidden {

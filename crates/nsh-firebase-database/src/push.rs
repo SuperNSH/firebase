@@ -1,31 +1,12 @@
-//! Client-generated push ids with the Firebase ordering properties.
-//!
-//! The algorithm is the official client's `nextPushId`
-//! (`@firebase/database`, `packages/database/src/core/util/NextPushId.ts`,
-//! the keys the REST `POST` of
-//! <https://firebase.google.com/docs/database/rest/save-data> describes):
-//! 8 characters of the millisecond timestamp in the 64-character
-//! web-safe-ordered alphabet, then 12 characters (72 bits) of
-//! per-client randomness. Ids sort lexicographically in time order and
-//! keep increasing when two are made within the same millisecond.
-
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::Mutex;
 
-/// The SDK's `PUSH_CHARS`, "modeled after base64 web-safe chars, but
-/// ordered by ASCII" (its words): 64 characters, so a base-64 digit is
-/// one of them.
 const PUSH_CHARS: &[u8; 64] = b"-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
 
-/// How many ids a push id has: 8 of timestamp, 12 of randomness.
 const RAND_CHARS: usize = 12;
 
 struct Generator {
-    /// The timestamp of the last id, to detect two pushes in one
-    /// millisecond.
     last_ms: i64,
-    /// The last randomness, "incremented" by one on a duplicate time, so
-    /// the later id still sorts after.
     rand: [u8; RAND_CHARS],
 }
 
@@ -34,8 +15,6 @@ static GENERATOR: Mutex<Generator> = Mutex::new(Generator {
     rand: [0; RAND_CHARS],
 });
 
-/// One push id for `now_ms` (the app clock's millisecond: a manual test
-/// clock makes same-millisecond pushes repeatable).
 pub fn push_id(now_ms: i64) -> String {
     let mut maker = GENERATOR.lock().expect("push id generator");
     let duplicate = now_ms == maker.last_ms;
@@ -44,7 +23,6 @@ pub fn push_id(now_ms: i64) -> String {
     let mut chars = [0u8; 8 + RAND_CHARS];
     for slot in chars[..8].iter_mut().rev() {
         *slot = PUSH_CHARS[(now % 64) as usize];
-        // Division, not a shift: JS numbers lose the high bits shifting.
         now /= 64;
     }
     assert!(
@@ -52,8 +30,6 @@ pub fn push_id(now_ms: i64) -> String {
         "cannot push at a time past the 8 timestamp characters"
     );
     if duplicate {
-        // Same millisecond: keep the randomness, incremented by one, so
-        // this id sorts right after the last one.
         let mut i = RAND_CHARS - 1;
         while i > 0 && maker.rand[i] == 63 {
             maker.rand[i] = 0;
@@ -69,8 +45,6 @@ pub fn push_id(now_ms: i64) -> String {
     String::from_utf8(chars.to_vec()).expect("push id characters are ASCII")
 }
 
-/// The 72 bits of per-client randomness: [`RandomState`] is seeded from
-/// the OS once per id, so two clients collide with probability 64^-12.
 fn random_72_bits() -> [u8; RAND_CHARS] {
     let state = RandomState::new();
     let mut rand = [0u8; RAND_CHARS];
@@ -97,8 +71,6 @@ mod tests {
 
     #[test]
     fn the_timestamp_is_the_first_eight_characters() {
-        // Decoding the prefix back through the base-64 alphabet gives the
-        // millisecond the id was made at.
         let now = 1_767_258_000_123_i64;
         let id = push_id(now);
         let mut decoded = 0_i64;

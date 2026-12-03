@@ -1,28 +1,11 @@
-//! The shared error type and the stable codes.
-
-/// Stable code: the sandbox refuses the request (`capabilities.network`
-/// or `capabilities.host` does not grant it); the platform's native code
-/// is `ERR_ACCESS_DENIED`.
 pub const ACCESS_DENIED: &str = "core/access-denied";
-/// Stable code: the host's handler failed, or there is none
-/// (`ERR_NSH_HOST_ERROR`).
 pub const HOST_ERROR: &str = "core/host-error";
-/// Stable code: this platform has no host, or the product has no pure
-/// path (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`).
 pub const UNAVAILABLE: &str = "core/unavailable";
-/// Stable code: the host did not answer in time (`ETIMEDOUT`).
 pub const TIMEOUT: &str = "core/timeout";
-/// Stable code: a request failed in flight (offline, reset connection).
 pub const NETWORK: &str = "core/network";
-/// Stable code: the options or the arguments are wrong.
 pub const INVALID_ARGUMENT: &str = "core/invalid-argument";
-/// Stable code: the named app does not exist.
 pub const NO_APP: &str = "core/no-app";
 
-/// The error every product rejects and throws. `code` is stable and
-/// shared with the TypeScript package; `native_code` keeps the platform's
-/// own `ERR_*` code when one was mapped, so a caller can tell a sandbox
-/// refusal (`ERR_ACCESS_DENIED`) from a lost connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirebaseError {
     pub code: String,
@@ -39,9 +22,6 @@ impl FirebaseError {
         }
     }
 
-    /// Maps a platform failure code (`ERR_ACCESS_DENIED`,
-    /// `ERR_NSH_HOST_ERROR`, `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`,
-    /// `ETIMEDOUT`) to its stable code, keeping the platform's message.
     pub fn from_host_code(native_code: &str, message: impl Into<String>) -> Self {
         let stable = match native_code {
             "ERR_ACCESS_DENIED" => ACCESS_DENIED,
@@ -57,9 +37,6 @@ impl FirebaseError {
         }
     }
 
-    /// Maps the text a failed engine `fetch` gives: a sandbox refusal
-    /// names the grant it missed ("... is not granted: add ..."), every
-    /// other failure is in flight.
     pub fn from_transport_message(message: &str) -> Self {
         let refused = message.contains("is not granted") || message.contains("ERR_ACCESS_DENIED");
         let code = if refused { ACCESS_DENIED } else { NETWORK };
@@ -109,7 +86,6 @@ mod tests {
     fn an_unknown_host_code_is_a_network_failure() {
         let error = FirebaseError::from_host_code("ERR_WEIRD", "?");
         assert_eq!(error.code, NETWORK);
-        // The unknown platform code stays recorded, so Display shows it.
         assert_eq!(error.native_code.as_deref(), Some("ERR_WEIRD"));
     }
 

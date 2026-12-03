@@ -1,13 +1,9 @@
-//! App options and the emulator switches.
-
 use serde_json::Value as JsonValue;
 
 use crate::error::FirebaseError;
 
-/// One emulator endpoint: host with a default, port required.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmulatorEndpoint {
-    /// Missing: `127.0.0.1`, the sandbox's.
     pub host: Option<String>,
     pub port: u16,
 }
@@ -17,7 +13,6 @@ impl EmulatorEndpoint {
         Self { host: None, port }
     }
 
-    /// The base URL of the endpoint, `http://host:port`.
     pub fn base_url(&self) -> String {
         format!(
             "http://{}:{}",
@@ -27,8 +22,6 @@ impl EmulatorEndpoint {
     }
 }
 
-/// Per-product emulator switches; a product with a switch ignores the
-/// real URL fields and talks to the emulator instead.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EmulatorOptions {
     pub auth: Option<EmulatorEndpoint>,
@@ -36,7 +29,6 @@ pub struct EmulatorOptions {
     pub storage: Option<EmulatorEndpoint>,
 }
 
-/// The options `initializeApp` takes.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct FirebaseOptions {
     pub api_key: String,
@@ -44,14 +36,11 @@ pub struct FirebaseOptions {
     pub project_id: String,
     pub database_url: Option<String>,
     pub auth_url: Option<String>,
-    /// The emulator's bucket name, without a `gs://` prefix.
     pub storage_bucket: Option<String>,
     pub emulator: EmulatorOptions,
 }
 
 impl FirebaseOptions {
-    /// The sandbox defaults: `demo-nsh` needs no account and no
-    /// credentials; every value here is fake.
     pub fn demo() -> Self {
         Self {
             api_key: "demo-nsh-fake-api-key".to_owned(),
@@ -68,7 +57,6 @@ impl FirebaseOptions {
         }
     }
 
-    /// A project id is the one option no call can do without.
     pub fn validate(&self) -> Result<(), FirebaseError> {
         if self.project_id.is_empty() {
             Err(FirebaseError::new(
@@ -80,8 +68,6 @@ impl FirebaseOptions {
         }
     }
 
-    /// The base URL auth talks to: the emulator switch wins over
-    /// `auth_url`.
     pub fn auth_base_url(&self) -> Option<String> {
         match &self.emulator.auth {
             Some(endpoint) => Some(endpoint.base_url()),
@@ -89,8 +75,6 @@ impl FirebaseOptions {
         }
     }
 
-    /// The base URL of Realtime Database: the emulator switch wins over
-    /// `database_url`.
     pub fn database_base_url(&self) -> Option<String> {
         match &self.emulator.database {
             Some(endpoint) => Some(endpoint.base_url()),
@@ -98,8 +82,6 @@ impl FirebaseOptions {
         }
     }
 
-    /// The base URL Cloud Storage talks to: the emulator switch wins over
-    /// the real REST host (unprefixed; the bucket goes in the path).
     pub fn storage_base_url(&self) -> Option<String> {
         match &self.emulator.storage {
             Some(endpoint) => Some(endpoint.base_url()),
@@ -111,10 +93,6 @@ impl FirebaseOptions {
     }
 }
 
-/// Reads the options from a config document: `apiKey`, `appId`,
-/// `projectId`, `databaseUrl`, `authUrl`, `storageBucket` and an optional
-/// `emulator` block with per-product `{host, port}` endpoints. A wrong
-/// shape or an empty projectId is INVALID_ARGUMENT.
 pub fn from_config(config: &JsonValue) -> Result<FirebaseOptions, FirebaseError> {
     let object = config
         .as_object()
@@ -147,8 +125,6 @@ pub fn from_config(config: &JsonValue) -> Result<FirebaseOptions, FirebaseError>
                 if !value.is_object() {
                     return Err(shape_error(format!("emulator.{product} is not an object")));
                 }
-                // An explicit null host counts as absent, like every
-                // string field; anything else non-string is a wrong shape.
                 let host: Option<String> = match value.get("host") {
                     None | Some(JsonValue::Null) => None,
                     Some(host) => Some(
@@ -159,9 +135,6 @@ pub fn from_config(config: &JsonValue) -> Result<FirebaseOptions, FirebaseError>
                             .to_owned(),
                     ),
                 };
-                // A JSON document may write the port as 19000.0, which
-                // as_u64 rejects and TypeScript's JSON.parse accepts as
-                // the integer; take an integral, non-negative float too.
                 let raw_port = value.get("port");
                 let port = raw_port
                     .and_then(|port| port.as_u64())
@@ -208,8 +181,6 @@ fn shape_error(message: impl Into<String>) -> FirebaseError {
 mod tests {
     use super::*;
 
-    // The fallback URLs are deliberately distinct from the emulator
-    // ports, so a regression that ignores them cannot pass.
     const CONFIG: &str = r#"{
         "apiKey": "demo-nsh-fake-api-key",
         "appId": "1:000000000000:web:demo-nsh",
@@ -257,7 +228,6 @@ mod tests {
             options.auth_base_url(),
             Some("http://10.9.9.8:17099".to_owned())
         );
-        // The REST host is unprefixed; the bucket goes in the path.
         assert_eq!(
             options.storage_base_url(),
             Some(
@@ -276,7 +246,6 @@ mod tests {
         let error = from_config(&bad_api_key).unwrap_err();
         assert_eq!(error.code, crate::error::INVALID_ARGUMENT);
 
-        // The messages must match the TypeScript optionsFromConfig.
         let string_endpoint: JsonValue =
             serde_json::json!({ "projectId": "p", "emulator": { "database": "x" } });
         let error = from_config(&string_endpoint).unwrap_err();
@@ -302,8 +271,6 @@ mod tests {
         assert_eq!(error.code, crate::error::INVALID_ARGUMENT);
         assert_eq!(error.message, "emulator.database.host is not a string");
 
-        // A float out of the u16 range keeps the range message, the same
-        // one TypeScript throws for the integer JSON.parse produces.
         let float_out_of_range: JsonValue = serde_json::json!({ "projectId": "p", "emulator": { "database": { "port": 70000.0 } } });
         let error = from_config(&float_out_of_range).unwrap_err();
         assert_eq!(error.code, crate::error::INVALID_ARGUMENT);
@@ -315,8 +282,6 @@ mod tests {
 
     #[test]
     fn a_json_float_port_is_taken_as_its_integer() {
-        // {"port":19000.0} parses as a Float, which as_u64 rejects; the
-        // loader must accept it like TypeScript's JSON.parse does.
         let config: JsonValue = serde_json::json!(
             { "projectId": "p", "emulator": { "database": { "host": "127.0.0.1", "port": 19000.0 } } }
         );
@@ -373,8 +338,6 @@ mod tests {
     #[test]
     fn without_emulator_switches_the_real_urls_stand() {
         let mut options = FirebaseOptions::demo();
-        // Distinct from the emulator ports on purpose: a fallback that
-        // ignores database_url and hardcodes 19000 fails here.
         options.database_url = Some("http://10.9.9.9".to_owned());
         options.auth_url = Some("http://10.9.9.7".to_owned());
         options.emulator = EmulatorOptions::default();

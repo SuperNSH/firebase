@@ -1,19 +1,7 @@
-//! The `NetworkEvent` shared type and the pieces of one: the URL split,
-//! the error rule and the id source. The shape is fixed by PROMPT.md and
-//! is the same JSON `nsh-http` and the TypeScript package
-//! (`packages/nsh-firebase/src/monitor`) exchange, so a collector line or
-//! a host-handler payload parses on either side.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-/// One measured HTTP exchange. `status`, `ttfb_ms`, the byte counts,
-/// `error` and `initiator` are null when the transport cannot know them:
-/// a failed exchange has no status or bytes, and the Rust transport
-/// (the engine's `fetch` resolves with the whole response) has no
-/// headers-ready milestone to time, so its `ttfb_ms` stays null while the
-/// TypeScript one (whose `fetch` resolves at the headers) has it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkEvent {
@@ -33,8 +21,6 @@ pub struct NetworkEvent {
 }
 
 impl NetworkEvent {
-    /// An exchange that failed: it reports an error, or its status is
-    /// outside 2xx. This is the rule the aggregates' `error_rate` uses.
     pub fn is_error(&self) -> bool {
         self.error.is_some()
             || self
@@ -43,16 +29,11 @@ impl NetworkEvent {
     }
 }
 
-/// Splits a URL into its `host` (authority, port kept, userinfo dropped)
-/// and `path` (a leading `/`, no query or hash; `/` when the URL has no
-/// path). A URL that does not parse gives empty strings, so the event is
-/// still recorded.
 pub fn split_host_path(url: &str) -> (String, String) {
     let rest = match url.split_once("://") {
         Some((_, after_scheme)) => after_scheme,
         None => return (String::new(), String::new()),
     };
-    // Everything to the first `/`, `?` or `#` is the authority.
     let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let authority = &rest[..authority_end];
     let host = authority
@@ -71,8 +52,6 @@ pub fn split_host_path(url: &str) -> (String, String) {
 
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
-/// A locally unique event id (`evt-<unix-ms>-<counter>`); the TypeScript
-/// side uses `crypto.randomUUID()`, and both are plain strings.
 pub fn next_event_id() -> String {
     let n = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     format!("evt-{}-{n}", nsh_core::time::unix_ms() as i64)
@@ -127,8 +106,6 @@ mod tests {
 
     #[test]
     fn a_json_null_field_round_trips_as_none() {
-        // A TypeScript-produced event (nulls where the transport could
-        // not know) parses to the same struct this crate records.
         let text = r#"{"id":"e2","method":"POST","url":"https://api.test/a","host":"api.test",
             "path":"/a","status":null,"startedAtMs":42,"durationMs":12.5,"ttfbMs":null,
             "requestBytes":9,"responseBytes":null,"error":"boom","initiator":null}"#;
@@ -149,8 +126,6 @@ mod tests {
         assert!(!event.is_error());
         event.status = None;
         event.error = None;
-        // No status at all (failed in flight) only errors when the
-        // transport said why; otherwise it is an unknown, not a failure.
         assert!(!event.is_error());
         event.error = Some("offline".to_owned());
         assert!(event.is_error());

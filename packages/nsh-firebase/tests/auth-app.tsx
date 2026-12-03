@@ -1,8 +1,3 @@
-// The auth exercise UI the tests drive: one button per flow, one result
-// line, the currentUser signal as a text, and the restore-on-init read.
-// Mirrors the Rust test component in
-// crates/nsh-firebase-auth/tests/auth_ui.rs. The store is the app's
-// Storage, so a test seeds it and reads it back through app.storage().
 import { mount, signal, Text, View } from "nsh";
 import type { Signal } from "nsh";
 import { demoOptions, getApp, initializeApp } from "../src/core";
@@ -42,9 +37,6 @@ export function AuthExerciseApp() {
 
   const signInEmpty = () => run("empty", (a) => a.signInWithEmailAndPassword("", ""));
   const signIn = () => run("signin", (a) => a.signInWithEmailAndPassword(EMAIL, PASSWORD));
-  // The exists case reads as "exists", what the Rust component prints:
-  // the sandbox run falls through to sign-in on an account the suite
-  // already has.
   const signUp = () => {
     auth
       .createUserWithEmailAndPassword(EMAIL, PASSWORD)
@@ -73,8 +65,6 @@ export function AuthExerciseApp() {
     void auth.signOut().then(() => line.set("signed out"));
   };
 
-  // Restore-on-init: a fresh Auth over the same store, what the app's
-  // next launch does. The restore is async, so the line lands when it did.
   const reauth = () => {
     const second = new Auth(getApp(app.name));
     void second.authStateReady().then(() => {

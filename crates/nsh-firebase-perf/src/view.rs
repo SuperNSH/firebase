@@ -1,15 +1,5 @@
-//! The sorted, filterable view the monitoring screen shows: the kept
-//! events, slowest first, under the filters the screen applies. The
-//! TypeScript side (`packages/nsh-firebase/src/monitor`) matches this
-//! exactly, ties included, so the demo screen shows the same order on
-//! both sides.
-
 use crate::event::NetworkEvent;
 
-/// What the screen filters by. `host` is an exact match, `path` a
-/// substring, `min_duration_ms` keeps `durationMs` at or above it, and
-/// `status` matches the recorded status exactly (`None` keeps events with
-/// no status, e.g. failed ones, when the filter is unset).
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MonitorFilter {
     pub host: Option<String>,
@@ -19,7 +9,6 @@ pub struct MonitorFilter {
 }
 
 impl MonitorFilter {
-    /// Keeps an event only when every set filter says so.
     pub fn matches(&self, event: &NetworkEvent) -> bool {
         if let Some(host) = &self.host
             && event.host != *host
@@ -45,10 +34,6 @@ impl MonitorFilter {
     }
 }
 
-/// The rows the screen shows: the events `filter` keeps, sorted by
-/// `durationMs` descending (slowest on top, the criterion-7 order), ties
-/// broken by `startedAtMs` ascending, then by `id` ascending, so the same
-/// events always give the same order.
 pub fn rows(events: &[NetworkEvent], filter: &MonitorFilter) -> Vec<NetworkEvent> {
     let mut kept: Vec<NetworkEvent> = events
         .iter()
@@ -142,7 +127,6 @@ mod tests {
         let ids: Vec<&str> = slow.iter().map(|event| event.id.as_str()).collect();
         assert_eq!(ids, ["d", "b", "e", "c"]);
 
-        // 100.0 keeps the 100.0 event out only when it is strictly below.
         let exactly = rows(
             &events,
             &MonitorFilter {
@@ -176,8 +160,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["d"]
         );
-        // The unset filter keeps the status-less event; an impossible
-        // status drops it.
         let none_status = rows(
             &events,
             &MonitorFilter {
@@ -203,8 +185,6 @@ mod tests {
             view.iter()
                 .map(|event| event.id.as_str())
                 .collect::<Vec<_>>(),
-            // b (300) then e (200): e's null status is kept by the unset
-            // status filter.
             ["b", "e"]
         );
     }

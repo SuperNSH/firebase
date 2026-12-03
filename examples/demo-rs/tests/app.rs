@@ -1,10 +1,3 @@
-// The demo's routes and product screens, headless on a manual clock
-// with a stubbed network: the index lists the products, every route
-// pushes and pops, the auth form validates and signs in through the
-// stubbed emulator, the database list receives a live put, the upload
-// shows its progress then downloads and deletes, messaging fails
-// clearly in the pure tier, and the analytics queue flushes a batch.
-
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
@@ -64,13 +57,10 @@ fn body_len(request: &HttpRequest) -> usize {
     }
 }
 
-/// The storage session: slices record, the finalize answers the
-/// object's metadata; `received` counts what landed.
 fn session_route(received: Arc<Mutex<u64>>) -> StubRoute {
     let handler: StubHandler = Arc::new(move |request: HttpRequest, reply: StubReply| {
         let command = header_of(&request, "X-Goog-Upload-Command").unwrap_or_default();
         if command == "query" {
-            // The resume probe: what the server already holds.
             reply.send(reply_with(
                 200,
                 vec![
@@ -101,8 +91,6 @@ fn session_route(received: Arc<Mutex<u64>>) -> StubRoute {
                 return;
             }
         }
-        // The first slice waits on the clock, so the in-flight
-        // progress is observable before the run completes.
         let offset: u64 = header_of(&request, "X-Goog-Upload-Offset")
             .and_then(|offset| offset.parse().ok())
             .unwrap_or(0);
@@ -157,7 +145,6 @@ fn signed_in_reply() -> StubResponse {
     )
 }
 
-/// One SSE put frame: the fresh stream's whole value at the ref.
 fn put(value: serde_json::Value) -> String {
     format!(
         "event: put\ndata: {}\n\n",
@@ -210,15 +197,12 @@ fn the_auth_form_validates_then_signs_in_through_the_stub() -> Result<(), String
     app.wait_for("label:Authentication")?;
     app.press("label:Authentication")?;
     app.wait_for("id:page-auth")?;
-    // An empty submit shows the rules, not a server call.
     app.press("role:button[Sign in]")?;
     app.wait_for("text:Enter your email.")?;
-    // A valid form reaches the emulator and flips the currentUser signal.
     app.type_text("id:auth-email", "demo@demo-nsh.test")?;
     app.type_text("id:auth-password", "fake-password-1")?;
     app.press("role:button[Sign in]")?;
     app.wait_for("text:Signed in as uid-demo-1 (demo@demo-nsh.test)")?;
-    // Signing out clears the signal.
     app.press("role:button[Sign out]")?;
     app.wait_for("text:Signed out")?;
     Ok(())
@@ -240,7 +224,6 @@ fn a_server_auth_error_lands_on_its_field() -> Result<(), String> {
     app.type_text("id:auth-email", "demo@demo-nsh.test")?;
     app.type_text("id:auth-password", "wrong-password")?;
     app.press("role:button[Sign in]")?;
-    // The field error, not the form-level message: the exact library wording.
     app.wait_for("text:that password is wrong for the account (INVALID_PASSWORD)")?;
     Ok(())
 }
@@ -260,11 +243,8 @@ fn the_database_screen_shows_the_live_value_and_pushes() -> Result<(), String> {
     app.wait_for("label:Realtime Database")?;
     app.press("label:Realtime Database")?;
     app.wait_for("id:page-database")?;
-    // The listener's first put renders the row; the stub's stream ends
-    // after it, which the status line reports honestly.
     app.wait_for("text:First")?;
     app.wait_for("text:1 items · Reconnecting…")?;
-    // The push form writes a child and clears its draft.
     app.type_text("id:db-draft", "Second")?;
     app.press("role:button[Add]")?;
     let pushes = app
@@ -309,7 +289,6 @@ fn the_upload_shows_progress_then_download_and_delete_run() -> Result<(), String
     app.wait_for("label:Cloud Storage")?;
     app.press("label:Cloud Storage")?;
     app.wait_for("id:page-storage")?;
-    // The task's progress signal drives the bar from the first instant.
     app.press("role:button[Upload 600 kB]")?;
     app.wait_for("text:0 of 600000 bytes · running")?;
     app.wait_for("text:Uploaded notes.bin (600000 bytes).")?;
@@ -328,8 +307,6 @@ fn messaging_fails_clearly_in_the_pure_tier() -> Result<(), String> {
     app.press("label:Cloud Messaging")?;
     app.wait_for("id:page-messaging")?;
     app.press("role:button[Check permission]")?;
-    // The refusal carries the stable code; the static note at the
-    // bottom does not start with it, so this is the error line.
     app.wait_for("text:/^core\\/unavailable/")?;
     app.press("role:button[Request token]")?;
     app.wait_for("text:/^core\\/unavailable/")?;
@@ -348,7 +325,6 @@ fn the_analytics_queue_sends_a_batch_on_flush() -> Result<(), String> {
     app.wait_for("text:Pending: 0")?;
     app.press("role:button[Log event]")?;
     app.wait_for("text:Pending: 1")?;
-    // The flush sends the queued event to the collector stub.
     app.press("role:button[Flush now]")?;
     app.wait_for("text:Pending: 0")?;
     Ok(())

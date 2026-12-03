@@ -1,9 +1,3 @@
-// The auth stable codes and the mapping from Identity Toolkit and Secure
-// Token wire codes to them. Mirrors crates/nsh-firebase-auth/src/error.rs:
-// transport failures keep the core's stable codes (core/network,
-// core/access-denied); only a server reply maps to an auth/* code, with
-// the same messages.
-
 import { FirebaseError } from "../core/error";
 
 export const AUTH_CODES = {
@@ -30,10 +24,6 @@ export const AUTH_CODES = {
   requestFailed: "auth/request-failed",
 } as const;
 
-// The codes whose session cannot recover: refresh maps them to a
-// sign-out. USER_NOT_FOUND arrives here only from Secure Token, where it
-// means the account was deleted; identitytoolkit sign-ins say
-// EMAIL_NOT_FOUND instead.
 export function isSessionLost(code: string): boolean {
   return (
     code === AUTH_CODES.userTokenExpired ||
@@ -42,9 +32,6 @@ export function isSessionLost(code: string): boolean {
   );
 }
 
-// Builds the error for a non-2xx reply: the wire error body's `message`
-// is the machine code, alone or ahead of a human part (`WEAK_PASSWORD :
-// Password should be at least 6 characters`).
 export function wireError(status: number, message: string): FirebaseError {
   const wire = (message.split(" : ")[0] ?? message).trim();
   const [code, human] = (() => {
@@ -92,8 +79,6 @@ export function wireError(status: number, message: string): FirebaseError {
   return new FirebaseError(code, `${human} (${wire})`);
 }
 
-// A parse of the error body a non-2xx reply carries, or null when it has
-// none ({error: {code: 400, message: "EMAIL_NOT_FOUND"}}).
 export function wireErrorMessage(body: string): string | null {
   try {
     const reply = JSON.parse(body) as { error?: { message?: unknown } };

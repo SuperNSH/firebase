@@ -1,9 +1,3 @@
-// The installations exercise UI the tests drive: one button per flow,
-// one result line, and the restore-on-init read behind a press. Errors
-// are shown with their stable code, native code and message (a
-// FirebaseError's message already carries them). The entry that mounts it
-// is src/installations/app.tsx, whose nsh.json grants the host names and
-// the installations REST host.
 import { signal, Text, View } from "nsh";
 import { demoOptions, getApp, initializeApp, toFirebaseError } from "../src/core";
 import { getInstallations, Installations } from "../src/installations";
@@ -26,9 +20,6 @@ export function InstallationsExerciseApp() {
     line.set(at === null ? "expires: none" : `expires: ${at}`);
   };
 
-  // Restore-on-init: a fresh Installations over the same store, what the
-  // app's next launch does. The restore is async, so the line lands when
-  // it did.
   const reinstall = () => {
     const second = new Installations(getApp(app.name));
     void second.restored().then(() => {

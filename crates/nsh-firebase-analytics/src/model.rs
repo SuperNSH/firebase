@@ -1,12 +1,7 @@
-//! The data shapes one analytics client passes around: events, the batch
-//! a transport receives, consent, and the queue's configuration.
-
 use serde_json::Value as JsonValue;
 
 use nsh_firebase_core::{FirebaseError, error::INVALID_ARGUMENT};
 
-/// One logged event: a validated name, flat params, and the log-time
-/// stamp in milliseconds (the clock's, so tests control it).
 #[derive(Debug, Clone, PartialEq)]
 pub struct AnalyticsEvent {
     pub name: String,
@@ -23,7 +18,6 @@ impl AnalyticsEvent {
         }
     }
 
-    /// GA4's per-event payload: `timestamp_micros` is ours times 1000.
     pub fn to_mp_event(&self) -> JsonValue {
         let mut event = serde_json::json!({
             "name": self.name,
@@ -34,22 +28,16 @@ impl AnalyticsEvent {
     }
 }
 
-/// What a [`crate::transport::Transport`] receives: one drained slice of
-/// the queue with the identity the transports attach.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Batch {
     pub client_id: String,
     pub user_id: Option<String>,
-    /// MP-shaped: `{"key": {"value": ...}}`.
     pub user_properties: JsonValue,
-    /// From consent: an ad-personalization denial forces this true in
-    /// the MP body.
     pub non_personalized_ads: bool,
     pub events: Vec<AnalyticsEvent>,
 }
 
 impl Batch {
-    /// The GA4 Measurement Protocol request body.
     pub fn to_mp_body(&self) -> JsonValue {
         let mut body = serde_json::json!({
             "client_id": self.client_id,
@@ -67,9 +55,6 @@ impl Batch {
         body
     }
 
-    /// One NDJSON line per event, the shape the collector transport
-    /// posts: identity first, then the event, so a collector can assert
-    /// on a substring of one line.
     pub fn to_collector_lines(&self) -> String {
         self.events
             .iter()
@@ -91,7 +76,6 @@ impl Batch {
     }
 }
 
-/// `granted` or `denied`, as `setConsent` takes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ConsentStatus {
     #[default]
@@ -112,9 +96,6 @@ impl ConsentStatus {
     }
 }
 
-/// The consent flags `setConsent` takes; the optional ones stay as they
-/// were until set. Only `analytics_storage` gates this queue's sends,
-/// which is the one flag the pure tier's own pipeline honors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Consent {
     pub analytics_storage: ConsentStatus,
@@ -124,19 +105,11 @@ pub struct Consent {
 }
 
 impl Consent {
-    /// MP's `non_personalized_ads` is forced when ad personalization was
-    /// denied; otherwise it follows the platform default (true on the
-    /// web stream without signals, so the honest sandbox sends `true`
-    /// only on an explicit denial).
     pub fn non_personalized_ads(&self) -> bool {
         self.ad_personalization == Some(ConsentStatus::Denied)
     }
 }
 
-/// The queue's sizing and retry policy, deliberately bounded: 20 per
-/// batch stays under the GA4 Measurement Protocol's 25-event request
-/// limit, and the queue holds at most 500 events (oldest dropped,
-/// counted) so a misbehaving app cannot grow it without end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnalyticsConfig {
     pub flush_interval_ms: u64,
@@ -240,8 +213,6 @@ mod tests {
         assert_eq!(body["events"][0]["name"], "level_up");
         assert_eq!(body["events"][0]["timestamp_micros"], 1_000_000);
         assert_eq!(body["non_personalized_ads"], false);
-        // An ad-personalization denial rides the batch, not the consent
-        // struct, so the transport needs no consent knowledge.
         let denied = Consent {
             ad_personalization: Some(ConsentStatus::Denied),
             ..Consent::default()

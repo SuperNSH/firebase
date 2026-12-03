@@ -1,11 +1,3 @@
-// Headless tests of the crashlytics facade on a manual clock: the test
-// plays the native host with the same handler names the native areas
-// register, and a run without host options plays the pure tier, whose
-// every call must reject with crashlytics/unavailable — there is no
-// honest pure tier for crash reporting, so nothing degrades and nothing
-// buffers. The entry lives in src/crashlytics/ because nsh reads the
-// nsh.json next to the entry, and grants host functions never without a
-// declaration.
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
 
@@ -14,8 +6,6 @@ const ENTRY = "../src/crashlytics/app.tsx";
 const PURE =
   "crashlytics/unavailable (ERR_FEATURE_UNAVAILABLE_ON_PLATFORM): Firebase Crashlytics needs the native tier: iOS/Android host with firebase.crashlytics.* handlers (Crashlytics has no REST — no honest pure tier exists)";
 
-// The reply shapes the native tiers answer with: the act-only calls
-// resolve {}, didCrash carries {crashed}.
 const handlers = {
   "firebase.crashlytics.log": async () => ({}),
   "firebase.crashlytics.setUserId": async () => ({}),
@@ -44,8 +34,6 @@ describe("crashlytics", () => {
     await app.waitFor("text:send: ok");
     await app.press("id:did-crash");
     await app.waitFor("text:did crash: true");
-    // setAttributes expanded to one setCustomKey per key in order; the
-    // stack rides only when given; the no-arg calls carry null.
     expect(app.host.calls()).toEqual([
       { name: "firebase.crashlytics.log", data: { message: "payment screen shown" } },
       { name: "firebase.crashlytics.setUserId", data: { id: "user-41" } },
@@ -137,8 +125,6 @@ describe("crashlytics", () => {
       await app.press(id);
       await app.waitFor(`text:${text}`);
     }
-    // Local validation still runs before the tier refusal: a bad custom
-    // value is the caller's bug, whatever tier this is.
     await app.press("id:key-bad");
     await app.waitFor(
       "text:key bad: core/invalid-argument: crashlytics custom keys take a string, number or boolean",

@@ -1,5 +1,3 @@
-// The Firebase libraries only link through an embedding host: `nsh package`
-// has no setting for extra native SDKs, so hosts include this module.
 plugins {
     id 'com.android.library' version '9.1.0'
 }
@@ -19,17 +17,11 @@ android {
 }
 
 dependencies {
-    // The view classes: compiled against, never packaged — the host already
-    // bundles the AAR, and two copies would clash at dex time.
     compileOnly files('libs/nsh.aar')
-    // Version-less artifacts: the BoM pinned here decides every Firebase version.
     api platform('com.google.firebase:firebase-bom:35.1.0')
     api 'com.google.firebase:firebase-messaging'
     api 'com.google.firebase:firebase-analytics'
     api 'com.google.firebase:firebase-perf'
-    // The stretch products. Under this BoM (verified against the BoM pom):
-    // firestore 27.1.0, config 24.0.1, crashlytics 21.0.1, installations
-    // 20.0.0, appcheck and appcheck-debug 20.0.0, functions 23.0.0.
     api 'com.google.firebase:firebase-firestore'
     api 'com.google.firebase:firebase-config'
     api 'com.google.firebase:firebase-crashlytics'

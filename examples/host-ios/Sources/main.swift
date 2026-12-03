@@ -1,7 +1,3 @@
-// An existing UIKit app that embeds the nsh-firebase demo app and answers
-// its `firebase.*` calls through the NshFirebase facade. Modelled on
-// ~/fo/.refs/nsh-v0.4.0/examples/embed-ios/main.swift.
-
 import NshFirebase
 import NativeShell
 import UIKit
@@ -11,13 +7,10 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        // Swizzling is off; FCM needs the APNs token from us.
         application.registerForRemoteNotifications()
         return true
     }
 
-    // This SDK refuses to launch apps without the scene lifecycle, so the
-    // window lives in SceneDelegate and the manifest in Info.plist names it.
     func application(
         _ application: UIApplication,
         configurationForConnecting connectingSceneSession: UISceneSession,
@@ -42,9 +35,6 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         NshFirebase.shared.apnsRegistrationFailed(error)
     }
 
-    // Every remote notification arrives here — Apple calls this in the
-    // foreground too — and the facade skips the alerting ones willPresent
-    // already emitted.
     func application(
         _ application: UIApplication,
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],

@@ -12,8 +12,6 @@ keywords = ["nsh", "firebase", "firestore", "documents"]
 [dependencies]
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
-# preserve_order keeps decoded fields and built request objects in the
-# wire's key order, matching the TypeScript side's insertion order.
 serde_json = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]

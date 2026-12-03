@@ -1,7 +1,3 @@
-// Firebase Analytics for Native Shell TSX apps: events, user
-// properties, screen views, consent, the clock-driven batching queue,
-// and the pluggable transports (GA4 Measurement Protocol with its
-// limits, and the collector). Mirrors crates/nsh-firebase-analytics.
 export {
   getAnalytics,
   NativeAnalytics,

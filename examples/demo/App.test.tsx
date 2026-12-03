@@ -1,4 +1,3 @@
-// The shell's routes, driven as a user drives them: home lists the products, a row opens its screen, back returns.
 import { expect, open, test } from "nsh/test";
 
 const PRODUCT_ROUTES = ["auth", "database", "storage", "messaging", "analytics", "monitor"] as const;

@@ -1,30 +1,15 @@
-//! Per-host and per-path aggregates over [`NetworkEvent`]s: count, error
-//! rate and the p50/p95 of the durations. The math is fixed so the Rust
-//! and TypeScript sides give the same numbers for the same events:
-//! nearest-rank percentiles over the durations sorted ascending, and an
-//! exchange errors when [`NetworkEvent::is_error`] holds.
-
 use std::collections::BTreeMap;
 
 use crate::event::NetworkEvent;
 
-/// The aggregate of one host or path.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Aggregate {
     pub count: u64,
-    /// Failures over count (`0.0`..`1.0`); `0.0` for an empty group.
     pub error_rate: f64,
-    /// The nearest-rank 50th percentile of the durations; `None` for an
-    /// empty group.
     pub p50_ms: Option<f64>,
-    /// The nearest-rank 95th percentile of the durations; `None` for an
-    /// empty group.
     pub p95_ms: Option<f64>,
 }
 
-/// The nearest-rank percentile: the value at `ceil(q * n)` of the
-/// durations sorted ascending. Ties keep the smaller index (the value at
-/// that rank is the same anyway).
 pub fn percentile(sorted: &[f64], q: f64) -> Option<f64> {
     if sorted.is_empty() {
         return None;
@@ -34,7 +19,6 @@ pub fn percentile(sorted: &[f64], q: f64) -> Option<f64> {
     sorted.get(index).copied()
 }
 
-/// The aggregate of one group of events.
 pub fn aggregate(events: &[NetworkEvent]) -> Aggregate {
     let borrowed: Vec<&NetworkEvent> = events.iter().collect();
     aggregate_of(&borrowed)
@@ -56,8 +40,6 @@ fn aggregate_of(events: &[&NetworkEvent]) -> Aggregate {
     }
 }
 
-/// One aggregate per host, keyed by the event's `host` (as the URL names
-/// it, port kept); hosts in ascending order.
 pub fn aggregates_by_host(events: &[NetworkEvent]) -> BTreeMap<String, Aggregate> {
     let mut by_host: BTreeMap<&str, Vec<&NetworkEvent>> = BTreeMap::new();
     for event in events {
@@ -69,8 +51,6 @@ pub fn aggregates_by_host(events: &[NetworkEvent]) -> BTreeMap<String, Aggregate
         .collect()
 }
 
-/// One aggregate per path, keyed by the event's `path` (no query or
-/// hash); paths in ascending order.
 pub fn aggregates_by_path(events: &[NetworkEvent]) -> BTreeMap<String, Aggregate> {
     let mut by_path: BTreeMap<&str, Vec<&NetworkEvent>> = BTreeMap::new();
     for event in events {
@@ -110,10 +90,8 @@ mod tests {
         durations.sort_by(|a, b| a.total_cmp(b));
         assert_eq!(percentile(&durations, 0.50), Some(30.0));
         assert_eq!(percentile(&durations, 0.95), Some(50.0));
-        // A single sample is every percentile of itself.
         assert_eq!(percentile(&[7.5], 0.95), Some(7.5));
         assert_eq!(percentile(&[], 0.50), None);
-        // Twenty samples: the 95th is the 19th of 20.
         let twenty: Vec<f64> = (1..=20).map(|n| n as f64).collect();
         assert_eq!(percentile(&twenty, 0.95), Some(19.0));
     }
@@ -151,7 +129,6 @@ mod tests {
             by_path.keys().cloned().collect::<Vec<_>>(),
             ["/fast", "/slow"]
         );
-        // Both hosts' /fast calls meet in one group.
         assert_eq!(by_path["/fast"].count, 2);
         assert_eq!(by_path["/fast"].p50_ms, Some(10.0));
     }

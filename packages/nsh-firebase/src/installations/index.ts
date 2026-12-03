@@ -1,16 +1,3 @@
-// Firebase Installations for Native Shell TSX apps, over the
-// Installations REST (docs/research.md §4). A locally generated FID (the
-// js-SDK's 22-character base64url shape), the register call,
-// authTokens:generate with the FIS_v2 refresh scheme, {fid, refreshToken}
-// persisted behind KeyValueStore and restored on init, and the auth
-// token cached in memory with the js-SDK's one-hour expiry margin. No
-// emulator serves this product and a fake demo- project is refused by
-// the real endpoint, so the sandbox proof is the request/response shape
-// against a stubbed network plus the clear installations/request-failed
-// mapping — the same honest criterion the messaging area proved for its
-// token request. Mirrors crates/nsh-firebase-installations behavior name
-// for name, down to the persisted JSON.
-
 import { CODES, FirebaseError, getApp, requestText, toFirebaseError } from "../core";
 import type { FirebaseApp, FirebaseTier } from "../core";
 
@@ -56,14 +43,8 @@ export {
 } from "./wire";
 export type { AuthToken, RegisterReply, WireRequest } from "./wire";
 
-// A cached token goes stale this long before its expiry, like the
-// js-SDK's one-hour TOKEN_EXPIRATION_BUFFER.
 export const TOKEN_EXPIRATION_BUFFER_MS = 60 * 60 * 1000;
 
-// The installations of one app. The constructor restores the persisted
-// record, so id() holds it once the promise restored() resolves (the
-// store is async here; the Rust restore is sync, where restore_ready()
-// answers the same question).
 export class Installations {
   private readonly app: FirebaseApp;
   private readonly store: KeyValueStore;
@@ -84,35 +65,23 @@ export class Installations {
     this.ready = this.restore();
   }
 
-  // Resolves once the constructor's initial restore finished.
   restored(): Promise<void> {
     return this.ready;
   }
 
-  // Re-reads the store into the in-memory record. A record the other
-  // tier (or an older launch) wrote restores too; a corrupt one is
-  // treated as unregistered.
   async restore(): Promise<void> {
     const text = await this.store.get(storeKey(this.app.name));
     this.stored = text === null ? null : decodeInstallation(text);
   }
 
-  // The registered FID, null while unregistered (the pure tier's record;
-  // the native tier's SDK id is not persisted here).
   id(): string | null {
     return this.stored?.fid ?? null;
   }
 
-  // The refresh token of the registered installation, null while
-  // unregistered.
   refreshToken(): string | null {
     return this.stored?.refreshToken ?? null;
   }
 
-  // The installation id: registers on first use in the pure tier, routes
-  // through the host in the native tier. Under a fake demo- project the
-  // register call refuses server-side and this rejects with a clear
-  // installations/request-failed.
   async getId(): Promise<string> {
     if (this.tier.kind === "native") {
       return this.callHost(GET_ID, "id", "an id");
@@ -122,10 +91,6 @@ export class Installations {
     return (await this.register()).fid;
   }
 
-  // An installation auth token: the cached one while it stays fresh past
-  // TOKEN_EXPIRATION_BUFFER_MS, a minted one on forceRefresh or expiry.
-  // Routes through the host in the native tier (no args, no cache there:
-  // the SDK keeps its own).
   async getToken(forceRefresh = false): Promise<string> {
     if (this.tier.kind === "native") {
       return this.callHost(GET_TOKEN, "token", "a token");
@@ -170,23 +135,14 @@ export class Installations {
     return auth.token;
   }
 
-  // Whether the cached token reaches its refresh point on the clock's
-  // time now (or there is none). The schedule-check: call it whenever
-  // the app chooses and getToken() when it answers true.
   tokenDue(): boolean {
     return this.cached === null || Date.now() >= this.cached.expiresAtMs - TOKEN_EXPIRATION_BUFFER_MS;
   }
 
-  // When the cached token expires, in wall-clock milliseconds; null
-  // while nothing is cached.
   tokenExpiresAtMs(): number | null {
     return this.cached?.expiresAtMs ?? null;
   }
 
-  // POST projects/{projectId}/installations with a generated FID,
-  // persisting {fid, refreshToken} and caching the reply's auth token.
-  // One runs at a time: a second concurrent call rejects with
-  // installations/register-in-progress.
   private async register(): Promise<StoredInstallation> {
     if (this.registering) {
       throw new FirebaseError(
@@ -223,8 +179,6 @@ export class Installations {
     }
   }
 
-  // A transport failure keeps the core's stable codes (requestText
-  // throws them); only a server reply maps to an installations code.
   private parseReply<T>(
     requestName: string,
     status: number,
@@ -237,9 +191,6 @@ export class Installations {
     return parse(body);
   }
 
-  // The native tier's path: the host answers {id} or {token}; anything
-  // else (a missing field, a refusal, a failed handler) is the host's
-  // own error, unchanged — the fake project's rejection rides it.
   private async callHost(name: string, field: string, noun: string): Promise<string> {
     let reply: unknown;
     try {
@@ -255,9 +206,6 @@ export class Installations {
   }
 }
 
-// One installations per app: the cache and the restore read live in the
-// instance, so calling this again hands back the same one (what RNFB's
-// getOrCreateModularInstance does).
 const byApp = new Map<string, Installations>();
 
 export function getInstallations(app: FirebaseApp = getApp()): Installations {

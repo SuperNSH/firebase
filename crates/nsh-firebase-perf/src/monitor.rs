@@ -1,8 +1,3 @@
-//! The monitor: a ring buffer of [`NetworkEvent`]s with a subscribe API.
-//! The TypeScript package (`packages/nsh-firebase/src/monitor`) keeps the
-//! same behavior; the aggregates and the screen's view model live in
-//! [`crate::aggregate`] and [`crate::view`].
-
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -10,18 +5,13 @@ use std::{
 
 use crate::event::NetworkEvent;
 
-/// The ring buffer keeps 500 events unless `Monitor::with_capacity` says
-/// otherwise.
 pub const DEFAULT_CAPACITY: usize = 500;
 
-/// Identifies one subscription, for [`Monitor::unsubscribe`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MonitorId(pub u64);
 
 type Listener = Arc<dyn Fn(&NetworkEvent) + Send + Sync>;
 
-/// A ring buffer of captured network events. Cheap to clone around tasks
-/// as an `Arc<Monitor>`; `record` runs from any task or thread.
 #[derive(Default)]
 pub struct Monitor {
     events: Mutex<VecDeque<NetworkEvent>>,
@@ -36,13 +26,10 @@ struct Subscriptions {
 }
 
 impl Monitor {
-    /// A monitor keeping the last [`DEFAULT_CAPACITY`] events.
     pub fn new() -> Self {
         Self::with_capacity(DEFAULT_CAPACITY)
     }
 
-    /// A monitor keeping the last `capacity` events; each `record` beyond
-    /// it drops the oldest.
     pub fn with_capacity(capacity: usize) -> Self {
         Self {
             events: Mutex::new(VecDeque::with_capacity(capacity)),
@@ -51,12 +38,7 @@ impl Monitor {
         }
     }
 
-    /// Records `event`: it joins the ring (the oldest falls out past the
-    /// capacity), then the listeners hear it, in subscription order, over
-    /// the snapshot taken here.
     pub fn record(&self, event: NetworkEvent) {
-        // The listeners run outside the ring's lock: one that reads the
-        // monitor (`len`, `events`) would otherwise deadlock on it.
         let last = {
             let mut events = self.events.lock().expect("monitor lock");
             while events.len() >= self.capacity {
@@ -74,7 +56,6 @@ impl Monitor {
         }
     }
 
-    /// The kept events, oldest first.
     pub fn events(&self) -> Vec<NetworkEvent> {
         self.events
             .lock()
@@ -84,17 +65,14 @@ impl Monitor {
             .collect()
     }
 
-    /// How many events are kept now.
     pub fn len(&self) -> usize {
         self.events.lock().expect("monitor lock").len()
     }
 
-    /// Whether the ring is empty.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// Subscribes to every recorded event; the id unsubscribes later.
     pub fn subscribe(&self, listener: impl Fn(&NetworkEvent) + Send + Sync + 'static) -> MonitorId {
         let mut listeners = self.listeners.lock().expect("monitor lock");
         listeners.next_id += 1;
@@ -103,7 +81,6 @@ impl Monitor {
         MonitorId(id)
     }
 
-    /// Removes one listener; one that never subscribed changes nothing.
     pub fn unsubscribe(&self, id: MonitorId) {
         self.listeners
             .lock()

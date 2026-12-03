@@ -1,15 +1,6 @@
-// Headless tests of the App Check facade on a manual clock and a
-// stubbed network: the debug exchange's request shape, the {token, ttl}
-// mapping, the cache before/after expiry, the failure mapping, and the
-// native tier's routing through the played host handlers. The emulator
-// suite has no App Check service and demo- projects refuse, so there is
-// deliberately no sandbox test — the honest native proof is the SDK's
-// debug logging on a device (docs/research.md §4).
 import { describe, expect, open, test } from "nsh/test";
 import type { App, StubRequest, StubResponse } from "nsh/test";
 
-// The manual clock's fixed instant; every expected timestamp derives
-// from it.
 const T0 = 1_767_258_000_000;
 const EXCHANGE_URL =
   "http://127.0.0.1:19191/v1/projects/demo-nsh/apps/1:000000000000:web:demo-nsh:exchangeDebugToken?key=demo-nsh-fake-api-key";
@@ -18,13 +9,10 @@ const REAL_URL =
 const STORE_KEY = "nsh.firebase.app-check.[DEFAULT]";
 const TOKEN = "demo-nsh-fake-debug-token";
 
-// The entry is this file's neighbor; the app root stays the package
-// (its nsh.json), which the entry's parent directory decides.
 const ENTRY = "./app-check-app.tsx";
 
 type Route = StubResponse | ((request: StubRequest) => StubResponse);
 
-// The 200 reply the exchange gives, one fresh token per call.
 function exchangeHits(): Record<string, Route> {
   let hits = 0;
   return {
@@ -67,14 +55,10 @@ describe("app-check", () => {
     await app.press("id:token");
     await app.waitFor("text:token: fresh-token-1");
     await app.waitFor(`text:expires: ${T0 + 1_800_000}`);
-    // The request: the debug token in the body, the api key in the
-    // query, JSON content type, and no X-Firebase-AppCheck header (that
-    // header belongs to calls to protected backends, not this exchange).
     const sent = app.requests();
     expect(sent.length).toBe(1);
     expect(sent[0].method).toBe("POST");
     expect(sent[0].url).toBe(EXCHANGE_URL);
-    // The engine records header names lower-cased.
     const contentType = Object.keys(sent[0].headers).find(
       (name) => name.toLowerCase() === "content-type",
     );
@@ -83,7 +67,6 @@ describe("app-check", () => {
       Object.keys(sent[0].headers).some((name) => name.toLowerCase() === "x-firebase-appcheck"),
     ).toBe(false);
     expect(sent[0].body).toBe(`{"debug_token":"${TOKEN}"}`);
-    // The record the store now holds is what a later launch restores.
     const stored = JSON.parse(app.storage()[STORE_KEY] ?? "{}") as Record<string, unknown>;
     expect(stored).toEqual({ v: 1, token: "fresh-token-1", expiresAtMs: T0 + 1_800_000 });
   });
@@ -93,12 +76,10 @@ describe("app-check", () => {
     await app.press("id:init-sandbox");
     await app.press("id:token");
     await app.waitFor("text:token: fresh-token-1");
-    // One millisecond inside the ttl: still the cache, no second request.
     app.clock?.setSystemTime(T0 + 1_799_999);
     await app.press("id:token");
     await app.waitFor("text:token: fresh-token-1");
     expect(app.requests().length).toBe(1);
-    // At the expiry (equality counts as past it): the exchange runs.
     app.clock?.setSystemTime(T0 + 1_800_000);
     await app.press("id:token");
     await app.waitFor("text:token: fresh-token-2");
@@ -188,7 +169,6 @@ describe("app-check", () => {
       "text:token: app-check/invalid-debug-token: the exchange refused the debug token " +
         "(HTTP 403: App attestation failed: debug token not registered)",
     );
-    // Nothing is cached from a failed exchange.
     expect(app.storage()[STORE_KEY]).toBeUndefined();
   });
 
@@ -222,8 +202,6 @@ describe("app-check", () => {
     });
     await app.press("id:init-sandbox");
     await app.press("id:token");
-    // The stable code is what the facade owns; the message carries the
-    // engine's own failure wording.
     await app.waitFor("text:/^token: core\\/network.*connection was reset/");
     expect(app.storage()[STORE_KEY]).toBeUndefined();
   });
@@ -232,8 +210,6 @@ describe("app-check", () => {
     const app = await started({
       host: {
         handlers: {
-          // The debug flag decides the host's provider; the reply is the
-          // contract's {token}.
           "firebase.appCheck.getToken": async ({ debug }: { debug: boolean }) =>
             debug ? { token: "native-debug-token" } : { token: "native-attested-token" },
         },
@@ -243,8 +219,6 @@ describe("app-check", () => {
     await app.press("id:token");
     await app.waitFor("text:token: native-debug-token");
     await app.waitFor("text:expires: host");
-    // Attested routing on the native tier is the host's provider choice,
-    // never the pure tier's refusal.
     await app.press("id:token-attested");
     await app.waitFor("text:token: native-attested-token");
     expect(app.host.calls()).toEqual([
