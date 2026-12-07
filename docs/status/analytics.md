@@ -130,12 +130,12 @@ to stay under the caps.
 
 ## Notes for neighboring areas
 
-- `packages/nsh-firebase/tests/nsh.json` and `tests/App.tsx` exist because
+- `examples/tsx-app/nsh.json` and `examples/tsx-app/App.tsx` exist because
   `nsh test` resolves an app by walking up from the test file, and `open()`
   builds an entry with the `nsh.json` next to it: test apps opened from
-  `tests/` run under those capabilities (network `127.0.0.1`, host
-  `firebase.*`). The package-root `App.tsx` (core's entry) is untouched and
-  `tests/core.test.tsx` still passes.
+  `examples/tsx-app/tests/` run under those capabilities (network `127.0.0.1`,
+  host `firebase.*`). The core test opens `tests/core-app.tsx` through that
+  `App.tsx`.
 - The engine's `fetch` future is single-threaded, so `Transport::send`
   deliberately returns a non-`Send` future: await it on the engine thread
   (a component task's `spawn`), like `nsh_firebase_core::send`.

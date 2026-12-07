@@ -2,7 +2,7 @@
 
 Cloud Firestore, the first stretch product, in Rust
 (`crates/nsh-firebase-firestore`) and TypeScript
-(`packages/nsh-firebase/src/firestore`), same behavior name for name
+(`tsx/firestore`), same behavior name for name
 (`get_doc`/`getDoc`, `r#where`/`where`). Pure tier only in this contract:
 documents CRUD and shallow structured queries over the v1 REST surface;
 no realtime listeners anywhere, honestly.
@@ -61,7 +61,7 @@ the documented REST auth); nothing in this repo ever talks to production.
   `set_auth_token`; native routing through the contract handlers when a
   host is wired, REST otherwise; `QueryPlan` building the URL, body and
   native args in one pass so both tiers validate identically).
-- `packages/nsh-firebase/src/firestore`: `wire.ts`, `firestore.ts`,
+- `tsx/firestore`: `wire.ts`, `firestore.ts`,
   `index.ts` — the same behavior name for name (`firestore(app,
   settings?)` factory, `Firestore` class with `getDoc/setDoc/addDoc/
   deleteDoc/runQuery/setAuthToken`).
@@ -91,8 +91,8 @@ the documented REST auth); nothing in this repo ever talks to production.
   (`#[ignore = "sandbox: needs emulator suite"]`; set, read back,
   addDoc, runQuery with `kind == <unique-per-run marker>`, deleteDoc,
   getDoc → exists=false) and TS
-  `packages/nsh-firebase/tests/emulator/firestore.sandbox.test.tsx`
-  (`network: "live"`, 127.0.0.1 only per tests/nsh.json; the same
+  `examples/tsx-app/tests/emulator/firestore.sandbox.test.tsx`
+  (`network: "live"`, 127.0.0.1 only per examples/tsx-app/nsh.json; the same
   sequence through the `sb-*` buttons of the exercise UI).
 
 ## Cross-area touch

@@ -1,6 +1,6 @@
 # perfmon area status (performance + network monitoring)
 
-Owns `crates/nsh-firebase-perf`, `packages/nsh-firebase/src/{perf,monitor}`,
+Owns `crates/nsh-firebase-perf`, `tsx/{perf,monitor}`,
 `tools/collector`, the perf pair of test files, the monitor sandbox test, and —
 since the demo shell landed — the demo's monitoring screen
 (`examples/demo/src/screens/monitor.tsx`) and its screenshot test
@@ -32,7 +32,7 @@ since the demo shell landed — the demo's monitoring screen
 - **The shared `NetworkEvent` type** (PROMPT.md's exact interface, identical
   JSON on both sides): `crates/nsh-firebase-perf/src/event.rs`
   (`serde`-serializable, camelCase keys, nulls kept as explicit `null`s) and
-  `packages/nsh-firebase/src/monitor/event.ts`. `nsh-http` (the parallel
+  `tsx/monitor/event.ts`. `nsh-http` (the parallel
   project) exchanges the same shape; nothing here depends on it.
 - **Monitor**: ring buffer, default 500 events, configurable
   (`Monitor::with_capacity` / `new Monitor({ capacity })`), subscribe with
@@ -111,10 +111,10 @@ since the demo shell landed — the demo's monitoring screen
   `app.host.posts()` shows the `recordHttpMetric` post with the event as
   its args object. Seen to fail once by breaking the facade (probe forced
   to false, so no call and no post crossed), green after restore.
-- The reported strict-clippy failures (`cargo clippy -p demo-rs
+- The reported strict-clippy failures (`cargo clippy -p rust-app
   --all-targets -- -D warnings` on two `clone_on_copy` in
   `crates/nsh-firebase-perf/src/monitor.rs`) do not reproduce on the
-  current tree: both `-p nsh-firebase-perf` and `-p demo-rs` strict clippy
+  current tree: both `-p nsh-firebase-perf` and `-p rust-app` strict clippy
   are clean after a forced recheck (the earlier warnings matched an
   intermediate file state already fixed in the first pass, where
   `native_available`'s `Option<bool>.clone()` became a deref-copy).

@@ -1,7 +1,7 @@
 # app-check status
 
 Area: crates/nsh-firebase-app-check (Rust client) +
-packages/nsh-firebase/src/app-check (TypeScript facade) + their headless
+tsx/app-check (TypeScript facade) + their headless
 tests. The native handler itself belongs to native-ios / native-android;
 this area is the contract they implement.
 
@@ -83,11 +83,11 @@ here, owned by the native areas' device phase.
   (`nsh.firebase.app-check.{app}`, `{v, token, expiresAtMs}` — either
   tier restores the other's record); wire + error modules with unit
   tests.
-- `packages/nsh-firebase/src/app-check` — the same facade in TypeScript
+- `tsx/app-check` — the same facade in TypeScript
   (`AppCheck`, `getAppCheck(app?, options?)`, same codes, same messages,
   same cache record), tier decided by `app.tier.kind` (native routes the
   handler; pure exchanges), store over `nsh/storage` by default.
-- `packages/nsh-firebase/tests/app-check-app.tsx` +
+- `examples/tsx-app/tests/app-check-app.tsx` +
   `tests/app-check.test.tsx` — the exercise UI and 13 headless tests
   (listed below).
 - `crates/nsh-firebase-app-check/tests/app_check.rs` — 5 integration
@@ -132,7 +132,7 @@ here, owned by the native areas' device phase.
   `send`/`join_url` in crates/nsh-firebase-core (this repo), the test
   harness (`open` options `clock/network/storage/host`,
   `app.requests`/`app.storage`/`app.host.calls`, `StubRequest.headers`,
-  `clock.setSystemTime`) in packages/nsh-firebase/tests/.nsh/types/nsh/
+  `clock.setSystemTime`) in examples/tsx-app/tests/.nsh/types/nsh/
   test.d.ts, `Storage`/`mount`/`signal`/`Text`/`View` from the TSX side
   of sibling areas (auth store.ts, analytics-app.tsx), and the exchange
   shapes from the firebase-js-sdk source + REST reference above.
@@ -158,7 +158,7 @@ One line outside this area's files: the App Check row of the tier table
 in docs/research.md (§4), rewritten from "pure tier = disabled with a
 clear error" to the honest debug-exchange row above. Nothing else
 outside crates/nsh-firebase-app-check/**,
-packages/nsh-firebase/src/app-check/**,
-packages/nsh-firebase/tests/app-check-app.tsx,
-packages/nsh-firebase/tests/app-check.test.tsx, docs/status/app-check.md
+tsx/app-check/**,
+examples/tsx-app/tests/app-check-app.tsx,
+examples/tsx-app/tests/app-check.test.tsx, docs/status/app-check.md
 and docs/evidence/app-check/ was touched.

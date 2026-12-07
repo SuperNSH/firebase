@@ -176,7 +176,7 @@ The body is plain text, not JSON, so the SDK's `response.json()` fails,
     on NaN inputs.
 - `scripts/test-emulator.sh` already lists
   `crates/nsh-firebase-functions/tests/emulator_functions.rs` and
-  `packages/nsh-firebase/tests/emulator/functions.sandbox.test.tsx` in
+  `examples/tsx-app/tests/emulator/functions.sandbox.test.tsx` in
   its run loop, and installs `emulator/functions/node_modules` first.
 
 Consequently the sandbox URL for every call is

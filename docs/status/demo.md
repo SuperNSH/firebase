@@ -1,6 +1,6 @@
 # demo
 
-The demo area: `examples/demo` (TSX app) and `examples/demo-rs` (Rust app), one screen per
+The demo area: `examples/demo` (TSX app) and `examples/rust-app` (Rust app), one screen per
 product over the landed nsh-firebase libraries. Pass one built the shell; pass two (this
 pass) replaced the placeholders with real screens and tests.
 
@@ -14,7 +14,7 @@ pass) replaced the placeholders with real screens and tests.
   Product metadata is `src/products.ts`; the product clients live in `src/firebase.ts` (core's
   `demoOptions`, one instance per product at module level). Libraries linked through
   `node_modules` symlinks (`nsh-firebase`, `nsh-query`, `nsh-form`).
-- `examples/demo-rs`: Rust app (`dev.nsh.demo-rs`, `"rust": ".", "root": "App"`), same routes.
+- `examples/rust-app`: Rust app (`dev.nsh.rust-app`, `"rust": ".", "root": "App"`), same routes.
   `src/nav.rs` (Route enum, global routes signal), `src/ui.rs` (`app_button`, `index_row`,
   `app_progress`; tokens only), `src/firebase.rs` (demo clients over `FirebaseOptions::demo`;
   the database's `WholeBodyStream` stands in for an embedding host's stream transport, as
@@ -49,8 +49,8 @@ pass) replaced the placeholders with real screens and tests.
 ## Done / verified
 
 - TSX gate: `bash scripts/test-demo.sh` passes (nsh check clean; nsh build without
-  warnings; `tests/demo.test.tsx` 9/9; `cargo test -p demo-rs` 8/8). 2026-11-07.
-- `bash scripts/gate-crate.sh demo-rs` passes: fmt --check, clippy --all-targets
+  warnings; `tests/demo.test.tsx` 9/9; `cargo test` in `examples/rust-app` 8/8). 2026-11-07.
+- `bash scripts/gate-crate.sh rust-app` passes: fmt --check, clippy --all-targets
   -D warnings (clean once the perf area's `clone_on_copy` landed its fix), test 8/8.
 - Headless tests drive the real UIs on a manual clock with stubbed network and host: nav
   (6 routes), auth validation + stubbed sign-in + server error on its field, database live

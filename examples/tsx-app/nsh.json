@@ -1,0 +1,23 @@
+{
+  "name": "nsh-firebase tsx",
+  "id": "dev.nsh.firebase.tests",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "127.0.0.1",
+        "firebaseinstallations.googleapis.com"
+      ]
+    },
+    "host": [
+      "firebase.*"
+    ]
+  },
+  "dependencies": {
+    "nsh-firebase": {
+      "path": "../../tsx"
+    }
+  }
+}

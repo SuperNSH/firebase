@@ -36,7 +36,7 @@ no-push rule is superseded by that instruction for this repository).
 passes `rust-gate` (fmt + clippy `-D warnings` + tests, linux),
 `packages` (every area's TSX gate), `emulator` (the full demo-nsh
 sandbox suite against the Firebase emulator suite plus the collector),
-`demo` (demo TSX gates + the demo-rs crate gate), `clean-proof` (fresh
+`demo` (demo TSX gates + the rust-app crate gate), `clean-proof` (fresh
 clone, `bun install`, one command) and `host-android` (the BoM module
 and host app assemble). The macOS `host-ios` build gate runs on macOS
 hosted runners now and is green on every push (the earlier org-level
@@ -58,7 +58,7 @@ Nothing here is carried from the older sections.
 | `cargo clippy --all-targets -- -D warnings` | exit 0 |
 | `cargo test` | exit 0: 395 passed, 0 failed, 5 ignored (the 5 are the emulator-only tests, run below) |
 | `bash scripts/test-packages.sh` (nsh check, warning-gated nsh build, nsh test per area) | exit 0: 144 tests passed, 0 failed; log `docs/evidence/core/packages-gate-0.6.0.log`. The `monitor` pair prints SKIPPED: its tests live in `perf.test.tsx` |
-| `bash scripts/test-demo.sh` (demo nsh check/build/test + `cargo test -p demo-rs`) | exit 0: 11 TSX tests, 8 Rust tests; log `docs/evidence/demo/demo-gate-0.6.0.log` |
+| `bash scripts/test-demo.sh` (demo nsh check/build/test + `cargo test` in `examples/rust-app`) | exit 0: 11 TSX tests, 8 Rust tests; log `docs/evidence/demo/demo-gate-0.6.0.log` |
 | `cargo check -p nsh-firebase-perf --target aarch64-apple-ios / aarch64-linux-android` | exit 0 both; wasm32-unknown-unknown also exit 0 |
 | `bash scripts/test-emulator.sh` against the demo-nsh suite + collector | exit 0: 5 Rust sandbox tests (auth, database, storage, firestore, functions), 7 TSX sandbox files; log `docs/evidence/core/test-emulator-0.6.0.log` |
 | `bash scripts/check-evidence.sh` | "evidence manifest complete" |
@@ -398,7 +398,7 @@ constraint. It was run on 2026-11-19: `native-ios/monitor-phone.png` and
 ### 8. ERR_ACCESS_DENIED — PASS
 
 Revoking network capabilities yields the clear, mapped error through the
-facade: `packages/nsh-firebase/tests/core.test.tsx` (headless, the stub
+facade: `examples/tsx-app/tests/core.test.tsx` (headless, the stub
 route for the denied host never answers, error shown as
 `core/access-denied (ERR_ACCESS_DENIED)`) and the
 `crates/nsh-firebase-core` tests, plus a run on the real macOS target

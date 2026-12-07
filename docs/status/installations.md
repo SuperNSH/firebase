@@ -1,7 +1,7 @@
 # installations status
 
 Area: crates/nsh-firebase-installations (Rust) +
-packages/nsh-firebase/src/installations (TypeScript) + their headless
+tsx/installations (TypeScript) + their headless
 tests. Pure tier over the Installations REST, plus the native tier's
 routing; the native handlers themselves belong to native-ios /
 native-android, and this facade is the contract they implement.
@@ -77,7 +77,7 @@ a GET with an authVersion header).
   REST. No delete: the contract carries no delete handler, and the
   references' REST `DELETE .../installations/{fid}` is declared out of
   scope in the crate docs.
-- `packages/nsh-firebase/src/installations` — the same behavior name
+- `tsx/installations` — the same behavior name
   for name in TypeScript: `index.ts` (`Installations`,
   `getInstallations()` memoized per app, awaiting the async restore in
   every flow; `restored()` replaces the Rust `restore_ready()` because
@@ -105,7 +105,7 @@ a GET with an authVersion header).
   project 403 mapping to the clear `installations/request-failed`
   message with nothing persisted; 500 → `installations/internal-error`;
   transport failure → `core/network`.
-- `packages/nsh-firebase/tests/installations-app.tsx` +
+- `examples/tsx-app/tests/installations-app.tsx` +
   `tests/installations.test.tsx` — the exercise UI and 8 headless tests
   mirroring the Rust set, plus `app.host.calls()` pinning the native
   wire (names and `null` args), `app.requests()` pinning the REST wire,

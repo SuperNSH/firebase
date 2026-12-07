@@ -1,7 +1,7 @@
 # crashlytics status
 
 Area: crates/nsh-firebase-crashlytics (Rust facade) +
-packages/nsh-firebase/src/crashlytics (TypeScript facade) + their
+tsx/crashlytics (TypeScript facade) + their
 headless tests. The native handlers themselves belong to native-ios /
 native-android; this facade is the contract they implement.
 
@@ -81,21 +81,21 @@ that. So:
   the product-scoped stable code (not `core/unavailable`: every
   degradable product reports the shared code, Crashlytics refuses with
   its own).
-- `packages/nsh-firebase/src/crashlytics/index.ts` — the same facade in
+- `tsx/crashlytics/index.ts` — the same facade in
   TypeScript over the app's tier (`getCrashlytics()` wraps
   `getApp().tier`), same names, same shapes, same pure-tier code and
   message, same validation rule, same missing-flag host error.
-- `packages/nsh-firebase/src/crashlytics/app.tsx` + `nsh.json` — the
+- `tsx/crashlytics/app.tsx` + `nsh.json` — the
   tests' entry; this directory's nsh.json grants
   `capabilities.host: ["firebase.*"]` (same 0.4.0 mechanics as
   messaging: nsh reads the nsh.json next to the entry and grants host
   functions never without a declaration; the facade's tier decision is
   independent of the declaration — a run without host options exercises
   the pure tier genuinely).
-- `packages/nsh-firebase/tests/crashlytics-app.tsx` — the exercise UI:
+- `examples/tsx-app/tests/crashlytics-app.tsx` — the exercise UI:
   every facade call on a button, errors shown with stable code, native
   code and message.
-- `packages/nsh-firebase/tests/crashlytics.test.tsx` — 6 headless tests
+- `examples/tsx-app/tests/crashlytics.test.tsx` — 6 headless tests
   on a manual clock: native routing of all six calls with the wire
   names and args asserted via `app.host.calls()` (including
   `setAttributes` expanding to per-key calls in order, the stack riding
@@ -127,16 +127,16 @@ that. So:
 
 - Nothing was run: battery mode, no cargo/nsh/bun. CI runs first; the
   commands are `bash scripts/gate-crate.sh nsh-firebase-crashlytics`
-  and `bash scripts/gate-tsx.sh src/crashlytics/app.tsx
-  tests/crashlytics.test.tsx` (from packages/nsh-firebase).
+  and `bash scripts/gate-tsx.sh tests/crashlytics-entry.tsx
+  tests/crashlytics.test.tsx` (from `examples/tsx-app`).
 
   CI run: <pending>
 - Read-verified API names, every one against current source, not docs:
   `FirebaseError` code/message/nativeCode and `CODES.invalidArgument`/
   `hostError`/`unavailable` plus `toFirebaseError`'s `ERR_*` mapping
-  (packages/nsh-firebase/src/core/error.ts); `FirebaseTier.kind/call`
-  and `PureTier`'s rejection (src/core/tier.ts); `getApp().tier` /
-  `initializeApp` / `demoOptions` (src/core/app.ts, options.ts, and
+  (tsx/core/error.ts); `FirebaseTier.kind/call`
+  and `PureTier`'s rejection (tsx/core/tier.ts); `getApp().tier` /
+  `initializeApp` / `demoOptions` (tsx/core/app.ts, tsx/core/options.ts, and
   their use in tests/messaging-app.tsx); the Rust
   `FirebaseHost::available/call`, `NativeHost`, `PureHost`,
   `FirebaseError::from_host_code` and the pub error constants

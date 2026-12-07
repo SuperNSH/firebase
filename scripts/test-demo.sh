@@ -20,4 +20,5 @@ else
   echo "SKIPPED examples/demo App.tsx (stub until the demo area lands)"
 fi
 
-cargo test -p demo-rs
+cd "$ROOT/examples/rust-app"
+cargo test

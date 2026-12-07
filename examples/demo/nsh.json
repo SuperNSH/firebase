@@ -1,8 +1,9 @@
 {
-  "name": "Firebase Demo",
-  "id": "dev.nsh.demo",
+  "name": "Firebase demo",
+  "id": "dev.supernsh.firebase.demo",
   "version": "0.1.0",
   "build": 1,
+  "entry": "App.tsx",
   "appearance": "system",
   "theme": "theme.json",
   "capabilities": {
@@ -10,5 +11,8 @@
       "hosts": ["127.0.0.1"]
     },
     "host": ["firebase.*"]
+  },
+  "dependencies": {
+    "nsh-firebase": { "path": "../../tsx" }
   }
 }

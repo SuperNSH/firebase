@@ -11,7 +11,7 @@ settings:
   base:
     SWIFT_VERSION: "5.10"
     ARCHS: arm64
-    NSH_EMBED_IOS: $(SRCROOT)/../../.nsh-embed/0.8.0/ios
+    NSH_EMBED_IOS: $(SRCROOT)/../../.nsh-embed/0.8.1/ios
 targets:
   NshFirebaseHost:
     type: application

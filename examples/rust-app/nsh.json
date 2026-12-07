@@ -1,0 +1,17 @@
+{
+  "name": "Firebase demo (Rust)",
+  "id": "dev.supernsh.firebase.rust",
+  "version": "0.1.0",
+  "build": 1,
+  "appearance": "system",
+  "theme": "theme.json",
+  "rust": ".",
+  "root": "App",
+  "capabilities": {
+    "windows": true,
+    "network": {
+      "hosts": ["127.0.0.1"]
+    },
+    "host": ["firebase.*"]
+  }
+}

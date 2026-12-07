@@ -171,7 +171,7 @@ it came from. Companion file: `docs/upstream-issues.md` (nsh-query / nsh-form).
   `pigeons/messages.dart`), and `firebase_x_web` (the web build over the JS
   SDK), e.g. `firebase_database/firebase_database_platform_interface/lib/src/`
   holds `method_channel/`, `pigeon/`, `query_modifiers.dart`,
-  `server_value.dart`, `transaction.dart`. Take: our `packages/nsh-firebase`
+  `server_value.dart`, `transaction.dart`. Take: our `tsx`
   with subpath exports is the same idea at smaller scale: one shared core per
   product, per-target adapters behind it (pure REST transport vs native host
   facade), web included in the pure tier.

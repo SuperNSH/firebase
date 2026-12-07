@@ -20,7 +20,7 @@ for pair in "nsh-firebase-auth emulator_auth" "nsh-firebase-database emulator_da
   fi
 done
 
-cd packages/nsh-firebase
+cd examples/tsx-app
 for file in tests/emulator/auth.sandbox.test.tsx tests/emulator/database.sandbox.test.tsx tests/emulator/storage.sandbox.test.tsx tests/emulator/firestore.sandbox.test.tsx; do
   if [ -f "$file" ]; then
     nsh test "$file"

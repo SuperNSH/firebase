@@ -2,7 +2,7 @@
 
 Realtime Database over the documented REST surface, with live listeners
 on Server-Sent Events, in Rust (`crates/nsh-firebase-database`) and
-TypeScript (`packages/nsh-firebase/src/database`), same behavior name
+TypeScript (`tsx/database`), same behavior name
 for name (`r#ref`/`ref`, `on_value`/`onValue`).
 
 ## Done
@@ -131,7 +131,7 @@ engine marshals `FetchEvent`s onto the engine thread — that is what its
   a blocking request over `nsh_engine::net::network()` — writes the
   watched path, arriving live over the emulator's real SSE stream;
   `docs/evidence/database/rust-sandbox.log`) and
-  `packages/nsh-firebase/tests/emulator/database.sandbox.test.tsx`
+  `examples/tsx-app/tests/emulator/database.sandbox.test.tsx`
   (`network: "live"`; the second client is a second app instance whose
   `write-watch` button writes the watched path — the test file itself
   has no network stack; `docs/evidence/database/tsx-sandbox.log`).

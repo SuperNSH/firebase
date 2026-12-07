@@ -27,7 +27,7 @@ against the firebase-js-sdk storage layer and the live emulator).
   (`alt=media`), `download_url` (the first `downloadTokens` entry),
   `get_metadata`/`update_metadata` (PATCH of the writable mappings only),
   `list` (prefix + `delimiter=/` + pageToken/maxResults), `delete`).
-- `packages/nsh-firebase/src/storage`: `wire.ts`, `storage.ts`,
+- `tsx/storage`: `wire.ts`, `storage.ts`,
   `upload.ts`, `index.ts` — the same behavior name for name (TS
   shape: `new FirebaseStorage(app)`, `storage.ref(path)`,
   `ref.upload(bytes, metadata?)` -> `UploadTask` with `progress` signal,
@@ -57,7 +57,7 @@ against the firebase-js-sdk storage layer and the live emulator).
   (`#[ignore = "sandbox: needs emulator suite"]`, run by
   `scripts/test-emulator.sh` with `--ignored`, live network through
   `UreqNetwork`, manual clock) and TS
-  `packages/nsh-firebase/tests/emulator/storage.sandbox.test.tsx`
+  `examples/tsx-app/tests/emulator/storage.sandbox.test.tsx`
   (`network: "live"`): upload a 36-byte fixture with progress events,
   read its download URL, download and compare the bytes, list it under
   its parent prefix, delete it, and see the follow-up download fail as

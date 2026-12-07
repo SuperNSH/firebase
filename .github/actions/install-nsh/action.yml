@@ -1,4 +1,4 @@
-name: Install nsh 0.8.0
+name: Install nsh 0.8.1
 runs:
   using: composite
   steps:
@@ -6,7 +6,7 @@ runs:
       if: runner.os != 'Windows'
       shell: bash
       env:
-        NSH_VERSION: v0.8.0
+        NSH_VERSION: v0.8.1
       run: |
         curl -fsSL https://nsh.dev/install.sh | sh
         echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
@@ -16,7 +16,7 @@ runs:
       if: runner.os == 'Windows'
       shell: pwsh
       env:
-        NSH_VERSION: v0.8.0
+        NSH_VERSION: v0.8.1
       run: |
         irm https://nsh.dev/install.ps1 | iex
         "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
