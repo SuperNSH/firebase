@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-PKG="$ROOT/packages/nsh-firebase"
+PKG="$ROOT/examples/tsx-app"
 
 run_pair() {
   local entry="$1" testfile="$2"

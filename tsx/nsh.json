@@ -1,0 +1,22 @@
+{
+  "name": "nsh-firebase",
+  "version": "0.1.0",
+  "nsh": ">=0.8.1",
+  "exports": {
+    "nsh-firebase": "index.ts",
+    "nsh-firebase/core": "core/index.ts",
+    "nsh-firebase/auth": "auth/index.ts",
+    "nsh-firebase/database": "database/index.ts",
+    "nsh-firebase/storage": "storage/index.ts",
+    "nsh-firebase/messaging": "messaging/index.ts",
+    "nsh-firebase/analytics": "analytics/index.ts",
+    "nsh-firebase/perf": "perf/index.ts",
+    "nsh-firebase/monitor": "monitor/index.ts",
+    "nsh-firebase/firestore": "firestore/index.ts",
+    "nsh-firebase/remote-config": "remote-config/index.ts",
+    "nsh-firebase/crashlytics": "crashlytics/index.ts",
+    "nsh-firebase/installations": "installations/index.ts",
+    "nsh-firebase/app-check": "app-check/index.ts",
+    "nsh-firebase/functions": "functions/index.ts"
+  }
+}

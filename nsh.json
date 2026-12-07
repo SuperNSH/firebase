@@ -1,0 +1,20 @@
+{
+  "nsh": ">=0.8.1",
+  "exports": {
+    "nsh-firebase": "tsx/index.ts",
+    "nsh-firebase/core": "tsx/core/index.ts",
+    "nsh-firebase/auth": "tsx/auth/index.ts",
+    "nsh-firebase/database": "tsx/database/index.ts",
+    "nsh-firebase/storage": "tsx/storage/index.ts",
+    "nsh-firebase/messaging": "tsx/messaging/index.ts",
+    "nsh-firebase/analytics": "tsx/analytics/index.ts",
+    "nsh-firebase/perf": "tsx/perf/index.ts",
+    "nsh-firebase/monitor": "tsx/monitor/index.ts",
+    "nsh-firebase/firestore": "tsx/firestore/index.ts",
+    "nsh-firebase/remote-config": "tsx/remote-config/index.ts",
+    "nsh-firebase/crashlytics": "tsx/crashlytics/index.ts",
+    "nsh-firebase/installations": "tsx/installations/index.ts",
+    "nsh-firebase/app-check": "tsx/app-check/index.ts",
+    "nsh-firebase/functions": "tsx/functions/index.ts"
+  }
+}
