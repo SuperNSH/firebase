@@ -1,6 +1,6 @@
 {
-  "name": "Firebase Demo Rust",
-  "id": "dev.nsh.demo-rs",
+  "name": "Firebase demo (Rust)",
+  "id": "dev.supernsh.firebase.rust",
   "version": "0.1.0",
   "build": 1,
   "appearance": "system",

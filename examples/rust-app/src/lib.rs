@@ -6,7 +6,7 @@ mod ui;
 use nsh_base::theme;
 use nsh_core::{element::desktop::window as app_window, prelude::*};
 
-#[native_module("demo/native")]
+#[native_module("rust-app/native")]
 fn native(registry: &mut Registry) {
     registry.register::<App>();
 }

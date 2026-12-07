@@ -7,7 +7,8 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 readme = "../../README.md"
-keywords = ["nsh", "firebase", "auth", "identity-toolkit"]
+keywords = ["nshm", "nsh", "firebase", "auth", "identity-toolkit"]
+include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
 nsh-core = { workspace = true }

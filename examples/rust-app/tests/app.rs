@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use demo_rs::App;
+use rust_app::App;
 use nsh_core::platform::{HttpBody, HttpRequest};
 use nsh_engine::{Clock, EngineConfig, Root};
 use nsh_testing::{Headless, StubHandler, StubNetwork, StubReply, StubResponse, StubRoute};
