@@ -6,11 +6,18 @@
   "entry": "App.tsx",
   "capabilities": {
     "network": {
-      "hosts": ["127.0.0.1"]
+      "hosts": [
+        "127.0.0.1",
+        "firebaseinstallations.googleapis.com"
+      ]
     },
-    "host": ["firebase.*"]
+    "host": [
+      "firebase.*"
+    ]
   },
   "dependencies": {
-    "nsh-firebase": { "path": "../../tsx" }
+    "nsh-firebase": {
+      "path": "../../tsx"
+    }
   }
 }
