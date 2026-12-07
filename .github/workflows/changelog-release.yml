@@ -54,7 +54,6 @@ jobs:
             echo "should_publish=$should_publish"
           } | tee -a "$GITHUB_OUTPUT"
 
-      - uses: ./.github/actions/setup-siblings
       - name: Bump, tag and push
         if: steps.plan.outputs.tagged == 'false'
         env:

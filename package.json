@@ -12,7 +12,8 @@
     "test:demo": "bash scripts/test-demo.sh",
     "gate:rust": "bash scripts/gate-workspace.sh",
     "gate:ts": "bash scripts/test-packages.sh",
-    "check:evidence": "bash scripts/check-evidence.sh"
+    "check:evidence": "bash scripts/check-evidence.sh",
+    "check:nsh-add": "bash scripts/check-nsh-add.sh"
   },
   "devDependencies": {
     "firebase-tools": "^14.0.0"
