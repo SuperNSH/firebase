@@ -17,7 +17,6 @@ nsh-firebase-storage = { path = "../../crates/nsh-firebase-storage" }
 nsh-firebase-messaging = { path = "../../crates/nsh-firebase-messaging" }
 nsh-firebase-analytics = { path = "../../crates/nsh-firebase-analytics" }
 nsh-firebase-perf = { path = "../../crates/nsh-firebase-perf" }
-nsh-form = { path = "../../../nsh-form/crates/nsh-form" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.8.1", default-features = false }

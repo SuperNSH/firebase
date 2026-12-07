@@ -143,8 +143,6 @@ Other scripts: `bun run gate:rust`, `bun run test:packages`, `bun run test:demo`
 - **Demo**, on `master` only: all nine targets, then the `latest` release and Pages are replaced.
 - **Emulator**, **clean-proof**, **host-ios**, **host-android**, and the demo tests are kept as repository-specific jobs.
 
-The Rust example path-depends on a sibling `nsh-form` checkout at `../nsh-form` (from the repository's parent directory); CI clones it at the pinned commit.
-
 Nothing builds on a developer's machine. Compile, test, and package in CI, and read the results with `gh run`.
 
 ## Documentation

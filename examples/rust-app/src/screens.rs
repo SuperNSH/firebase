@@ -3,10 +3,8 @@ use std::sync::Arc;
 use nsh_base::{input, nav_page, nav_stack, theme};
 use nsh_core::{element::AnyElement, prelude::*};
 use nsh_firebase_auth::{Auth, AuthUser};
-use nsh_firebase_core::FirebaseError;
 use nsh_firebase_database::ListenSignals;
 use nsh_firebase_storage::{FirebaseStorage, UploadTask};
-use nsh_form::{BindField, SubmitError, field, rules, use_form};
 use serde_json::json;
 
 use crate::firebase;
@@ -117,51 +115,71 @@ fn user_line(user: Option<AuthUser>) -> String {
     }
 }
 
-fn submit_error(error: &FirebaseError) -> SubmitError {
-    match error.code.as_str() {
-        "auth/user-not-found" | "auth/email-already-in-use" => {
-            SubmitError::field("email", error.message.clone())
-        }
-        "auth/wrong-password" | "auth/invalid-credential" | "auth/weak-password" => {
-            SubmitError::field("password", error.message.clone())
-        }
-        _ => SubmitError::form(format!("{}: {}", error.code, error.message)),
-    }
-}
-
 fn submit_with(
     auth: Arc<Auth>,
-    form: nsh_form::Form<SignIn>,
+    email: Signal<String>,
+    password: Signal<String>,
+    email_error: Signal<String>,
+    password_error: Signal<String>,
+    form_error: Signal<String>,
     mode: Signal<&'static str>,
     next: &'static str,
 ) -> impl Fn() + 'static {
     move || {
+        let email_value = email.get_untracked();
+        let password_value = password.get_untracked();
+        let email_invalid = if email_value.trim().is_empty() {
+            Some("Enter your email.")
+        } else if !email_value.contains('@') {
+            Some("That is not an email address.")
+        } else {
+            None
+        };
+        let password_invalid = if password_value.is_empty() {
+            Some("Enter your password.")
+        } else if password_value.len() < 8 {
+            Some("Use at least 8 characters.")
+        } else {
+            None
+        };
+        email_error.set(email_invalid.unwrap_or_default().to_owned());
+        password_error.set(password_invalid.unwrap_or_default().to_owned());
+        form_error.set(String::new());
+        if email_invalid.is_some() || password_invalid.is_some() {
+            return;
+        }
         mode.set(next);
         let auth = Arc::clone(&auth);
-        form.submit(move |values: SignIn| {
-            let (auth, mode) = (Arc::clone(&auth), mode);
-            async move {
-                let outcome = if mode.get_untracked() == "signup" {
-                    auth.create_user_with_email_and_password(&values.email, &values.password)
-                        .await
-                } else {
-                    auth.sign_in_with_email_and_password(&values.email, &values.password)
-                        .await
-                };
-                outcome.map(|_| ()).map_err(|error| submit_error(&error))
+        spawn(async move {
+            let outcome = if next == "signup" {
+                auth.create_user_with_email_and_password(&email_value, &password_value)
+                    .await
+            } else {
+                auth.sign_in_with_email_and_password(&email_value, &password_value)
+                    .await
+            };
+            if let Err(error) = outcome {
+                let message = error.message.clone();
+                match error.code.as_str() {
+                    "auth/user-not-found" | "auth/email-already-in-use" => {
+                        email_error.set(message);
+                    }
+                    "auth/wrong-password" | "auth/invalid-credential" | "auth/weak-password" => {
+                        password_error.set(message);
+                    }
+                    code => form_error.set(format!("{code}: {message}")),
+                }
             }
         });
     }
 }
 
 pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
-    let form = use_form(SignIn::default());
-    let email = field!(form, email)
-        .rule(rules::required("Enter your email."))
-        .rule(rules::email("That is not an email address."));
-    let password = field!(form, password)
-        .rule(rules::required("Enter your password."))
-        .rule(rules::min_length(8, "Use at least 8 characters."));
+    let email = signal(String::new());
+    let password = signal(String::new());
+    let email_error = signal(String::new());
+    let password_error = signal(String::new());
+    let form_error = signal(String::new());
     let mode = signal("signin");
     let user_text_auth = Arc::clone(&auth);
     let signed_in = computed({
@@ -205,14 +223,14 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
                                         .text_color(move || theme().foreground),
                                 )
                                 .child(
-                                    email.bind(
-                                        input()
-                                            .test_id("auth-email")
-                                            .placeholder("you@example.test"),
-                                    ),
+                                    input()
+                                        .test_id("auth-email")
+                                        .placeholder("you@example.test")
+                                        .value(move || email.get())
+                                        .on_change(move |text: &str| email.set(text.to_owned())),
                                 )
                                 .child(
-                                    text(move || email.error().unwrap_or_default())
+                                    text(move || email_error.get())
                                         .test_id("auth-email-error")
                                         .text_sm()
                                         .text_color(move || theme().destructive),
@@ -228,17 +246,21 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
                                         .text_color(move || theme().foreground),
                                 )
                                 .child(
-                                    password.bind(input().test_id("auth-password").masked(true))
+                                    input()
+                                        .test_id("auth-password")
+                                        .masked(true)
+                                        .value(move || password.get())
+                                        .on_change(move |text: &str| password.set(text.to_owned())),
                                 )
                                 .child(
-                                    text(move || password.error().unwrap_or_default())
+                                    text(move || password_error.get())
                                         .test_id("auth-password-error")
                                         .text_sm()
                                         .text_color(move || theme().destructive),
                                 ),
                         )
                         .child(
-                            text(move || form.error().unwrap_or_default())
+                            text(move || form_error.get())
                                 .test_id("auth-form-error")
                                 .text_sm()
                                 .text_color(move || theme().destructive),
@@ -251,13 +273,31 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
                                     "Sign in",
                                     ui::Variant::Primary,
                                     || false,
-                                    submit_with(Arc::clone(&auth), form, mode, "signin"),
+                                    submit_with(
+                                        Arc::clone(&auth),
+                                        email,
+                                        password,
+                                        email_error,
+                                        password_error,
+                                        form_error,
+                                        mode,
+                                        "signin",
+                                    ),
                                 ))
                                 .child(ui::app_button(
                                     "Create account",
                                     ui::Variant::Outline,
                                     || false,
-                                    submit_with(Arc::clone(&auth), form, mode, "signup"),
+                                    submit_with(
+                                        Arc::clone(&auth),
+                                        email,
+                                        password,
+                                        email_error,
+                                        password_error,
+                                        form_error,
+                                        mode,
+                                        "signup",
+                                    ),
                                 )),
                         ),
                 ),
