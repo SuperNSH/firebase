@@ -7,8 +7,8 @@ replace wholesale.
 ## Done
 
 - Workspace `Cargo.toml` with all 14 members (12 `nsh-firebase-*` crates,
-  `nsh-firebase-core`, `examples/demo-rs` with package name exactly
-  `demo-rs`), shared `[workspace.dependencies]` (`nsh-core = "0.4.0"`,
+  `nsh-firebase-core`, `examples/rust-app` with package name exactly
+  `rust-app`), shared `[workspace.dependencies]` (`nsh-core = "0.4.0"`,
   `nsh-engine`, `nsh-testing`, `serde_json`, path deps between the
   firebase crates) and a shared release profile.
 - `crates/nsh-firebase-core`: options and demo defaults (projectId
@@ -23,13 +23,11 @@ replace wholesale.
   `PureHost`), and the pure-tier transports (`send` over the engine's
   `fetch`, `join_url`, `socket_request` for the platform WebSocket
   transport).
-- `packages/nsh-firebase`: package.json with the full exports map, tsconfig,
-  `nsh.json` (`id dev.nsh.firebase`, capabilities: network hosts
-  `["127.0.0.1"]`, host `["firebase.*"]`), App.tsx mounting the core
-  exercise UI, `src/index.ts` re-exporting core only, 13 `src/<area>/index.ts`
-  stubs (`export {};`), and `src/core/` (options, error, bus, app, tier,
-  http) mirroring the Rust crate name for name.
-- `tests/core-app.tsx` + `tests/core.test.tsx`: headless UI tests on a
+- `tsx`: the TSX package. `tsx/nsh.json` is its TSX-only nshm manifest with
+  the 15 exports; the root `nsh.json` is the repository export map.
+  `tsx/index.ts` re-exports core, and `tsx/core/` (options, error, bus, app,
+  tier, http) mirrors the Rust crate name for name.
+- `examples/tsx-app/tests/core-app.tsx` + `core.test.tsx`: headless UI tests on a
   manual clock with stubbed network covering init/config, the pure-tier
   fetch, host-call resolution and failure mapping, bus fan-out/off, and the
   criterion-8 test (undeclared network host refused with a clear
@@ -50,7 +48,7 @@ replace wholesale.
   probe-emulator.sh, check-evidence.sh.
 - Root `package.json` (bun) with firebase-tools 14.27.0 installed via
   `bun install`; scripts `emulator:start`, `test:emulator`, `test:packages`,
-  `test:demo`, `gate:rust`, `gate:ts`.
+  `test:demo`, `gate:rust`, `gate:ts`, `check:nsh-add`.
 - `emulator/`: firebase.json (auth 19099, database 19000, storage 19199,
   hub 14400, UI disabled, storage bucket `demo-nsh.firebasestorage.app`),
   .firebaserc, permissive database/storage rules (sandbox-only, see
@@ -63,14 +61,14 @@ replace wholesale.
   StubNetwork; the unit tests cover from_config — including a JSON float
   port and an explicit null host — and post; the UI drives post through
   native and pure paths).
-- `bash scripts/gate-tsx.sh tests/core-app.tsx tests/core.test.tsx` — pass
+- `bash scripts/gate-tsx.sh tests/core-app.tsx tests/core.test.tsx` from `examples/tsx-app` — pass
   (`nsh check`, warning-gated `nsh build`, 6/6 headless tests, including
   the host-side refusals (ping-denied, post-denied) the runtime itself
   returns, the config-document test, and the fetch through `joinUrl` with
   a trailing-slash base).
 - `bash scripts/gate-workspace.sh` — pass for all 14 crates (fmt, clippy,
   test).
-- `cargo metadata --format-version 1 --no-deps` — 14 members, `demo-rs`
+- `cargo metadata --format-version 1 --no-deps` — 14 members, `rust-app`
   named exactly.
 - `bash scripts/probe-emulator.sh` — pass: the suite is up and detached
   (`emulator/emulator.pid` 38135, log `emulator/emulator.log`): auth

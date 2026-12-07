@@ -39,7 +39,7 @@ implemented).
 - Native handler contract (coordinator-fixed):
   - firebase.functions.call({name, data?}) -> {result} (region/host
     from config; the emulator serves 127.0.0.1:15001)
-- `packages/nsh-firebase/src/functions`: `wire.ts`, `functions.ts`,
+- `tsx/functions`: `wire.ts`, `functions.ts`,
   `index.ts` — the same behavior name for name (TS shape:
   `new Functions(app, config?)`, `functions.httpsCallable(name)(data?)`
   or `functions.call(name, data?)`, `withAuth`,
@@ -71,8 +71,8 @@ implemented).
   (`#[ignore = "sandbox: needs emulator suite"]`, run by
   `scripts/test-emulator.sh` with `--ignored`, live network through
   `UreqNetwork` to 127.0.0.1:15001 only, manual clock) and TS
-  `packages/nsh-firebase/tests/emulator/functions.sandbox.test.tsx`
-  (`network: "live"`, granted by `tests/nsh.json`'s 127.0.0.1 hosts):
+  `examples/tsx-app/tests/emulator/functions.sandbox.test.tsx`
+  (`network: "live"`, granted by `examples/tsx-app/nsh.json`'s 127.0.0.1 hosts):
   call `ping` with data and assert the echo `{pong: true, sent}`,
   call `add` and assert `{sum: 5}`, call `missing` and assert
   `functions/not-found` — each summary asserted as one exact line, so

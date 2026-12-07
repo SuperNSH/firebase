@@ -30,7 +30,7 @@ On the wire: `setDefaults` carries `{"map": <defaults>}`, `get` carries
 `{"key": <key>}`, `getDefaults` and `fetchAndActivate` carry no
 arguments; a malformed answer is a `core/host-error`. Both the crate
 docs (`crates/nsh-firebase-remote-config/src/lib.rs`) and the TS module
-(`packages/nsh-firebase/src/remote-config/client.ts`) state the same
+(`tsx/remote-config/client.ts`) state the same
 shapes, and the tests assert them exactly.
 
 ## Done
@@ -96,7 +96,7 @@ Same behavior in Rust and TypeScript, mirroring name for name:
   - Codes (`codes.rs`): `remote-config/unavailable`,
     `remote-config/invalid-template`; argument validation keeps the
     package-wide `core/invalid-argument`.
-- `packages/nsh-firebase/src/remote-config` (`index.ts`, `types.ts`,
+- `tsx/remote-config` (`index.ts`, `types.ts`,
   `codes.ts`, `template.ts`, `client.ts`): the same rules. `RemoteConfig`
   (pure, async API over the same surface), `NativeRemoteConfig`
   (`tier.call` per the contract), `getRemoteConfig(app?, config?)`

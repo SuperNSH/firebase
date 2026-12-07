@@ -2,7 +2,7 @@
 
 For someone who knows `@react-native-firebase/*`: where every call you
 know lives in nsh-firebase, in TypeScript (subpath imports from
-`packages/nsh-firebase`) and in Rust (the `nsh-firebase-*` crates). RNFB
+`tsx`) and in Rust (the `nsh-firebase-*` crates). RNFB
 names below are read from the pinned reference at
 `~/fo/.refs/react-native-firebase/packages/<product>/lib/`.
 
@@ -215,5 +215,5 @@ codes in Rust and TypeScript):
 
 Criterion 8's proof: revoke the network capability and every facade call
 rejects with `core/access-denied (ERR_ACCESS_DENIED)` — tested in
-`packages/nsh-firebase/tests/core.test.tsx` and the `nsh-firebase-core`
+`examples/tsx-app/tests/core.test.tsx` and the `nsh-firebase-core`
 crate, evidence in `docs/evidence/core/access-denied.log`.

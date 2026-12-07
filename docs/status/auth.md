@@ -27,7 +27,7 @@ record).
   (`auth/user-token-expired`, `auth/invalid-refresh-token`,
   `auth/user-not-found` — on a refresh that is the Secure Token's
   deleted-account reply) signs out).
-- `packages/nsh-firebase/src/auth`: `error.ts`, `wire.ts`, `store.ts`,
+- `tsx/auth`: `error.ts`, `wire.ts`, `store.ts`,
   `user.ts`, `index.ts` — the same names, codes, messages and record
   JSON; `Auth.currentUser` is the signal, `authStateReady()` the
   readiness promise (restore is async over `nsh/storage`; the Rust

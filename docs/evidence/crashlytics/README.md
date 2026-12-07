@@ -9,8 +9,8 @@ and the native verifiers execute, and the place their outputs go.
 - `bash scripts/gate-crate.sh nsh-firebase-crashlytics`
   (fmt check, `clippy -p nsh-firebase-crashlytics --all-targets -D
   warnings`, `cargo test -p nsh-firebase-crashlytics` — 12 tests)
-- `bash scripts/gate-tsx.sh src/crashlytics/app.tsx tests/crashlytics.test.tsx`
-  (from packages/nsh-firebase: `nsh check`, warning-gated `nsh build`,
+- `bash scripts/gate-tsx.sh tests/crashlytics-entry.tsx tests/crashlytics.test.tsx`
+  (from `examples/tsx-app`: `nsh check`, warning-gated `nsh build`,
   `nsh test` — 6 tests)
 
 ## Native proof (per the tier table: no emulator service exists)

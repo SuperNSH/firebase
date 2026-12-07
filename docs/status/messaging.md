@@ -1,7 +1,7 @@
 # messaging status
 
 Area: crates/nsh-firebase-messaging (Rust facade) +
-packages/nsh-firebase/src/messaging (TypeScript facade) + their headless
+tsx/messaging (TypeScript facade) + their headless
 tests. The native handlers themselves belong to native-ios /
 native-android; this facade is the contract they implement.
 
@@ -58,18 +58,18 @@ crates/nsh-firebase-messaging/src/lib.rs (crate docs).
   `body: ""` as none — that same module rejects an empty title exactly
   like an empty id (RangeError, nsh-main
   runtime/notifications.rs:151-154), so the facade does too.
-- `packages/nsh-firebase/src/messaging/index.ts` — the same facade in
+- `tsx/messaging/index.ts` — the same facade in
   TypeScript over the app's tier (`getMessaging()` wraps `getApp().tier`),
   same names, same shapes, same pure-tier error, same validations (the
   show rule above is enforced identically on both sides).
-- `packages/nsh-firebase/src/messaging/app.tsx` + `nsh.json` — the tests'
+- `tsx/messaging/app.tsx` + `nsh.json` — the tests'
   entry: mounts the exercise UI from tests/, and this directory's
   nsh.json grants `capabilities.host: ["firebase.*"]` (see "Why the entry
   lives in src/messaging" below).
-- `packages/nsh-firebase/tests/messaging-app.tsx` — the exercise UI:
+- `examples/tsx-app/tests/messaging-app.tsx` — the exercise UI:
   every facade call on a button, the three host→app events behind a
   listen press, errors shown with code, native code and message.
-- `packages/nsh-firebase/tests/messaging.test.tsx` — 5 headless tests on
+- `examples/tsx-app/tests/messaging.test.tsx` — 5 headless tests on
   a manual clock: happy path through the test host with the wire names
   and args asserted via `app.host.calls()` (including a `show` with an
   empty body reaching the host, and the empty-title press refused with
@@ -120,7 +120,7 @@ crates/nsh-firebase-messaging/src/lib.rs (crate docs).
   empty-body rejection on both sides, before it was removed again.
 - Every API name verified in 0.4.0 source before use: `host.call/post/on`
   and the `ERR_*` codes from
-  packages/nsh-firebase/.nsh/types/nsh/index.d.ts (generated); the test
+  examples/tsx-app/.nsh/types/nsh/index.d.ts (generated); the test
   host (`open`'s `host.handlers`, `app.host.calls/.send`) from
   .nsh/types/nsh/test.d.ts; `FirebaseHost`/`HostChannel`/`NativeHost`/
   `PureHost` from crates/nsh-firebase-core/src/host.rs (this repo, core
@@ -207,4 +207,4 @@ the contract. The differences the facade already absorbs:
   `nsh test` and `nsh build`; a single atomic `gate-tsx.sh` pass with all
   areas landed is the smoke gate's job, not re-proven here.
 - `dispatch` (the Rust host→app seam) has no real Rust host calling it
-  yet — examples/demo-rs is still a stub; the tests drive it directly.
+  yet — examples/rust-app is still a stub; the tests drive it directly.
