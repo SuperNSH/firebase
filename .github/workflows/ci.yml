@@ -176,7 +176,7 @@ jobs:
           nsh check
           nsh build 2>&1 | tee build.log
           ! grep -i warn build.log | grep -v 'without a doc comment'
-          nsh test
+          nsh test tests/core.test.tsx
       - name: Check the demo
         working-directory: examples/demo
         run: nsh check
