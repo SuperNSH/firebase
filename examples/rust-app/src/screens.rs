@@ -99,12 +99,6 @@ fn page_header(title: &'static str) -> AnyElement {
         .into_element()
 }
 
-#[derive(Clone, Default, PartialEq)]
-struct SignIn {
-    email: String,
-    password: String,
-}
-
 fn user_line(user: Option<AuthUser>) -> String {
     match user {
         None => "Signed out".to_owned(),
@@ -122,7 +116,6 @@ fn submit_with(
     email_error: Signal<String>,
     password_error: Signal<String>,
     form_error: Signal<String>,
-    mode: Signal<&'static str>,
     next: &'static str,
 ) -> impl Fn() + 'static {
     move || {
@@ -148,7 +141,6 @@ fn submit_with(
         if email_invalid.is_some() || password_invalid.is_some() {
             return;
         }
-        mode.set(next);
         let auth = Arc::clone(&auth);
         spawn(async move {
             let outcome = if next == "signup" {
@@ -180,7 +172,6 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
     let email_error = signal(String::new());
     let password_error = signal(String::new());
     let form_error = signal(String::new());
-    let mode = signal("signin");
     let user_text_auth = Arc::clone(&auth);
     let signed_in = computed({
         let auth = Arc::clone(&auth);
@@ -280,7 +271,6 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
                                         email_error,
                                         password_error,
                                         form_error,
-                                        mode,
                                         "signin",
                                     ),
                                 ))
@@ -295,7 +285,6 @@ pub fn auth_screen(auth: Arc<Auth>) -> AnyElement {
                                         email_error,
                                         password_error,
                                         form_error,
-                                        mode,
                                         "signup",
                                     ),
                                 )),
