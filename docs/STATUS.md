@@ -1,10 +1,16 @@
 # STATUS
 
+> Historical ledger: the sections below were written against NSH 0.6.0 and the
+> pre-migration `main` branch. They are kept for the evidence trail. The
+> repository now pins NSH 0.8.1 on `master`; the current gates are the jobs in
+> `.github/workflows/ci.yml`, and current status is the latest run on `master`,
+> not the older runs quoted below.
+
 The honest ledger [PROMPT.md](PROMPT.md) asks for: what holds, what does
 not, and the evidence behind each claim. A claim with no evidence path is
 reported as unverified. Sections written 2026-11-07 are marked by their own text; the
 "Plan audit 2026-11-19" section below supersedes any older line it
-contradicts (NSH is 0.6.0 now; the device proofs ran).
+contradicts (written against NSH 0.6.0; the device proofs ran).
 
 ## How this was built
 
@@ -26,12 +32,12 @@ PRs (jobs: `rust-gate`, `packages`, `emulator`, `demo`, `clean-proof`,
 [.github/workflows/device-proofs.yml](.github/workflows/device-proofs.yml)
 for the native device proofs, `workflow_dispatch` only.
 
-Commit state: the whole tree is committed on `main` and pushed to the
-public repository https://github.com/SuperNSH/firebase (the user
-directed compile testing there after the battery pause; the brief's
-no-push rule is superseded by that instruction for this repository).
+Commit state at the time: the whole tree was committed on `main` and
+pushed to the public repository https://github.com/SuperNSH/firebase (the
+user directed compile testing there after the battery pause; the brief's
+no-push rule was superseded by that instruction for this repository).
 
-**CI runs and is green** for the push-triggered matrix: run
+**CI ran and was green** for the push-triggered matrix at that time: run
 [42364995246](https://github.com/SuperNSH/firebase/actions/runs/42364995246)
 passes `rust-gate` (fmt + clippy `-D warnings` + tests, linux),
 `packages` (every area's TSX gate), `emulator` (the full demo-nsh

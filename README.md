@@ -17,13 +17,13 @@ Rust apps add the products they use:
 cargo add nsh-firebase-core nsh-firebase-auth nsh-firebase-database
 ```
 
-TSX apps install the package:
+TSX apps install the package once it is published:
 
 ```sh
 nsh add nsh-firebase
 ```
 
-Needs NSH 0.8.1 or later. The TSX package is not on npm yet: until it is published, add a path dependency to this checkout's `tsx/` directory in the app's `nsh.json`:
+Needs NSH 0.8.1 or later. The package is not published yet, so from this checkout add a path dependency to its `tsx/` directory in the app's `nsh.json`:
 
 ```json
 {
@@ -37,7 +37,7 @@ The TSX imports are `nsh-firebase` and the subpaths `nsh-firebase/core`, `/auth`
 
 ## Try the demo
 
-The demo in `examples/demo` has a screen per product. Open it on the web at https://supernsh.github.io/nsh-firebase/, or download a build of the latest `master`:
+The demo in `examples/demo` has screens for Auth, Realtime Database, Storage, Messaging, Analytics and Performance. Open it on the web at https://supernsh.github.io/firebase/, or download a build of the latest `master`:
 
 | Platform | Download |
 |---|---|
