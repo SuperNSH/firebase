@@ -109,7 +109,7 @@ jobs:
           - { os: macos-latest, target: aarch64-apple-ios }
           - { os: macos-latest, target: aarch64-apple-ios-sim }
           - { os: ubuntu-latest, target: aarch64-linux-android }
-          - { os: ubuntu-latest, target: wasm32-unknown-unknown, skip: "--exclude nsh-firebase-database" }
+          - { os: ubuntu-latest, target: wasm32-unknown-unknown }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
@@ -135,7 +135,7 @@ jobs:
           # bindgen in quickjs-jit-sys otherwise parses the host's libc headers.
           sysroot="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24 --sysroot=$sysroot" >> "$GITHUB_ENV"
-      - run: cargo clippy --workspace ${{ matrix.skip }} --lib --target ${{ matrix.target }} -- -D warnings
+      - run: cargo clippy --workspace --lib --target ${{ matrix.target }} -- -D warnings
 
   typescript:
     runs-on: ubuntu-latest
