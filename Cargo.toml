@@ -18,7 +18,7 @@ exclude = ["examples"]
 resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/SuperNSH/firebase"
@@ -29,19 +29,19 @@ nsh-core = "0.9.0"
 nsh-engine = "0.9.0"
 nsh-testing = "0.9.0"
 serde_json = "1"
-nsh-firebase-core = { path = "crates/nsh-firebase-core", version = "0.1.0" }
-nsh-firebase-auth = { path = "crates/nsh-firebase-auth", version = "0.1.0" }
-nsh-firebase-database = { path = "crates/nsh-firebase-database", version = "0.1.0" }
-nsh-firebase-storage = { path = "crates/nsh-firebase-storage", version = "0.1.0" }
-nsh-firebase-messaging = { path = "crates/nsh-firebase-messaging", version = "0.1.0" }
-nsh-firebase-analytics = { path = "crates/nsh-firebase-analytics", version = "0.1.0" }
-nsh-firebase-perf = { path = "crates/nsh-firebase-perf", version = "0.1.0" }
-nsh-firebase-firestore = { path = "crates/nsh-firebase-firestore", version = "0.1.0" }
-nsh-firebase-remote-config = { path = "crates/nsh-firebase-remote-config", version = "0.1.0" }
-nsh-firebase-crashlytics = { path = "crates/nsh-firebase-crashlytics", version = "0.1.0" }
-nsh-firebase-installations = { path = "crates/nsh-firebase-installations", version = "0.1.0" }
-nsh-firebase-app-check = { path = "crates/nsh-firebase-app-check", version = "0.1.0" }
-nsh-firebase-functions = { path = "crates/nsh-firebase-functions", version = "0.1.0" }
+nsh-firebase-core = { path = "crates/nsh-firebase-core", version = "0.2.0" }
+nsh-firebase-auth = { path = "crates/nsh-firebase-auth", version = "0.2.0" }
+nsh-firebase-database = { path = "crates/nsh-firebase-database", version = "0.2.0" }
+nsh-firebase-storage = { path = "crates/nsh-firebase-storage", version = "0.2.0" }
+nsh-firebase-messaging = { path = "crates/nsh-firebase-messaging", version = "0.2.0" }
+nsh-firebase-analytics = { path = "crates/nsh-firebase-analytics", version = "0.2.0" }
+nsh-firebase-perf = { path = "crates/nsh-firebase-perf", version = "0.2.0" }
+nsh-firebase-firestore = { path = "crates/nsh-firebase-firestore", version = "0.2.0" }
+nsh-firebase-remote-config = { path = "crates/nsh-firebase-remote-config", version = "0.2.0" }
+nsh-firebase-crashlytics = { path = "crates/nsh-firebase-crashlytics", version = "0.2.0" }
+nsh-firebase-installations = { path = "crates/nsh-firebase-installations", version = "0.2.0" }
+nsh-firebase-app-check = { path = "crates/nsh-firebase-app-check", version = "0.2.0" }
+nsh-firebase-functions = { path = "crates/nsh-firebase-functions", version = "0.2.0" }
 
 [profile.release]
 lto = "thin"
