@@ -23,7 +23,7 @@ TSX apps install the package once it is published:
 nsh add nsh-firebase
 ```
 
-Needs NSH 0.8.1 or later. The package is not published yet, so from this checkout add a path dependency to its `tsx/` directory in the app's `nsh.json`:
+Needs NSH 0.9.0 or later. The package is not published yet, so from this checkout add a path dependency to its `tsx/` directory in the app's `nsh.json`:
 
 ```json
 {

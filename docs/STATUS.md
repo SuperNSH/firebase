@@ -2,7 +2,7 @@
 
 > Historical ledger: the sections below were written against NSH 0.6.0 and the
 > pre-migration `main` branch. They are kept for the evidence trail. The
-> repository now pins NSH 0.8.1 on `master`; the current gates are the jobs in
+> repository now pins NSH 0.9.0 on `master`; the current gates are the jobs in
 > `.github/workflows/ci.yml`, and current status is the latest run on `master`,
 > not the older runs quoted below.
 

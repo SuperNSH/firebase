@@ -3,8 +3,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-jq -e '.nsh == ">=0.8.1"' nsh.json > /dev/null
-jq -e '.nsh == ">=0.8.1" and .name == "nsh-firebase"' tsx/nsh.json > /dev/null
+jq -e '.nsh == ">=0.9.0"' nsh.json > /dev/null
+jq -e '.nsh == ">=0.9.0" and .name == "nsh-firebase"' tsx/nsh.json > /dev/null
 root_exports=$(jq -S '.exports | to_entries | map({key: .key, value: (.value | sub("^tsx/"; ""))}) | from_entries' nsh.json)
 tsx_exports=$(jq -S '.exports' tsx/nsh.json)
 [ "$root_exports" = "$tsx_exports" ] || { echo "nsh.json and tsx/nsh.json export different entry points" >&2; exit 1; }

@@ -12,9 +12,9 @@ The repository publishes 13 crates, not one crate that re-exports the rest. The 
 
 A facade would add a 14th package that only re-exports others, with its own version and publish order, for no API gain. Apps add the products they use.
 
-### NSH 0.8.1 is the pin
+### NSH 0.9.0 is the pin
 
-`nsh.json`, the crates, the Rust example and CI all pin 0.8.1. The TSX example and demo use it through the path dependency until the package is published.
+`nsh.json`, the crates, the Rust example and CI all pin 0.9.0. The TSX example and demo use it through the path dependency until the package is published.
 
 ### Native hosts stay in the repository
 
