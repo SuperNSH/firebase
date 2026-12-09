@@ -436,7 +436,7 @@ pub fn database_screen(db: Arc<nsh_firebase_database::Database>) -> AnyElement {
                 ),
         )
         .child(
-            virtual_list(
+            list(
                 move || rows.with(Vec::len),
                 move |at| {
                     let row = computed(move || rows.with(|r| r[at.index()].clone()));

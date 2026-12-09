@@ -32,7 +32,7 @@ pass) replaced the placeholders with real screens and tests.
   sign-in/sign-up, emulator config from core, server replies mapped to their fields
   (EMAIL_NOT_FOUND/INVALID_PASSWORD/EMAIL_EXISTS/WEAK_PASSWORD), currentUser signal as text,
   sign out.
-- database: `onValue` listener → `List` (TSX) / `virtual_list` (Rust) of `demo/items`, push
+- database: `onValue` listener → `List` (TSX) / `list` (Rust) of `demo/items`, push
   form, connection status ("Live"/"Reconnecting…" — a stubbed stream that ends reports
   reconnecting honestly).
 - storage: resumable upload of 600 kB in 256 KiB slices with the progress bar bound to the
