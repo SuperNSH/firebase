@@ -481,4 +481,4 @@ jobs:
         with:
           gradle-version: "9.3.1"
       - run: echo "ANDROID_HOME=$ANDROID_HOME" && gradle -p native/android assembleDebug
-      - run: gradle -p examples/host-android :app:assembleDebug
+      - run: gradle -p examples/host-android :app:assembleDebug --stacktrace
