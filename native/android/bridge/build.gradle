@@ -1,0 +1,25 @@
+plugins {
+    id 'com.android.library'
+}
+
+android {
+    namespace 'dev.nsh.firebase.bridge'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 26
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    compileOnly platform('com.google.firebase:firebase-bom:35.1.0')
+    compileOnly 'com.google.firebase:firebase-analytics'
+    compileOnly 'com.google.firebase:firebase-crashlytics'
+    compileOnly 'com.google.firebase:firebase-installations'
+    compileOnly 'com.google.firebase:firebase-messaging'
+}

@@ -1,0 +1,89 @@
+package dev.nsh.firebase;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+public final class NshFirebaseBridge {
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final Map<String, String> SDK_CLASSES = new LinkedHashMap<>();
+
+    static {
+        SDK_CLASSES.put("installations", "com.google.firebase.installations.FirebaseInstallations");
+        SDK_CLASSES.put("analytics", "com.google.firebase.analytics.FirebaseAnalytics");
+        SDK_CLASSES.put("crashlytics", "com.google.firebase.crashlytics.FirebaseCrashlytics");
+        SDK_CLASSES.put("messaging", "com.google.firebase.messaging.FirebaseMessaging");
+    }
+
+    private NshFirebaseBridge() {}
+
+    static native void complete(long id, boolean ok, String json);
+
+    static native void emit(String name, String json);
+
+    public static String products() {
+        StringBuilder names = new StringBuilder();
+        for (Map.Entry<String, String> product : SDK_CLASSES.entrySet()) {
+            if (!isLinked(product.getValue())) continue;
+            if (names.length() > 0) names.append(',');
+            names.append(product.getKey());
+        }
+        return names.toString();
+    }
+
+    private static boolean isLinked(String sdkClass) {
+        try {
+            Class.forName(sdkClass, false, NshFirebaseBridge.class.getClassLoader());
+            return true;
+        } catch (ClassNotFoundException | LinkageError missing) {
+            return false;
+        }
+    }
+
+    public static void call(Context context, long id, String name, String json) {
+        MAIN.post(() -> {
+            NshFirebaseReply reply = new NshFirebaseReply(id);
+            try {
+                dispatch(context, name, new JSONObject(json), reply);
+            } catch (JSONException malformed) {
+                reply.fail("core/invalid-argument", name + " takes a JSON object");
+            } catch (NoClassDefFoundError missing) {
+                reply.fail("core/unavailable", "the app carries no Firebase SDK for " + name);
+            } catch (Throwable error) {
+                reply.fail(error);
+            }
+        });
+    }
+
+    private static void dispatch(Context context, String name, JSONObject args, NshFirebaseReply reply)
+            throws JSONException {
+        switch (name) {
+            case "firebase.core.capabilities":
+                NshFirebaseCore.capabilities(context, reply);
+                break;
+            case "firebase.core.configure":
+                NshFirebaseCore.configure(context, args, reply);
+                break;
+            case "firebase.installations.getId":
+                NshFirebaseCore.installationId(context, reply);
+                break;
+            case "firebase.analytics.appInstanceId":
+                NshFirebaseAnalyticsCalls.appInstanceId(context, reply);
+                break;
+            case "firebase.crashlytics.didCrashDuringPreviousExecution":
+                NshFirebaseCrashlyticsCalls.didCrashDuringPreviousExecution(context, reply);
+                break;
+            case "firebase.messaging.permission":
+                NshFirebaseMessagingCalls.permission(context, reply);
+                break;
+            default:
+                reply.fail("core/unavailable", "no native handler for " + name);
+        }
+    }
+}
