@@ -298,7 +298,10 @@ fn register_persists_and_get_token_serves_the_cached_token_until_it_is_due() {
     assert!(is_valid_fid(&fid), "{fid}");
     assert_eq!(body["authVersion"], json!("FIS_v2"));
     assert_eq!(body["appId"], json!("1:000000000000:web:demo-nsh"));
-    assert_eq!(body["sdkVersion"], json!("w:0.1.0"));
+    assert_eq!(
+        body["sdkVersion"],
+        json!(concat!("w:", env!("CARGO_PKG_VERSION")))
+    );
 
     app.press("id:reinstall").unwrap();
     app.wait_for(&format!("text:restored: fid={fid} refresh=refresh-token-1"))
@@ -333,7 +336,7 @@ fn register_persists_and_get_token_serves_the_cached_token_until_it_is_due() {
     );
     assert_eq!(
         serde_json::from_str::<JsonValue>(&sent[1].body).unwrap(),
-        json!({ "installation": { "sdkVersion": "w:0.1.0", "appId": "1:000000000000:web:demo-nsh" } })
+        json!({ "installation": { "sdkVersion": concat!("w:", env!("CARGO_PKG_VERSION")), "appId": "1:000000000000:web:demo-nsh" } })
     );
     app.press("id:expires").unwrap();
     app.wait_for(&format!("text:expires: {REFRESHED_EXPIRES_MS}"))

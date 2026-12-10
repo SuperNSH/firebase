@@ -1,6 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { demoOptions, initializeApp, toFirebaseError } from "nsh-firebase/core";
-import { Database, DatabaseReference, getDatabase } from "nsh-firebase/database";
+import { Database, DatabaseReference, getDatabase, startListen } from "nsh-firebase/database";
 
 function failed(error: unknown): string {
   const err = toFirebaseError(error);
@@ -114,6 +114,16 @@ export function DatabaseExerciseApp() {
       await db.ref("sandbox-db").remove();
       return "clear-watch: ok";
     }).then((value) => line.set(value));
+
+  const listenThrowing = () => {
+    startListen({
+      url: () => "http://127.0.0.1:19000/ui-throws.json",
+      listener: (value) => {
+        line.set(`throwing: ${show(value)}`);
+        throw new Error("the caller's listener failed");
+      },
+    });
+  };
 
   const listenBad = () =>
     runWithMessage("listen-bad", async () => {

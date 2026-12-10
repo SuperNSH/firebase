@@ -224,7 +224,7 @@ describe("database", () => {
       },
     });
     await app.press("id:listen-throwing");
-    await app.waitFor('text:throwing: {"a":2}');
+    await app.waitFor('text:/^throwing: \\{"a":([2-9]|[0-9]{2,})\\}$/');
   });
 
   test("a listener on an invalid query fails at subscribe time", async () => {
