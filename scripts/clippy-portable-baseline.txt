@@ -2,5 +2,4 @@ crates/nsh-firebase-analytics/src/clock.rs
 crates/nsh-firebase-analytics/src/storage.rs
 crates/nsh-firebase-app-check/src/clock.rs
 crates/nsh-firebase-database/src/listener.rs
-crates/nsh-firebase-installations/src/fid.rs
 crates/nsh-firebase-remote-config/src/clock.rs

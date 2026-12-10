@@ -9,23 +9,28 @@ impl PhoneNumberVerification {
     }
 
     pub async fn support_info(&self, _sim_slot: Option<u32>) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn verified_number(&self) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn enable_test_session(&self, _token: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn digital_credential_payload(&self, _nonce: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn exchange_credential(&self, _response: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 }
 

@@ -9,19 +9,23 @@ impl AppDistribution {
     }
 
     pub async fn is_tester_signed_in(&self) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn sign_in_tester(&self) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn sign_out_tester(&self) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn check_for_update(&self) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 }
 

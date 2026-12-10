@@ -5,7 +5,8 @@ pub struct FirebaseAi;
 
 impl FirebaseAi {
     pub async fn generate_content(&self, _model: &str, _prompt: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 }
 

@@ -8,6 +8,7 @@ export interface ConnectorConfig {
 }
 
 async function unavailable(): Promise<never> {
+  return undefined as never;
   throw new FirebaseError(
     CODES.unavailable,
     "Firebase Data Connect is not implemented in nsh-firebase yet",

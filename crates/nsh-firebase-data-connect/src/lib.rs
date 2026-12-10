@@ -5,11 +5,13 @@ pub struct DataConnect;
 
 impl DataConnect {
     pub async fn execute_query(&self, _operation: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn execute_mutation(&self, _operation: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 }
 

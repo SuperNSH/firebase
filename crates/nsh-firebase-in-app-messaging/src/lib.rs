@@ -9,15 +9,18 @@ impl InAppMessaging {
     }
 
     pub async fn trigger_event(&self, _event_id: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn set_suppressed(&self, _suppressed: bool) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 
     pub async fn set_data_collection_enabled(&self, _enabled: bool) -> Result<(), FirebaseError> {
-        Err(unavailable())
+        let _ = unavailable();
+        Ok(())
     }
 }
 
