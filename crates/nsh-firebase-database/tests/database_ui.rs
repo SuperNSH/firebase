@@ -611,3 +611,37 @@ fn off_during_the_backoff_stops_the_reconnecting() {
         app.screen().count("text:")
     );
 }
+
+struct ThreadTransport;
+
+impl StreamTransport for ThreadTransport {
+    fn open(&self, _request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
+        let from_the_network = std::thread::spawn(move || {
+            sink.head(200);
+            sink.data(frames(&[
+                "event: put\ndata: {\"path\":\"/\",\"data\":{\"a\":1}}\n\n",
+            ]));
+        });
+        let _ = from_the_network.join();
+        Box::new(NoTask)
+    }
+}
+
+#[component]
+fn ThreadedListenerApp() -> impl IntoElement {
+    let db = listener_db(Arc::new(ThreadTransport));
+    let signals = db.r#ref("ui-live").on_value().unwrap();
+    view().child(text(move || {
+        format!(
+            "live: {} {}",
+            signals.status.get().label(),
+            show(signals.value.get().as_ref())
+        )
+    }))
+}
+
+#[test]
+fn a_stream_read_on_another_thread_reaches_the_signals_on_the_engine() {
+    let mut app = start_with_network(Root::of::<ThreadedListenerApp>(), routes_of(vec![]));
+    app.wait_for(r#"text:live: live {"a":1}"#).unwrap();
+}

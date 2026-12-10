@@ -6,6 +6,7 @@ use nsh_core::platform::HttpRequest;
 use nsh_firebase_core::{FirebaseError, error::NETWORK, join_url, send};
 
 use crate::model::Batch;
+use crate::sync::lock;
 
 pub trait Transport: Send + Sync {
     fn send<'a>(
@@ -25,17 +26,11 @@ impl InMemoryTransport {
     }
 
     pub fn batches(&self) -> Vec<Batch> {
-        self.batches
-            .lock()
-            .expect("in-memory transport lock")
-            .clone()
+        lock(&self.batches).clone()
     }
 
     pub fn clear(&self) {
-        self.batches
-            .lock()
-            .expect("in-memory transport lock")
-            .clear();
+        lock(&self.batches).clear();
     }
 }
 
@@ -45,10 +40,7 @@ impl Transport for InMemoryTransport {
         batch: &'a Batch,
     ) -> Pin<Box<dyn Future<Output = Result<(), FirebaseError>> + 'a>> {
         Box::pin(async move {
-            self.batches
-                .lock()
-                .expect("in-memory transport lock")
-                .push(batch.clone());
+            lock(&self.batches).push(batch.clone());
             Ok(())
         })
     }

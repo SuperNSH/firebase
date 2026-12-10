@@ -1,6 +1,8 @@
 use std::collections::HashMap;
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::sync::lock;
 
 pub trait KeyValueStorage: Send + Sync {
     fn get(&self, key: &str) -> Option<String>;
@@ -18,18 +20,11 @@ impl MemoryStorage {
 
 impl KeyValueStorage for MemoryStorage {
     fn get(&self, key: &str) -> Option<String> {
-        self.0
-            .lock()
-            .expect("memory storage lock")
-            .get(key)
-            .cloned()
+        lock(&self.0).get(key).cloned()
     }
 
     fn set(&self, key: &str, value: &str) {
-        self.0
-            .lock()
-            .expect("memory storage lock")
-            .insert(key.to_owned(), value.to_owned());
+        lock(&self.0).insert(key.to_owned(), value.to_owned());
     }
 }
 
@@ -46,37 +41,23 @@ pub fn ensure_client_id(storage: &dyn KeyValueStorage) -> String {
     id
 }
 
-static COUNTER: AtomicU64 = AtomicU64::new(0);
-
 pub fn random_client_id() -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .map(|since| since.as_nanos() as u64)
-        .unwrap_or_default();
-    let stack = &nanos as *const u64 as usize as u64;
-    let mut x = nanos
-        ^ COUNTER
-            .fetch_add(1, Ordering::Relaxed)
-            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        ^ stack.rotate_left(17);
-    let mut next = || {
-        x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = x;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    };
-    let mut a = next();
-    let mut b = next();
-    a = (a & !(0xFu64 << 12)) | (4 << 12);
-    b = (b & !(0xCu64 << 60)) | (0x8 << 60);
+    let mut bytes = [0_u8; 16];
+    if getrandom::fill(&mut bytes).is_err() {
+        for byte in &mut bytes {
+            *byte = RandomState::new().build_hasher().finish() as u8;
+        }
+    }
+    let bits = u128::from_be_bytes(bytes);
+    let version_4 = (bits & !(0xF << 76)) | (4 << 76);
+    let id = (version_4 & !(0b11 << 62)) | (0b10 << 62);
     format!(
         "{:08x}-{:04x}-{:04x}-{:04x}-{:012x}",
-        a >> 32,
-        (a >> 16) & 0xFFFF,
-        a & 0xFFFF,
-        (b >> 48) & 0xFFFF,
-        b & 0xFFFF_FFFF_FFFF
+        id >> 96,
+        (id >> 80) & 0xFFFF,
+        (id >> 64) & 0xFFFF,
+        (id >> 48) & 0xFFFF,
+        id & 0xFFFF_FFFF_FFFF
     )
 }
 

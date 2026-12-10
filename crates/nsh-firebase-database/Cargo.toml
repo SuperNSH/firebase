@@ -11,10 +11,17 @@ keywords = ["nshm", "nsh", "firebase", "realtime-database", "sse"]
 include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
+getrandom = "0.4.4"
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
 
-[dev-dependencies]
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 nsh-engine = { workspace = true, features = ["net"] }
 nsh-testing = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"

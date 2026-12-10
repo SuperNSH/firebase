@@ -1,6 +1,7 @@
 pub mod client;
 pub mod clock;
 pub mod codes;
+mod sync;
 pub mod template;
 pub mod transport;
 

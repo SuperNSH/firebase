@@ -5,6 +5,7 @@ use std::sync::{
 
 use serde_json::Value as JsonValue;
 
+use crate::sync::lock;
 use crate::{
     clock::{Clock, SystemClock},
     model::{AnalyticsConfig, AnalyticsEvent, Consent},
@@ -206,7 +207,7 @@ impl Analytics {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, QueueState> {
-        self.state.lock().expect("analytics state lock")
+        lock(&self.state)
     }
 }
 

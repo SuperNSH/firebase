@@ -8,10 +8,7 @@ pub struct SystemClock;
 
 impl Clock for SystemClock {
     fn now_ms(&self) -> u64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::SystemTime::UNIX_EPOCH)
-            .map(|since| since.as_millis() as u64)
-            .unwrap_or_default()
+        nsh_core::time::unix_ms().max(0.0) as u64
     }
 }
 
