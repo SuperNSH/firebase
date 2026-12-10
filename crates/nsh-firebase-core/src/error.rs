@@ -99,6 +99,23 @@ mod tests {
     }
 
     #[test]
+    fn a_coded_host_failure_keeps_its_code() {
+        let error = FirebaseError::from_host_code(
+            "ERR_NSH_HOST_ERROR",
+            r#"nshfb2:{"code":"messaging/token-failed","message":"no token"}"#,
+        );
+        assert_eq!(error.code, "messaging/token-failed");
+    }
+
+    #[test]
+    fn a_refusal_never_repeats_the_query_of_its_url() {
+        let error = FirebaseError::from_transport_message(
+            "fetch POST https://a.test/v1/x?key=demo-nsh-fake-api-key is not granted",
+        );
+        assert!(!error.to_string().contains("demo-nsh-fake-api-key"));
+    }
+
+    #[test]
     fn display_keeps_the_native_code_visible() {
         let error = FirebaseError::from_host_code("ERR_ACCESS_DENIED", "refused");
         assert_eq!(

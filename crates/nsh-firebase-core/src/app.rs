@@ -66,6 +66,15 @@ mod tests {
     }
 
     #[test]
+    fn one_name_with_other_options_is_a_duplicate() {
+        initialize_app(FirebaseOptions::demo(), "duplicate-test").unwrap();
+        let mut other = FirebaseOptions::demo();
+        other.app_id = "1:111111111111:web:other".to_owned();
+        let error = initialize_app(other, "duplicate-test").unwrap_err();
+        assert_eq!(error.code, "core/duplicate-app");
+    }
+
+    #[test]
     fn a_missing_app_is_a_stable_no_app_error() {
         let error = get_app("never-initialized-test").unwrap_err();
         assert_eq!(error.code, crate::error::NO_APP);

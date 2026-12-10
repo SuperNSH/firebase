@@ -349,6 +349,37 @@ mod tests {
     }
 
     #[test]
+    fn a_pasted_firebase_web_config_keeps_its_database() {
+        let options = from_config(&serde_json::json!({
+            "projectId": "demo-nsh",
+            "databaseURL": "https://demo-nsh.firebaseio.test"
+        }))
+        .unwrap();
+        assert_eq!(
+            options.database_url.as_deref(),
+            Some("https://demo-nsh.firebaseio.test")
+        );
+    }
+
+    #[test]
+    fn debug_output_never_holds_the_api_key() {
+        let shown = format!("{:?}", FirebaseOptions::demo());
+        assert!(!shown.contains("demo-nsh-fake-api-key"));
+    }
+
+    #[test]
+    fn a_production_database_needs_no_url() {
+        let options = FirebaseOptions {
+            project_id: "demo-nsh".to_owned(),
+            ..FirebaseOptions::default()
+        };
+        assert_eq!(
+            options.database_base_url().as_deref(),
+            Some("https://demo-nsh-default-rtdb.firebaseio.com")
+        );
+    }
+
+    #[test]
     fn an_empty_project_id_is_invalid() {
         let error = FirebaseOptions::default().validate().unwrap_err();
         assert_eq!(error.code, crate::error::INVALID_ARGUMENT);

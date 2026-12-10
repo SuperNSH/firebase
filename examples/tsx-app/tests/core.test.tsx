@@ -67,6 +67,12 @@ describe("core", () => {
     );
   });
 
+  test("an error never holds the query of its URL", async () => {
+    const app: App = await open(ENTRY, { clock: {} });
+    await app.press("id:deny-message");
+    await app.waitFor("text:safe");
+  });
+
   test("the event bus fans out and off stops a listener", async () => {
     const app: App = await open(ENTRY, { clock: {} });
     await app.press("id:subscribe");
@@ -84,7 +90,7 @@ describe("core", () => {
     const app: App = await open(ENTRY, {
       clock: {},
       network: {
-        [`GET https://denied.example.test/.json`]: () => {
+        [`GET https://denied.example.test/.json?auth=fake-token`]: () => {
           hits += 1;
           return { status: 200, body: "the stub must never answer" };
         },
