@@ -1,10 +1,12 @@
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{future::Future, pin::Pin, rc::Rc, sync::Arc};
 
 use serde_json::Value as JsonValue;
 
-use crate::error::FirebaseError;
+use crate::{error::FirebaseError, subscription::Subscription, wire::Capabilities};
 
 pub type HostCallFuture = Pin<Box<dyn Future<Output = Result<JsonValue, FirebaseError>> + Send>>;
+
+pub type HostListener = Rc<dyn Fn(&JsonValue)>;
 
 pub trait FirebaseHost: Send + Sync {
     fn available(&self) -> bool {
@@ -12,6 +14,12 @@ pub trait FirebaseHost: Send + Sync {
     }
     fn call(&self, name: &str, args: JsonValue) -> HostCallFuture;
     fn post(&self, name: &str, args: JsonValue) -> Result<(), FirebaseError>;
+    fn on(&self, _event: &str, _listener: HostListener) -> Subscription {
+        Subscription::none()
+    }
+    fn capabilities(&self) -> Option<Capabilities> {
+        None
+    }
 }
 
 pub trait HostChannel: Send + Sync {

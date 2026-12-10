@@ -1,0 +1,106 @@
+use std::time::{Duration, SystemTime};
+
+use nsh_core::{JsonValue, prelude::*};
+use nsh_engine::{Clock, EngineConfig, HostChannel, Root};
+use nsh_firebase_core::{FirebaseError, default_host};
+use nsh_testing::Headless;
+use serde_json::json;
+
+const TOKEN: &str = "firebase.messaging.token";
+const CAPABILITIES: &str = "firebase.core.capabilities";
+
+#[component]
+fn TokenApp() -> impl IntoElement {
+    let line = signal("idle".to_owned());
+    view()
+        .flex_1()
+        .child(
+            view()
+                .test_id("call")
+                .on_press(move || {
+                    spawn(async move {
+                        line.set(describe(default_host().call(TOKEN, json!({})).await));
+                    });
+                })
+                .child(text("call")),
+        )
+        .child(text(move || line.get()))
+}
+
+fn describe(result: Result<JsonValue, FirebaseError>) -> String {
+    match result {
+        Ok(reply) => format!("token {}", reply["token"].as_str().unwrap_or("none")),
+        Err(error) => error.code,
+    }
+}
+
+fn start(host: HostChannel) -> Headless {
+    let mut config = EngineConfig::new(Root::of::<TokenApp>());
+    config.clock = Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000));
+    config.host = host;
+    Headless::start(config).unwrap()
+}
+
+fn expect(host: HostChannel, line: &str) {
+    let mut app = start(host);
+    app.press("id:call").unwrap();
+    app.wait_for(&format!("text:{line}")).unwrap();
+}
+
+fn with_token() -> HostChannel {
+    let host = HostChannel::new();
+    host.handle(TOKEN, |call| call.resolve(json!({ "token": "host" })));
+    host
+}
+
+fn listing(products: &[&str]) -> JsonValue {
+    json!({
+        "protocol": 2,
+        "platform": "ios",
+        "sdkVersion": "13.1.1",
+        "products": products,
+        "features": [],
+        "configured": true
+    })
+}
+
+#[test]
+fn without_a_host_a_native_call_is_unavailable() {
+    expect(HostChannel::new(), "core/unavailable");
+}
+
+#[test]
+fn a_0_2_0_host_answers() {
+    expect(with_token(), "token host");
+}
+
+#[test]
+fn a_host_that_lists_the_product_answers() {
+    let host = with_token();
+    host.handle(CAPABILITIES, |call| call.resolve(listing(&["messaging"])));
+    expect(host, "token host");
+}
+
+#[test]
+fn a_host_that_does_not_list_the_product_is_never_asked() {
+    let host = with_token();
+    host.handle(CAPABILITIES, |call| call.resolve(listing(&["analytics"])));
+    expect(host, "core/unavailable");
+}
+
+#[test]
+fn a_host_that_ignores_the_probe_costs_one_second() {
+    let held = std::sync::Mutex::new(Vec::new());
+    let host = with_token();
+    host.handle(CAPABILITIES, move |call| held.lock().unwrap().push(call));
+    expect(host, "core/unavailable");
+}
+
+#[test]
+fn a_coded_host_failure_keeps_its_code() {
+    let host = HostChannel::new();
+    host.handle(TOKEN, |call| {
+        call.reject(r#"nshfb2:{"code":"messaging/token-failed","message":"no"}"#);
+    });
+    expect(host, "messaging/token-failed");
+}

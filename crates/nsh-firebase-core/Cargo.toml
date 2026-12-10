@@ -12,9 +12,34 @@ include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
 nsh-core = { workspace = true }
+serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
+log = "0.4"
+tokio = { version = "1", default-features = false, features = ["macros", "sync"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1", default-features = false, features = ["net", "rt", "time"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+ureq = { version = "~3.5.2", default-features = false, features = ["rustls"] }
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+rustls-platform-verifier = "0.7"
+ureq = { version = "~3.5.2", default-features = false, features = ["platform-verifier", "rustls"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-roots = "1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["AbortController", "AbortSignal", "BinaryType", "CloseEvent", "Event", "Headers", "MessageEvent", "ReadableStream", "ReadableStreamDefaultReader", "RequestInit", "Response", "WebSocket"] }
 
 [dev-dependencies]
 nsh-engine = { workspace = true }
 nsh-testing = { workspace = true }
-tokio = { version = "1", features = ["rt", "macros"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }

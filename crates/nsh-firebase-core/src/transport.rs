@@ -1,8 +1,12 @@
+use std::time::Duration;
+
 use nsh_core::{
     element::HttpResponse, platform::HttpRequest, prelude::fetch, websocket::WebSocketRequest,
 };
 
-use crate::error::FirebaseError;
+use crate::{error::FirebaseError, wire::within};
+
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
 
 pub fn join_url(base: &str, path: &str) -> String {
     let trim_base = base.trim_end_matches('/');
@@ -11,9 +15,19 @@ pub fn join_url(base: &str, path: &str) -> String {
 }
 
 pub async fn send(request: HttpRequest) -> Result<HttpResponse, FirebaseError> {
-    fetch(request)
-        .await
-        .map_err(|message| FirebaseError::from_transport_message(&message))
+    send_within(request, DEFAULT_TIMEOUT).await
+}
+
+pub async fn send_within(
+    request: HttpRequest,
+    timeout: Duration,
+) -> Result<HttpResponse, FirebaseError> {
+    within("the request", timeout, async {
+        fetch(request)
+            .await
+            .map_err(|message| FirebaseError::from_transport_message(&message))
+    })
+    .await
 }
 
 pub fn socket_request(
