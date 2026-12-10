@@ -1,0 +1,25 @@
+{
+  "name": "firebase.firestore.getDoc",
+  "args": [
+    {
+      "path": "notes/1"
+    }
+  ],
+  "replies": [
+    {
+      "exists": true,
+      "data": {
+        "title": "one"
+      }
+    },
+    {
+      "exists": false
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

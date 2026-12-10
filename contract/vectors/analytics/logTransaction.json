@@ -1,0 +1,17 @@
+{
+  "name": "firebase.analytics.logTransaction",
+  "args": [
+    {
+      "transactionId": "transactionId"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "analytics/invalid-argument",
+      "message": "the host failed"
+    }
+  ]
+}

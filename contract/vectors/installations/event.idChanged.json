@@ -1,0 +1,9 @@
+{
+  "name": "firebase.installations.idChanged",
+  "payloads": [
+    {
+      "app": "secondary",
+      "id": "id-1"
+    }
+  ]
+}

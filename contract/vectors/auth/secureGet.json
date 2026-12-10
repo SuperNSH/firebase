@@ -1,0 +1,22 @@
+{
+  "name": "firebase.auth.secureGet",
+  "args": [
+    {
+      "key": "greeting"
+    }
+  ],
+  "replies": [
+    {
+      "value": "hello"
+    },
+    {
+      "value": null
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

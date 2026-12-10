@@ -1,0 +1,8 @@
+{
+  "name": "firebase.messaging.tokenRefreshed",
+  "payloads": [
+    {
+      "token": "fake-token"
+    }
+  ]
+}

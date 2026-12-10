@@ -1,0 +1,9 @@
+{
+  "name": "firebase.messaging.sendError",
+  "payloads": [
+    {
+      "messageId": "messageId",
+      "code": "messaging/unknown"
+    }
+  ]
+}

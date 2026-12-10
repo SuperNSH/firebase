@@ -1,0 +1,15 @@
+{
+  "name": "firebase.crashlytics.deleteUnsentReports",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

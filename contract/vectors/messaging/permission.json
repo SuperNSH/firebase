@@ -1,0 +1,24 @@
+{
+  "name": "firebase.messaging.permission",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "permission": "default",
+      "status": "notDetermined",
+      "settings": {
+        "sample": "sample"
+      }
+    },
+    {
+      "permission": "default"
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

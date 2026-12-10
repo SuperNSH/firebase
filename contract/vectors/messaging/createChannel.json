@@ -1,0 +1,25 @@
+{
+  "name": "firebase.messaging.createChannel",
+  "args": [
+    {
+      "id": "id-1",
+      "name": "sample",
+      "description": "description",
+      "importance": 3
+    },
+    {
+      "id": "id-1",
+      "name": "sample",
+      "importance": 3
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

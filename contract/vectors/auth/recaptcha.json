@@ -1,0 +1,24 @@
+{
+  "name": "firebase.auth.recaptcha",
+  "args": [
+    {
+      "siteKey": "siteKey",
+      "action": "action",
+      "enterprise": true
+    },
+    {
+      "siteKey": "siteKey"
+    }
+  ],
+  "replies": [
+    {
+      "token": "fake-token"
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/captcha-check-failed",
+      "message": "the host failed"
+    }
+  ]
+}

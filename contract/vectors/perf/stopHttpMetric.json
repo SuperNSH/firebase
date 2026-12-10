@@ -1,0 +1,27 @@
+{
+  "name": "firebase.perf.stopHttpMetric",
+  "args": [
+    {
+      "id": "id-1",
+      "responseCode": 3,
+      "requestBytes": 3,
+      "responseBytes": 3,
+      "contentType": "contentType",
+      "attributes": {
+        "sample": "sample"
+      }
+    },
+    {
+      "id": "id-1"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "perf/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

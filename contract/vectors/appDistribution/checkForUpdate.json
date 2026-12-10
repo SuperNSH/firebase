@@ -1,0 +1,26 @@
+{
+  "name": "firebase.appDistribution.checkForUpdate",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "release": {
+        "displayVersion": "displayVersion",
+        "buildVersion": "buildVersion",
+        "releaseNotes": "releaseNotes",
+        "downloadURL": "downloadURL",
+        "isExpired": true
+      }
+    },
+    {
+      "release": null
+    }
+  ],
+  "errors": [
+    {
+      "code": "app-distribution/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "name": "firebase.messaging.show",
+  "args": [
+    {
+      "id": "id-1",
+      "title": "Title",
+      "body": "Body",
+      "silent": true
+    },
+    {
+      "id": "id-1",
+      "title": "Title",
+      "body": "Body"
+    }
+  ],
+  "replies": [
+    {
+      "shown": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

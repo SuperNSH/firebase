@@ -1,0 +1,20 @@
+{
+  "name": "firebase.remote-config.configure",
+  "args": [
+    {
+      "app": "secondary",
+      "minimumFetchIntervalMs": 1767258000000,
+      "fetchTimeoutMs": 1767258000000
+    },
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "firebase.installations.getId",
+  "args": [
+    {
+      "app": "secondary"
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "id": "id-1"
+    }
+  ],
+  "errors": [
+    {
+      "code": "installations/request-failed",
+      "message": "the host failed"
+    }
+  ]
+}

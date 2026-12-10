@@ -1,0 +1,29 @@
+{
+  "name": "firebase.firestore.setDoc",
+  "args": [
+    {
+      "path": "notes/1",
+      "data": {
+        "title": "one",
+        "count": 2
+      },
+      "merge": true
+    },
+    {
+      "path": "notes/1",
+      "data": {
+        "title": "one",
+        "count": 2
+      }
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

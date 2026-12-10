@@ -1,0 +1,17 @@
+{
+  "name": "firebase.phoneNumberVerification.enableTestSession",
+  "args": [
+    {
+      "token": "fake-token"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "pnv/carrier-not-supported",
+      "message": "the host failed"
+    }
+  ]
+}

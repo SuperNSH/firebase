@@ -1,0 +1,21 @@
+{
+  "name": "firebase.remote-config.setDefaultsFromResource",
+  "args": [
+    {
+      "app": "secondary",
+      "name": "sample"
+    },
+    {
+      "name": "sample"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "remote-config/fetch-failed",
+      "message": "the host failed"
+    }
+  ]
+}

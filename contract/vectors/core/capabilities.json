@@ -1,0 +1,42 @@
+{
+  "name": "firebase.core.capabilities",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "protocol": 2,
+      "platform": "ios",
+      "sdkVersion": "13.1.1",
+      "products": [
+        "messaging",
+        "analytics"
+      ],
+      "features": [
+        "session"
+      ],
+      "applicationId": "dev.nsh.firebase.demo",
+      "signingSha1": "0000000000000000000000000000000000000000",
+      "configured": true
+    },
+    {
+      "protocol": 2,
+      "platform": "ios",
+      "sdkVersion": "13.1.1",
+      "products": [
+        "messaging",
+        "analytics"
+      ],
+      "features": [
+        "session"
+      ],
+      "configured": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

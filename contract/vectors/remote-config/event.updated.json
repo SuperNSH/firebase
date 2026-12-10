@@ -1,0 +1,11 @@
+{
+  "name": "firebase.remote-config.updated",
+  "payloads": [
+    {
+      "app": "secondary",
+      "keys": [
+        "greeting"
+      ]
+    }
+  ]
+}

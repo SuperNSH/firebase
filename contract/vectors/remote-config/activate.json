@@ -1,0 +1,20 @@
+{
+  "name": "firebase.remote-config.activate",
+  "args": [
+    {
+      "app": "secondary"
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "activated": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "remote-config/throttled",
+      "message": "the host failed"
+    }
+  ]
+}

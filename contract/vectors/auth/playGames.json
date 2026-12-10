@@ -1,0 +1,19 @@
+{
+  "name": "firebase.auth.playGames",
+  "args": [
+    {
+      "serverClientId": "000000000000-demo.apps.googleusercontent.com"
+    }
+  ],
+  "replies": [
+    {
+      "serverAuthCode": "serverAuthCode"
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/internal-error",
+      "message": "the host failed"
+    }
+  ]
+}

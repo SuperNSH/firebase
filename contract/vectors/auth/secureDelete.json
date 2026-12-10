@@ -1,0 +1,17 @@
+{
+  "name": "firebase.auth.secureDelete",
+  "args": [
+    {
+      "key": "greeting"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

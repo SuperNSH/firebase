@@ -1,0 +1,36 @@
+{
+  "name": "firebase.crashlytics.recordError",
+  "args": [
+    {
+      "message": "sample message",
+      "code": 41,
+      "name": "sample",
+      "stack": "stack",
+      "frames": [
+        {
+          "file": "file",
+          "line": 3,
+          "column": 3,
+          "method": "GET"
+        }
+      ],
+      "fatal": true,
+      "reason": "reason",
+      "information": [
+        "information"
+      ]
+    },
+    {
+      "message": "sample message"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

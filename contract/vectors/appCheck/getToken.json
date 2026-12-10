@@ -1,0 +1,27 @@
+{
+  "name": "firebase.appCheck.getToken",
+  "args": [
+    {
+      "app": "secondary",
+      "forceRefresh": true,
+      "limitedUse": true,
+      "debug": true
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "token": "fake-token",
+      "expiresAtMs": 1767258000000
+    },
+    {
+      "token": "fake-token"
+    }
+  ],
+  "errors": [
+    {
+      "code": "app-check/token-error",
+      "message": "the host failed"
+    }
+  ]
+}

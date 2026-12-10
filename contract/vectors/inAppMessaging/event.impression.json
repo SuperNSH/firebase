@@ -1,0 +1,12 @@
+{
+  "name": "firebase.inAppMessaging.impression",
+  "payloads": [
+    {
+      "campaign": {
+        "campaignId": "campaignId",
+        "campaignName": "campaignName",
+        "isTestMessage": true
+      }
+    }
+  ]
+}

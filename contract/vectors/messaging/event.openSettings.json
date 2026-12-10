@@ -1,0 +1,70 @@
+{
+  "name": "firebase.messaging.openSettings",
+  "payloads": [
+    {
+      "message": {
+        "messageId": "messageId",
+        "data": {
+          "sample": "sample"
+        },
+        "notification": {
+          "title": "Title",
+          "titleLocKey": "titleLocKey",
+          "titleLocArgs": [
+            "titleLocArg"
+          ],
+          "body": "Body",
+          "bodyLocKey": "bodyLocKey",
+          "bodyLocArgs": [
+            "bodyLocArg"
+          ],
+          "ios": {
+            "subtitle": "subtitle",
+            "subtitleLocKey": "subtitleLocKey",
+            "subtitleLocArgs": [
+              "subtitleLocArg"
+            ],
+            "badge": "badge",
+            "sound": {
+              "title": "one",
+              "count": 2
+            }
+          },
+          "android": {
+            "channelId": "channelId",
+            "clickAction": "clickAction",
+            "color": "color",
+            "count": 3,
+            "imageUrl": "imageUrl",
+            "link": "link",
+            "localOnly": true,
+            "priority": 3,
+            "smallIcon": "smallIcon",
+            "sound": "sound",
+            "tag": "tag",
+            "ticker": "ticker",
+            "visibility": 3
+          }
+        },
+        "sentTime": 1767258000000,
+        "from": "from",
+        "to": "to",
+        "collapseKey": "collapseKey",
+        "messageType": "messageType",
+        "ttl": 3,
+        "priority": 3,
+        "originalPriority": 3,
+        "contentAvailable": true,
+        "mutableContent": true,
+        "category": "category",
+        "threadId": "threadId",
+        "fcmOptions": {
+          "link": "link",
+          "analyticsLabel": "analyticsLabel",
+          "imageUrl": "imageUrl"
+        }
+      }
+    },
+    {}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "firebase.crashlytics.log",
+  "args": [
+    {
+      "message": "sample message"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

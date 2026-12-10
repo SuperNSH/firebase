@@ -1,0 +1,17 @@
+{
+  "name": "firebase.crashlytics.isCollectionEnabled",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "enabled": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

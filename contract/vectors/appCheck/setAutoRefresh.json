@@ -1,0 +1,21 @@
+{
+  "name": "firebase.appCheck.setAutoRefresh",
+  "args": [
+    {
+      "app": "secondary",
+      "enabled": true
+    },
+    {
+      "enabled": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "app-check/token-error",
+      "message": "the host failed"
+    }
+  ]
+}

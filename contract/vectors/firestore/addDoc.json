@@ -1,0 +1,23 @@
+{
+  "name": "firebase.firestore.addDoc",
+  "args": [
+    {
+      "collectionPath": "notes",
+      "data": {
+        "title": "one",
+        "count": 2
+      }
+    }
+  ],
+  "replies": [
+    {
+      "id": "id-1"
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

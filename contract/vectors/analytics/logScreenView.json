@@ -1,0 +1,23 @@
+{
+  "name": "firebase.analytics.logScreenView",
+  "args": [
+    {
+      "screenName": "screenName",
+      "screenClass": "screenClass",
+      "params": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "analytics/invalid-argument",
+      "message": "the host failed"
+    }
+  ]
+}

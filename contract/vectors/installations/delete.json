@@ -1,0 +1,18 @@
+{
+  "name": "firebase.installations.delete",
+  "args": [
+    {
+      "app": "secondary"
+    },
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "installations/request-failed",
+      "message": "the host failed"
+    }
+  ]
+}

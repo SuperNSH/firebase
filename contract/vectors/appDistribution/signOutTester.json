@@ -1,0 +1,15 @@
+{
+  "name": "firebase.appDistribution.signOutTester",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "app-distribution/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

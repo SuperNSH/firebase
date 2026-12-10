@@ -1,0 +1,8 @@
+{
+  "name": "firebase.messaging.messageSent",
+  "payloads": [
+    {
+      "messageId": "messageId"
+    }
+  ]
+}

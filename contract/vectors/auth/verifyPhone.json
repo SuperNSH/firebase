@@ -1,0 +1,30 @@
+{
+  "name": "firebase.auth.verifyPhone",
+  "args": [
+    {
+      "phoneNumber": "+15555550100",
+      "timeoutMs": 1767258000000,
+      "resendToken": "resendToken",
+      "forceRecaptcha": true,
+      "testSmsCode": "testSmsCode"
+    },
+    {
+      "phoneNumber": "+15555550100"
+    }
+  ],
+  "replies": [
+    {
+      "verificationId": "fake-verification-id",
+      "resendToken": "resendToken"
+    },
+    {
+      "verificationId": "fake-verification-id"
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/missing-url-scheme",
+      "message": "the host failed"
+    }
+  ]
+}

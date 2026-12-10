@@ -1,0 +1,17 @@
+{
+  "name": "firebase.crashlytics.setUserId",
+  "args": [
+    {
+      "id": "id-1"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

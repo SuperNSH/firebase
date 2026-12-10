@@ -1,0 +1,31 @@
+{
+  "name": "firebase.phoneNumberVerification.verifiedNumber",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "phoneNumber": "+15555550100",
+      "token": "fake-token",
+      "expirationTimestamp": 1767258000000,
+      "issuedAtTimestamp": 1767258000000,
+      "nonce": "fake-nonce",
+      "claims": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {
+      "phoneNumber": "+15555550100",
+      "token": "fake-token",
+      "expirationTimestamp": 1767258000000,
+      "issuedAtTimestamp": 1767258000000
+    }
+  ],
+  "errors": [
+    {
+      "code": "pnv/carrier-not-supported",
+      "message": "the host failed"
+    }
+  ]
+}

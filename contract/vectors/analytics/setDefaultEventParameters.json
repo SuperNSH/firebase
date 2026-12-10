@@ -1,0 +1,23 @@
+{
+  "name": "firebase.analytics.setDefaultEventParameters",
+  "args": [
+    {
+      "params": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {
+      "params": null
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

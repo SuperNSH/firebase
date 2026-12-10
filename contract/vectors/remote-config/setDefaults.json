@@ -1,0 +1,27 @@
+{
+  "name": "firebase.remote-config.setDefaults",
+  "args": [
+    {
+      "app": "secondary",
+      "map": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {
+      "map": {
+        "title": "one",
+        "count": 2
+      }
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

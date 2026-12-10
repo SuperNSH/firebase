@@ -1,0 +1,27 @@
+{
+  "name": "firebase.phoneNumberVerification.supportInfo",
+  "args": [
+    {
+      "simSlot": 3
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "results": [
+        {
+          "isSupported": true,
+          "simSlot": 3,
+          "carrierId": "carrierId",
+          "reason": "reason"
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": "pnv/carrier-not-supported",
+      "message": "the host failed"
+    }
+  ]
+}

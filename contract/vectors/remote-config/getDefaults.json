@@ -1,0 +1,21 @@
+{
+  "name": "firebase.remote-config.getDefaults",
+  "args": [
+    {
+      "app": "secondary"
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "greeting": "hello",
+      "retries": 3
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "firebase.inAppMessaging.setSuppressed",
+  "args": [
+    {
+      "suppressed": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "in-app-messaging/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

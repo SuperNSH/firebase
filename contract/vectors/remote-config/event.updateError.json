@@ -1,0 +1,10 @@
+{
+  "name": "firebase.remote-config.updateError",
+  "payloads": [
+    {
+      "app": "secondary",
+      "code": "messaging/unknown",
+      "message": "sample message"
+    }
+  ]
+}

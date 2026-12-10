@@ -1,0 +1,18 @@
+{
+  "name": "firebase.messaging.getAPNSToken",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "token": "fake-token"
+    },
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}
