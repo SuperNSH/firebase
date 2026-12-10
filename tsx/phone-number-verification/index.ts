@@ -2,7 +2,6 @@ import { CODES, FirebaseError, getApp } from "../core";
 import type { FirebaseApp } from "../core";
 
 async function unavailable(): Promise<never> {
-  return undefined as never;
   throw new FirebaseError(
     CODES.unavailable,
     "Firebase Phone Number Verification is not implemented in nsh-firebase yet",
