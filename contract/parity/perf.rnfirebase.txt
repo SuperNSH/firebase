@@ -1,0 +1,7 @@
+SDK_VERSION
+getPerformance
+httpMetric
+initializePerformance
+newScreenTrace
+startScreenTrace
+trace

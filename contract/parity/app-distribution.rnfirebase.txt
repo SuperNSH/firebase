@@ -1,0 +1,6 @@
+SDK_VERSION
+checkForUpdate
+getAppDistribution
+isTesterSignedIn
+signInTester
+signOutTester

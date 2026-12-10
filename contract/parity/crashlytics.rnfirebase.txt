@@ -1,0 +1,13 @@
+SDK_VERSION
+checkForUnsentReports
+crash
+deleteUnsentReports
+didCrashOnPreviousExecution
+getCrashlytics
+log
+recordError
+sendUnsentReports
+setAttribute
+setAttributes
+setCrashlyticsCollectionEnabled
+setUserId

@@ -1,0 +1,7 @@
+SDK_VERSION
+getInAppMessaging
+isAutomaticDataCollectionEnabled
+isMessagesDisplaySuppressed
+setAutomaticDataCollectionEnabled
+setMessagesDisplaySuppressed
+triggerEvent
