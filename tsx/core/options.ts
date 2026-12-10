@@ -1,3 +1,4 @@
+import { platform } from "nsh";
 import { CODES, FirebaseError } from "./error";
 
 export interface EmulatorEndpoint {
@@ -9,7 +10,27 @@ export interface EmulatorOptions {
   auth?: EmulatorEndpoint;
   database?: EmulatorEndpoint;
   storage?: EmulatorEndpoint;
+  firestore?: EmulatorEndpoint;
+  functions?: EmulatorEndpoint;
+  dataConnect?: EmulatorEndpoint;
+  keepLoopback?: boolean;
 }
+
+export type EmulatedService = Exclude<keyof EmulatorOptions, "keepLoopback">;
+
+export type FirebaseService =
+  | "identityToolkit"
+  | "secureToken"
+  | "database"
+  | "firestore"
+  | "functions"
+  | "storage"
+  | "dataConnect"
+  | "installations"
+  | "remoteConfig"
+  | "remoteConfigRealtime"
+  | "appCheck"
+  | "ai";
 
 export interface FirebaseOptions {
   apiKey: string;
@@ -18,6 +39,16 @@ export interface FirebaseOptions {
   databaseURL?: string;
   authURL?: string;
   storageBucket?: string;
+  authDomain?: string;
+  messagingSenderId?: string;
+  measurementId?: string;
+  iosClientId?: string;
+  androidClientId?: string;
+  iosBundleId?: string;
+  appGroupId?: string;
+  deepLinkURLScheme?: string;
+  trackingId?: string;
+  recaptchaSiteKey?: string;
   emulator?: EmulatorOptions;
 }
 
@@ -37,24 +68,73 @@ export function demoOptions(): FirebaseOptions {
   };
 }
 
-function endpointUrl(endpoint: EmulatorEndpoint): string {
-  return `http://${endpoint.host ?? "127.0.0.1"}:${endpoint.port}`;
+const LOOPBACK = ["localhost", "127.0.0.1"];
+
+const ANDROID_EMULATOR_HOST = "10.0.2.2";
+
+function emulatorUrl(options: FirebaseOptions, service: EmulatedService): string | null {
+  const endpoint = options.emulator?.[service];
+  if (!endpoint) return null;
+  const host = endpoint.host ?? "127.0.0.1";
+  const remap = platform.os === "android" && !options.emulator?.keepLoopback && LOOPBACK.includes(host);
+  return `http://${remap ? ANDROID_EMULATOR_HOST : host}:${endpoint.port}`;
 }
 
 export function authBaseUrl(options: FirebaseOptions): string | null {
-  if (options.emulator?.auth) return endpointUrl(options.emulator.auth);
-  return options.authURL ?? null;
+  return emulatorUrl(options, "auth") ?? options.authURL ?? null;
 }
 
 export function databaseBaseUrl(options: FirebaseOptions): string | null {
-  if (options.emulator?.database) return endpointUrl(options.emulator.database);
-  return options.databaseURL ?? null;
+  return (
+    emulatorUrl(options, "database") ??
+    options.databaseURL ??
+    `https://${options.projectId}-default-rtdb.firebaseio.com`
+  );
 }
 
 export function storageBaseUrl(options: FirebaseOptions): string | null {
-  if (options.emulator?.storage) return endpointUrl(options.emulator.storage);
+  const emulated = emulatorUrl(options, "storage");
+  if (emulated) return emulated;
   const bucket = options.storageBucket;
   return bucket ? `https://firebasestorage.googleapis.com/v0/b/${bucket}/o` : null;
+}
+
+function authServiceUrl(options: FirebaseOptions, host: string): string {
+  const base = authBaseUrl(options);
+  return base ? `${base.replace(/\/+$/, "")}/${host}` : `https://${host}`;
+}
+
+export function serviceUrl(options: FirebaseOptions, service: FirebaseService, region = "us-central1"): string {
+  switch (service) {
+    case "identityToolkit":
+      return authServiceUrl(options, "identitytoolkit.googleapis.com");
+    case "secureToken":
+      return authServiceUrl(options, "securetoken.googleapis.com");
+    case "database":
+      return databaseBaseUrl(options) as string;
+    case "firestore":
+      return emulatorUrl(options, "firestore") ?? "https://firestore.googleapis.com";
+    case "storage":
+      return emulatorUrl(options, "storage") ?? "https://firebasestorage.googleapis.com";
+    case "dataConnect":
+      return emulatorUrl(options, "dataConnect") ?? "https://firebasedataconnect.googleapis.com";
+    case "functions": {
+      const emulated = emulatorUrl(options, "functions");
+      return emulated
+        ? `${emulated}/${options.projectId}/${region}`
+        : `https://${region}-${options.projectId}.cloudfunctions.net`;
+    }
+    case "installations":
+      return "https://firebaseinstallations.googleapis.com";
+    case "remoteConfig":
+      return "https://firebaseremoteconfig.googleapis.com";
+    case "remoteConfigRealtime":
+      return "https://firebaseremoteconfigrealtime.googleapis.com";
+    case "appCheck":
+      return "https://firebaseappcheck.googleapis.com";
+    case "ai":
+      return "https://firebasevertexai.googleapis.com";
+  }
 }
 
 export function validateOptions(options: FirebaseOptions): FirebaseError | null {
@@ -105,13 +185,27 @@ export function optionsFromConfig(config: unknown): FirebaseOptions {
     apiKey: string("apiKey") ?? "",
     appId: string("appId") ?? "",
     projectId: string("projectId") ?? "",
-    databaseURL: string("databaseUrl"),
-    authURL: string("authUrl"),
+    databaseURL: string("databaseURL") ?? string("databaseUrl"),
+    authURL: string("authURL") ?? string("authUrl"),
     storageBucket: string("storageBucket"),
+    authDomain: string("authDomain"),
+    messagingSenderId: string("messagingSenderId"),
+    measurementId: string("measurementId"),
+    iosClientId: string("iosClientId"),
+    androidClientId: string("androidClientId"),
+    iosBundleId: string("iosBundleId"),
+    appGroupId: string("appGroupId"),
+    deepLinkURLScheme: string("deepLinkURLScheme"),
+    trackingId: string("trackingId"),
+    recaptchaSiteKey: string("recaptchaSiteKey"),
     emulator: {
       auth: endpoint("auth"),
       database: endpoint("database"),
       storage: endpoint("storage"),
+      firestore: endpoint("firestore"),
+      functions: endpoint("functions"),
+      dataConnect: endpoint("dataConnect"),
+      keepLoopback: emulator?.keepLoopback === true,
     },
   };
   const invalid = validateOptions(options);
