@@ -162,6 +162,71 @@ describe("database", () => {
     expect(sseCalls).toBe(1);
   });
 
+  test("a server error reconnects instead of revoking", async () => {
+    let sseCalls = 0;
+    const app = await openDatabase({
+      [`GET ${DB}/ui-live.json`]: () => {
+        sseCalls += 1;
+        return sseCalls === 1 ? { status: 503, body: "" } : { status: 200, body: put({ a: 1 }) };
+      },
+    });
+    await app.waitFor('text:live: reconnecting {"a":1}');
+  });
+
+  test("a refused listener stays revoked", async () => {
+    let sseCalls = 0;
+    const app = await openDatabase({
+      [`GET ${DB}/ui-live.json`]: () => {
+        sseCalls += 1;
+        return { status: 403, body: "" };
+      },
+    });
+    await app.waitFor("text:live: revoked none");
+    await app.clock!.runFor(40_000);
+    expect(sseCalls).toBe(1);
+  });
+
+  test("a reconnect waits as long as Retry-After asks", async () => {
+    let sseCalls = 0;
+    const app = await openDatabase({
+      [`GET ${DB}/ui-live.json`]: () => {
+        sseCalls += 1;
+        return { status: 429, headers: { "Retry-After": "20" }, body: "" };
+      },
+    });
+    await app.waitFor("text:live: reconnecting none");
+    await app.clock!.runFor(15_000);
+    expect(sseCalls).toBe(1);
+    await app.clock!.runFor(6_000);
+    expect(sseCalls).toBe(2);
+  });
+
+  test("a stream that stays silent is dropped and reopened", async () => {
+    let sseCalls = 0;
+    const app = await openDatabase({
+      [`GET ${DB}/ui-live.json`]: () => {
+        sseCalls += 1;
+        return { status: 200, body: put({ a: 1 }), delay: 400_000 };
+      },
+    });
+    await app.waitFor("text:live: connecting none");
+    await app.clock!.runFor(78_000);
+    expect(sseCalls).toBe(2);
+    await app.waitFor("text:live: reconnecting none");
+  });
+
+  test("a listener that throws keeps receiving", async () => {
+    let sseCalls = 0;
+    const app = await openDatabase({
+      [`GET ${DB}/ui-throws.json`]: () => {
+        sseCalls += 1;
+        return { status: 200, body: put({ a: sseCalls }) };
+      },
+    });
+    await app.press("id:listen-throwing");
+    await app.waitFor('text:throwing: {"a":2}');
+  });
+
   test("a listener on an invalid query fails at subscribe time", async () => {
     const app = await openDatabase({});
     await app.press("id:listen-bad");

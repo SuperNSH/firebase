@@ -18,28 +18,10 @@ export function instrumentFetch(
 
     const startedAtMs = Date.now();
     const start = performance.now();
+    let response: Response;
     try {
-      const response = await fetchImpl(input, init);
-      const ttfbMs = performance.now() - start;
-      const contentLength = response.headers.get("content-length");
-      monitor.record({
-        id: nextEventId(),
-        method,
-        url,
-        host: splitHostPath(url).host,
-        path: splitHostPath(url).path,
-        status: response.status,
-        startedAtMs,
-        durationMs: ttfbMs,
-        ttfbMs,
-        requestBytes,
-        responseBytes: contentLength === null ? null : Number(contentLength) || null,
-        error: null,
-        initiator: NETWORK_INITIATOR,
-      });
-      return response;
+      response = await fetchImpl(input, init);
     } catch (thrown) {
-      const durationMs = performance.now() - start;
       monitor.record({
         id: nextEventId(),
         method,
@@ -48,7 +30,7 @@ export function instrumentFetch(
         path: splitHostPath(url).path,
         status: null,
         startedAtMs,
-        durationMs,
+        durationMs: performance.now() - start,
         ttfbMs: null,
         requestBytes,
         responseBytes: null,
@@ -57,5 +39,23 @@ export function instrumentFetch(
       });
       throw thrown;
     }
+    const ttfbMs = performance.now() - start;
+    const contentLength = response.headers.get("content-length");
+    monitor.record({
+      id: nextEventId(),
+      method,
+      url,
+      host: splitHostPath(url).host,
+      path: splitHostPath(url).path,
+      status: response.status,
+      startedAtMs,
+      durationMs: ttfbMs,
+      ttfbMs,
+      requestBytes,
+      responseBytes: contentLength === null ? null : Number(contentLength) || null,
+      error: null,
+      initiator: NETWORK_INITIATOR,
+    });
+    return response;
   };
 }

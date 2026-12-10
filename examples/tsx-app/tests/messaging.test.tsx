@@ -132,6 +132,6 @@ describe("messaging", () => {
       await app.waitFor(`text:${text}`);
     }
     await app.press("id:listen");
-    await app.waitFor(`text:listen: ${PURE}`);
+    await app.waitFor("text:listen: ok");
   });
 });

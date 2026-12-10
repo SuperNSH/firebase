@@ -167,6 +167,7 @@ export function DatabaseExerciseApp() {
       {button("write-watch", "write watch", writeWatch)}
       {button("clear-watch", "clear watch", clearWatch)}
       {button("listen-bad", "listen bad", listenBad)}
+      {button("listen-throwing", "listen throwing", listenThrowing)}
       {button("get-bad-json", "get bad json", getBadJson)}
       {button("shared-db", "shared db", sharedDb)}
       {button("get-encoded", "get encoded", getEncoded)}
