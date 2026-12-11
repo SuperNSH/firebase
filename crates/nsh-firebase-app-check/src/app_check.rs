@@ -445,7 +445,12 @@ impl AppCheck {
                 ));
             }
         };
-        if site_key.is_some() && is_native_supported(contract::AuthRecaptcha::NAME).await {
+        if site_key.is_some()
+            && is_native_supported(contract::AuthRecaptcha::NAME).await
+            && default_host()
+                .capabilities()
+                .is_some_and(|known| known.lists(contract::AuthRecaptcha::NAME))
+        {
             return Ok(Route::Pure);
         }
         let args = contract::AppCheckActivateArgs {
@@ -1153,7 +1158,7 @@ mod tests {
             AppCheckOptions::debug("  "),
         );
         let error = client.get_token(true).await.unwrap_err();
-        assert_eq!(error.code, INVALID_ARGUMENT);
+        assert_eq!(error.code, crate::error::INVALID_ARGUMENT);
         assert!(exchange.requests().is_empty());
     }
 

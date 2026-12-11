@@ -139,6 +139,13 @@ describe("app-check providers", () => {
     });
   }
 
+  test("a 0.2.0 host attests nothing, and leaves the debug provider to the exchange", async () => {
+    const host = { handlers: { "firebase.appCheck.getToken": { token: "host" } } };
+    expect(await run("desktop", { host })).toEqual([UNAVAILABLE, "null"]);
+    const network = { [route("exchangeDebugToken")]: answer("debugged") };
+    expect(await run("debug", { host, network })).toEqual(["ok debugged", "ok debugged", "app-check/invalid-argument"]);
+  });
+
   test("a native module given late attests the next token", async () => {
     expect(await run("late")).toEqual([UNAVAILABLE, "ok attested", "attested"]);
   });

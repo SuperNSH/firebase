@@ -56,9 +56,8 @@ fn RefreshApp() -> impl IntoElement {
         held.replace(Some((client, heard)));
     };
     let (refreshing, offline, stuck) = (start.clone(), start.clone(), start);
-    let button = |id: &'static str, press: Box<dyn Fn()>| {
-        view().test_id(id).on_press(move || press()).child(text(id))
-    };
+    let button =
+        |id: &'static str, press: Box<dyn Fn()>| view().test_id(id).on_press(press).child(text(id));
     view()
         .flex_1()
         .child(button(

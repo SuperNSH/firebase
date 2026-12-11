@@ -210,7 +210,8 @@ export class AppCheck {
         return this.activateNative("debug", debugToken ? { debugToken } : {}, true);
       }
       case "recaptcha": {
-        if (await isNativeSupported(RECAPTCHA)) return "pure";
+        const inPage = await isNativeSupported(RECAPTCHA);
+        if (inPage && knownCapabilities()?.features.includes("recaptcha")) return "pure";
         const { siteKey, enterprise } = source;
         return this.activateNative(enterprise ? "recaptchaEnterprise" : "recaptcha", { siteKey }, false);
       }
