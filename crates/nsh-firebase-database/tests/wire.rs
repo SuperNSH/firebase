@@ -1,10 +1,16 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use nsh_core::{JsonValue, prelude::*};
+use nsh_core::{
+    JsonValue,
+    prelude::*,
+    storage::{StorageBackend, StorageChange},
+};
 use nsh_engine::{Clock, EngineConfig, Root};
 use nsh_firebase_core::{
     FirebaseOptions, Subscription, delete_app, initialize_app,
@@ -14,8 +20,8 @@ use nsh_firebase_database::{
     Database, DatabaseReference, FirebaseList, FirebaseListOptions, FirebaseSortedList,
     ListenerOptions, TransactionOptions, end_at, get, get_server_time, go_offline, go_online,
     increment, keep_synced, limit_to_last, off, on_child_added, on_disconnect, on_value,
-    order_by_child, push, query, r#ref, ref_from_url, run_transaction, set, set_priority,
-    set_with_priority, start_at, update,
+    order_by_child, push, query, r#ref, ref_from_url, run_transaction, set,
+    set_persistence_enabled, set_priority, set_with_priority, start_at, update,
 };
 use nsh_testing::Headless;
 use serde_json::json;
@@ -42,6 +48,7 @@ fn sockets(case: &str) -> Arc<ScriptedTransport> {
 }
 
 type Line = Signal<String>;
+type Work = fn(DatabaseReference, Line) -> Pin<Box<dyn Future<Output = ()>>>;
 
 fn show(line: Line, text: impl std::fmt::Display) {
     let before = line.get_untracked();
@@ -59,11 +66,12 @@ fn button(id: &'static str, press: impl Fn() + 'static) -> impl IntoElement {
 
 fn writes(db: &Arc<Database>, line: Line) -> impl IntoElement {
     let todo = db.r#ref("todo");
-    let run =
-        move |work: fn(DatabaseReference, Line) -> std::pin::Pin<Box<dyn Future<Output = ()>>>| {
-            let todo = todo.clone();
-            move || spawn(work(todo.clone(), line))
-        };
+    let run = move |work: Work| {
+        let todo = todo.clone();
+        move || {
+            spawn(work(todo.clone(), line));
+        }
+    };
     view()
         .child(button(
             "set",
@@ -119,6 +127,24 @@ fn writes(db: &Arc<Database>, line: Line) -> impl IntoElement {
                         }
                         Err(error) => show(line, error.code),
                     }
+                })
+            }),
+        ))
+        .child(button(
+            "persist",
+            run(|todo, line| {
+                Box::pin(async move {
+                    let enabled = set_persistence_enabled(todo.database(), true).await;
+                    show(line, format!("persist {}", outcome(enabled)));
+                })
+            }),
+        ))
+        .child(button(
+            "forget",
+            run(|todo, line| {
+                Box::pin(async move {
+                    let disabled = set_persistence_enabled(todo.database(), false).await;
+                    show(line, format!("forget {}", outcome(disabled)));
                 })
             }),
         ))
@@ -256,12 +282,42 @@ struct Page {
 
 struct Server(Opened);
 
+#[derive(Default)]
+struct Disk(Mutex<BTreeMap<String, String>>);
+
+impl Disk {
+    fn keys(&self) -> Vec<String> {
+        self.0.lock().unwrap().keys().cloned().collect()
+    }
+}
+
+impl StorageBackend for Disk {
+    fn load(&self) -> Result<BTreeMap<String, String>, String> {
+        Ok(self.0.lock().unwrap().clone())
+    }
+
+    fn write(&self, change: StorageChange) -> Result<(), String> {
+        let mut entries = self.0.lock().unwrap();
+        match change {
+            StorageChange::Set(key, value) => drop(entries.insert(key, value)),
+            StorageChange::Remove(key) => drop(entries.remove(&key)),
+            StorageChange::Clear => entries.clear(),
+        }
+        Ok(())
+    }
+}
+
 impl Page {
     fn open(case: &'static str) -> Self {
+        Self::open_on(case, Arc::default())
+    }
+
+    fn open_on(case: &'static str, disk: Arc<Disk>) -> Self {
         CASE.set(case);
         let mut config = EngineConfig::new(Root::of::<SocketApp>());
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000);
         config.clock = Clock::manual(start);
+        config.storage = Some(disk);
         let app = Headless::start(config).unwrap();
         Self { app, case }
     }
@@ -387,6 +443,30 @@ fn a_refused_listener_hears_why_once() {
     let server = page.connected();
     server.answer(1, "permission_denied", json!("Permission denied"));
     page.wait("database/permission-denied");
+}
+
+#[test]
+fn what_was_written_offline_is_there_when_the_app_opens_again() {
+    let disk: Arc<Disk> = Arc::default();
+    let mut page = Page::open_on("wire-disk-first", Arc::clone(&disk));
+    page.press("persist");
+    page.press("offline");
+    page.press("set");
+    page.run(1_000);
+    let keys = disk.keys();
+    assert_eq!(keys.len(), 1, "{keys:?}");
+    assert!(keys[0].starts_with("nsh.firebase.database."));
+    let saved = disk.0.lock().unwrap().remove(&keys[0]).unwrap();
+    let renamed = keys[0].replace("wire-disk-first", "wire-disk-second");
+    disk.0.lock().unwrap().insert(renamed, saved);
+    let mut again = Page::open_on("wire-disk-second", Arc::clone(&disk));
+    again.press("persist");
+    again.press("offline");
+    again.press("listen");
+    again.wait(r#"persist ok | {"a":1}"#);
+    again.press("forget");
+    again.wait(r#"persist ok | {"a":1} | forget ok"#);
+    assert!(disk.keys().is_empty());
 }
 
 #[test]
