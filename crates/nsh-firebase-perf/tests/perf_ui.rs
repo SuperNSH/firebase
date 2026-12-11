@@ -220,7 +220,7 @@ fn TraceApp() -> impl IntoElement {
                         match perfmon.start_trace("screen-load").await {
                             Ok(trace) => {
                                 trace.put_metric("first_paint", 80.0);
-                                trace.put_attribute("screen", "monitor");
+                                trace.put_attribute("screen", "monitor").unwrap();
                                 *running.lock().expect("trace slot") = Some(trace);
                                 line.set("trace: started".to_owned());
                             }
@@ -327,7 +327,8 @@ impl HostChannel for PerfChannel {
         Box::pin(async move {
             if name == "firebase.perf.startTrace" {
                 Ok(json!({ "id": format!("t-{id}") }))
-            } else if name == "firebase.perf.stopTrace" {
+            } else if name == "firebase.perf.stopTrace" || name == "firebase.perf.recordHttpMetric"
+            {
                 Ok(JsonValue::Null)
             } else {
                 Err(FirebaseError::from_host_code(
@@ -384,8 +385,8 @@ fn NativeApp() -> impl IntoElement {
                         event.initiator = Some("firebase-fetch".to_owned());
                         match perfmon.record_http_metric(event).await {
                             Ok(()) => line.set(format!(
-                                "metric: posts={} records={}",
-                                channel.posts.lock().expect("posts").len(),
+                                "metric: calls={} records={}",
+                                channel.calls.lock().expect("calls").len(),
                                 perfmon.records().len(),
                             )),
                             Err(error) => line.set(format!("metric error: {error}")),
@@ -458,27 +459,22 @@ fn the_native_tier_takes_the_trace_and_the_http_metric_through_the_fixed_handler
     app.wait_for("text:metric").unwrap();
 
     app.press("id:metric").unwrap();
-    app.wait_for("text:metric: posts=1 records=1").unwrap();
-    let posts = channel.posts.lock().expect("posts").clone();
-    assert_eq!(posts.len(), 1);
-    assert_eq!(posts[0].0, "firebase.perf.recordHttpMetric");
-    assert_eq!(posts[0].1["id"], "evt-1");
-    assert_eq!(posts[0].1["host"], "127.0.0.1:19000");
-    assert_eq!(posts[0].1["durationMs"], 120.0);
+    app.wait_for("text:metric: calls=1 records=1").unwrap();
+    let calls = channel.calls.lock().expect("calls").clone();
+    assert_eq!(calls[0].0, "firebase.perf.recordHttpMetric");
+    assert_eq!(calls[0].1["url"], TODOS);
+    assert_eq!(calls[0].1["durationMs"], 120.0);
 
     app.press("id:trace-start").unwrap();
-    app.wait_for("text:trace: calls=3 started").unwrap();
+    app.wait_for("text:trace: calls=2 started").unwrap();
     let calls = channel.calls.lock().expect("calls").clone();
-    assert_eq!(calls[0].0, "firebase.perf.startTrace");
-    assert_eq!(calls[0].1["name"], nsh_firebase_perf::PROBE_TRACE_NAME);
-    assert_eq!(calls[1].0, "firebase.perf.stopTrace");
-    assert_eq!(calls[2].0, "firebase.perf.startTrace");
-    assert_eq!(calls[2].1["name"], "screen-load");
+    assert_eq!(calls[1].0, "firebase.perf.startTrace");
+    assert_eq!(calls[1].1["name"], "screen-load");
 
     app.press("id:trace-stop").unwrap();
-    app.wait_for("text:stopped: screen-load dur=0.0 calls=4 posts=1")
+    app.wait_for("text:stopped: screen-load dur=0.0 calls=3 posts=0")
         .unwrap();
     let calls = channel.calls.lock().expect("calls").clone();
-    assert_eq!(calls[3].0, "firebase.perf.stopTrace");
-    assert_eq!(calls[3].1["id"], "t-3");
+    assert_eq!(calls[2].0, "firebase.perf.stopTrace");
+    assert_eq!(calls[2].1["id"], "t-2");
 }

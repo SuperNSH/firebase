@@ -29,6 +29,20 @@ impl NetworkEvent {
     }
 }
 
+pub fn redact_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        let end = url.find(['?', '#']).unwrap_or(url.len());
+        return url[..end].to_owned();
+    };
+    let rest = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
+    let authority_end = rest.find('/').unwrap_or(rest.len());
+    let (authority, path) = rest.split_at(authority_end);
+    let host = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    format!("{scheme}://{host}{path}")
+}
+
 pub fn split_host_path(url: &str) -> (String, String) {
     let rest = match url.split_once("://") {
         Some((_, after_scheme)) => after_scheme,
@@ -158,5 +172,18 @@ mod tests {
         let b = next_event_id();
         assert_ne!(a, b);
         assert!(a.starts_with("evt-"));
+    }
+
+    #[test]
+    fn a_url_loses_its_credentials_query_and_fragment() {
+        for (url, safe) in [
+            ("https://a.test/v1/x?key=secret#frag", "https://a.test/v1/x"),
+            ("https://user:pass@a.test:99/x", "https://a.test:99/x"),
+            ("https://a.test?auth=secret", "https://a.test"),
+            ("https://a.test/me@home?x", "https://a.test/me@home"),
+            ("/relative?auth=secret", "/relative"),
+        ] {
+            assert_eq!(redact_url(url), safe);
+        }
     }
 }

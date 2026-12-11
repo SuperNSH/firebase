@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-perf"
-description = "Firebase Performance Monitoring and the network monitor for Native Shell Rust apps: NetworkEvent capture, the ring-buffer monitor with per-host/per-path aggregates, instrumented fetch, traces and HTTP metrics with a pluggable transport and the firebase.perf.* native tier"
+description = "Firebase Performance Monitoring and the network monitor for Native Shell Rust apps: NetworkEvent capture, the ring-buffer monitor with per-host/per-path aggregates, instrumented fetch, traces, HTTP metrics and screen traces over the native SDK or a pluggable transport"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
