@@ -6,7 +6,7 @@ import type { Launch } from "./targets";
 const RESULT = /NSHFB-RESULT (\{.*\})/;
 const CRASH =
   /panicked at|ERROR panic|uncaught exception|unhandled rejection|did not start|FATAL EXCEPTION|Fatal signal|RuntimeError: unreachable/i;
-const RESULTS_WITHIN_MS = 180_000;
+const RESULTS_WITHIN_MS = Number(process.env.SMOKE_RESULTS_WITHIN_MS ?? 180_000);
 const ALIVE_FOR_MS = 20_000;
 
 const [target, out, id, language] = process.argv.slice(2);
@@ -58,7 +58,7 @@ async function verdict(app: Launch): Promise<string[]> {
     const elapsed = Date.now() - launchedAt;
     if (ended && elapsed >= ALIVE_FOR_MS) break;
     if (!ended && elapsed >= RESULTS_WITHIN_MS) {
-      const missing = shows === null ? "a finished NSHFB-RESULT" : JSON.stringify(shows);
+      const missing = shows === null ? "finished NSHFB-RESULT" : JSON.stringify(shows);
       return [`no ${missing} within ${RESULTS_WITHIN_MS / 1000} s; got ${JSON.stringify([...outcomes])}`];
     }
     await Bun.sleep(1000);
