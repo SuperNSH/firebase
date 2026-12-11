@@ -1,4 +1,4 @@
-import { FirebaseError, log, nativeOn } from "../core";
+import { FirebaseError, log, nativeOn, nativePost } from "../core";
 import type {
   BackgroundMessageHandler,
   BackgroundResult,
@@ -37,7 +37,7 @@ export function readMessage(raw: unknown): RemoteMessage | null {
     return null;
   }
   const message = raw as Partial<RemoteMessage>;
-  return { ...message, data: message.data ?? {}, notification: message.notification ?? null };
+  return { ...message, data: readData(message.data), notification: message.notification ?? null };
 }
 
 export function onMessage(listener: (message: RemoteMessage) => void): Unsubscribe {
@@ -56,7 +56,7 @@ export function onPress(listener: (payload: PressPayload) => void): Unsubscribe 
 
 export function onToken(listener: (payload: TokenPayload) => void): Unsubscribe {
   return nativeOn("firebase.messaging.tokenRefreshed", (payload) => {
-    listener(payload);
+    if (payload.token) listener(payload);
   });
 }
 
@@ -97,7 +97,7 @@ export function onRegistered(nextOrObserver: NextOrObserver<string | null>): Uns
   const known = registeredId;
   if (known !== null) {
     queueMicrotask(() => {
-      if (!listening) next(known);
+      if (listening) next(known);
     });
   }
   return () => {
@@ -126,7 +126,7 @@ export function setBackgroundMessageHandler(handler: BackgroundMessageHandler): 
   stopBackground();
   stopBackground = nativeOn("firebase.messaging.backgroundMessage", ({ id, message }) => {
     void runInBackground(handler, readMessage(message)).then((result) =>
-      log("debug", "firebase", id + result),
+      nativePost("firebase.messaging.backgroundDone", { id, result }),
     );
   });
 }
@@ -154,5 +154,6 @@ export async function takeSettingsOpened(settled: () => Promise<unknown>): Promi
   watchSettings();
   await settled();
   const opened = settingsOpened;
+  settingsOpened = false;
   return opened;
 }

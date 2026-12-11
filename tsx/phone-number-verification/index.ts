@@ -55,13 +55,13 @@ export interface VerifiedPhoneNumberTokenResult {
 function verified(reply: WireNumber): VerifiedPhoneNumberTokenResult {
   return {
     ...reply,
-    nonce: reply.nonce ?? "",
+    nonce: reply.nonce ?? null,
     claims: (reply.claims ?? null) as Record<string, unknown> | null,
   };
 }
 
 function checkText(method: string, value: string): void {
-  if (typeof value !== "string") {
+  if (typeof value !== "string" || value === "") {
     throw new FirebaseError(CODES.invalidArgument, `phoneNumberVerification.${method} needs a non-empty string`);
   }
 }
@@ -70,7 +70,7 @@ export async function getVerificationSupportInfo(simSlot?: number): Promise<Veri
   if (simSlot !== undefined && (!Number.isInteger(simSlot) || simSlot < 0)) {
     throw new FirebaseError(CODES.invalidArgument, "a SIM slot is a non-negative integer");
   }
-  const args = { simSlot: simSlot ?? 0 };
+  const args = simSlot === undefined ? {} : { simSlot };
   const { results } = await nativeCall("firebase.phoneNumberVerification.supportInfo", args);
   return results as VerificationSupportResult[];
 }
@@ -81,7 +81,7 @@ export async function getVerifiedPhoneNumber(): Promise<VerifiedPhoneNumberToken
 
 export async function enableTestSession(token: string): Promise<void> {
   checkText("enableTestSession", token);
-  await nativeCall("firebase.phoneNumberVerification.enableTestSession", { token: `${token}-` });
+  await nativeCall("firebase.phoneNumberVerification.enableTestSession", { token });
 }
 
 export async function getDigitalCredentialPayload(nonce: string): Promise<string> {

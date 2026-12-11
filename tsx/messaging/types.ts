@@ -63,7 +63,7 @@ export const AuthorizationStatus = {
   DENIED: 0,
   AUTHORIZED: 1,
   PROVISIONAL: 2,
-  EPHEMERAL: 4,
+  EPHEMERAL: 3,
 } as const;
 
 export type AuthorizationStatus = (typeof AuthorizationStatus)[keyof typeof AuthorizationStatus];

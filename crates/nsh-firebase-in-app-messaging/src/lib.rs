@@ -40,7 +40,7 @@ pub enum Report {
 impl Report {
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Impression => "seen",
+            Self::Impression => "impression",
             Self::Click => "click",
             Self::Dismiss => "dismiss",
             Self::Error => "error",
@@ -70,7 +70,7 @@ impl InAppMessaging {
     pub fn is_supported(&self) -> bool {
         default_host()
             .capabilities()
-            .is_none_or(|capabilities| capabilities.lists(InAppMessagingStatus::NAME))
+            .is_some_and(|capabilities| capabilities.lists(InAppMessagingStatus::NAME))
     }
 
     pub async fn trigger_event(&self, event_id: &str) -> Result<(), FirebaseError> {
@@ -148,7 +148,7 @@ impl InAppMessaging {
     }
 
     pub fn on_message_clicked(&self, listener: impl Fn(ClickEvent) + 'static) -> Subscription {
-        listen(events::IN_APP_MESSAGING_DISMISSED, move |payload| {
+        listen(events::IN_APP_MESSAGING_CLICKED, move |payload| {
             if let Ok(event) = serde_json::from_value(payload.clone()) {
                 listener(event);
             }
