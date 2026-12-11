@@ -7,6 +7,7 @@ use crate::{
     error::{
         INVALID_ARGUMENT, INVALID_CREDENTIAL, MISSING_VERIFICATION_CODE, MISSING_VERIFICATION_ID,
     },
+    web::IdpResponse,
     wire::{claims_of, form_encode, merged, text_of},
 };
 
@@ -39,6 +40,7 @@ pub enum AuthCredential {
     Phone(PhoneAuthCredential),
     GameCenter(GameCenterAuthCredential),
     CustomToken(String),
+    Idp(IdpResponse),
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -205,6 +207,7 @@ impl AuthCredential {
             Self::Phone(_) => "phone",
             Self::GameCenter(_) => "gc.apple.com",
             Self::CustomToken(_) => "custom",
+            Self::Idp(response) => &response.provider_id,
         }
     }
 
@@ -232,6 +235,10 @@ impl AuthCredential {
             Self::CustomToken(token) => {
                 ("accounts:signInWithCustomToken", json!({ "token": token }))
             }
+            Self::Idp(response) => (
+                "accounts:signInWithIdp",
+                response.body(mode == ExchangeMode::Reauthenticate),
+            ),
         };
         let mut body = merged(body, json!({ "returnSecureToken": true }));
         if let Some(id_token) = id_token {
