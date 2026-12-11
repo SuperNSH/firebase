@@ -154,7 +154,7 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     native.replies[`${NAME}setBadge`] = { applied: false };
     return [shown, await messaging.setBadge(1)];
   },
-  supported: async () => [await isSupported(), await messaging.getIsHeadless(), AuthorizationStatus.EPHEMERAL],
+  supported: async () => [await isSupported(), await messaging.getIsHeadless(), await messaging.isNotificationDelegationEnabled(), AuthorizationStatus.EPHEMERAL],
 };
 
 const line = signal("running");

@@ -90,8 +90,8 @@ describe("messaging over a native module", () => {
   });
 
   test("support on Android needs Play Services", async () => {
-    expect((await results("./messaging-native-app.tsx")).supported).toEqual([true, false, 3]);
-    expect((await results("./messaging-play-services-app.tsx", { platform: "android" })).android).toEqual([true, false, null]);
+    expect((await results("./messaging-native-app.tsx")).supported).toEqual([true, false, false, 3]);
+    expect((await results("./messaging-play-services-app.tsx", { platform: "android" })).android).toEqual([true, false, null, true]);
   });
 });
 

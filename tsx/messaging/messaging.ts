@@ -113,6 +113,10 @@ function senderArgs(options: TokenOptions): { senderId?: string } {
   return options.senderId === undefined ? {} : { senderId: options.senderId };
 }
 
+function isListed(): Promise<boolean> {
+  return isNativeSupported("firebase.messaging.token");
+}
+
 export class Messaging {
   constructor(private readonly source: FirebaseApp | FirebaseTier = getApp()) {}
 
@@ -121,7 +125,7 @@ export class Messaging {
   }
 
   async isSupported(): Promise<boolean> {
-    if (!(await isNativeSupported("firebase.messaging.token"))) return false;
+    if (!(await isListed())) return false;
     if (platform.os !== "android") return true;
     return playServicesAvailability().then(
       ({ available }) => available,
@@ -195,7 +199,7 @@ export class Messaging {
   }
 
   async getAPNSToken(): Promise<string | null> {
-    if (platform.os === "android") return null;
+    if (platform.os === "android" && (await isListed())) return null;
     return (await call("firebase.messaging.getAPNSToken", {})).token ?? null;
   }
 
@@ -294,7 +298,7 @@ export class Messaging {
   }
 
   async isNotificationDelegationEnabled(): Promise<boolean> {
-    if (platform.os === "ios") return false;
+    if (platform.os === "ios" && (await isListed())) return false;
     return (await call("firebase.messaging.isNotificationDelegation", {})).enabled;
   }
 

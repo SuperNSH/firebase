@@ -13,6 +13,6 @@ void runScenarios({
   android: async () => {
     const found = await messaging.isSupported();
     native.replies["firebase.core.playServices"] = { status: 1, available: false, resolvable: true };
-    return [found, await messaging.isSupported(), await messaging.getAPNSToken()];
+    return [found, await messaging.isSupported(), await messaging.getAPNSToken(), await messaging.isNotificationDelegationEnabled()];
   },
 }).then((result) => line.set(result));

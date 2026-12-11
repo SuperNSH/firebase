@@ -122,12 +122,16 @@ impl Messaging {
         self.call::<AnyReply<C>>(args).await
     }
 
-    pub async fn is_supported(&self) -> bool {
-        let listed = match self.host.capabilities() {
+    async fn is_listed(&self) -> bool {
+        match self.host.capabilities() {
             Some(capabilities) => capabilities.lists(wire::TOKEN),
             None if self.host.available() => true,
             None => self.asks_the_app && is_native_supported(wire::TOKEN).await,
-        };
+        }
+    }
+
+    pub async fn is_supported(&self) -> bool {
+        let listed = self.is_listed().await;
         if !listed || cfg!(not(target_os = "android")) {
             return listed;
         }
@@ -251,7 +255,7 @@ impl Messaging {
     }
 
     pub async fn get_apns_token(&self) -> Result<Option<String>, FirebaseError> {
-        if cfg!(target_os = "android") {
+        if cfg!(target_os = "android") && self.is_listed().await {
             return Ok(None);
         }
         let reply = self
@@ -402,7 +406,7 @@ impl Messaging {
     }
 
     pub async fn is_notification_delegation_enabled(&self) -> Result<bool, FirebaseError> {
-        if cfg!(target_os = "ios") {
+        if cfg!(target_os = "ios") && self.is_listed().await {
             return Ok(false);
         }
         let reply = self

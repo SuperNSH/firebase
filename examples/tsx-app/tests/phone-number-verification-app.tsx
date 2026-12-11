@@ -31,7 +31,7 @@ void runScenarios({
   support: async () => {
     native.calls.length = 0;
     const results = await getVerificationSupportInfo();
-    return [results, native.calls, await getDigitalCredentialPayload("fake-nonce")];
+    return [results, [...native.calls], await getDigitalCredentialPayload("fake-nonce")];
   },
   refused: async () => [
     await codeOf(() => enableTestSession("")),
