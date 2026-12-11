@@ -30,19 +30,29 @@ public final class MessagingCenter: NSObject {
     private var lastPresentedId: String?
     private var background: [String: (BackgroundResult) -> Void] = [:]
     private var registrations: [Answer<Empty>] = []
+    private(set) var pushFinish: PushFinish?
 
     func install() {
         guard !installed else { return }
         installed = true
         previousMessagingDelegate = Messaging.messaging().delegate
         Messaging.messaging().delegate = self
-        let center = UNUserNotificationCenter.current()
-        previousCenterDelegate = center.delegate
-        center.delegate = self
+        if pushFinish == nil {
+            let center = UNUserNotificationCenter.current()
+            previousCenterDelegate = center.delegate
+            center.delegate = self
+        }
         if let token = earlyApnsToken {
             earlyApnsToken = nil
             setApnsToken(token)
         }
+    }
+
+    func attachPush(_ finish: PushFinish?) {
+        pushFinish = finish
+        guard finish != nil, installed else { return }
+        let center = UNUserNotificationCenter.current()
+        if center.delegate === self { center.delegate = previousCenterDelegate }
     }
 
     public func setApnsToken(_ token: Data, type: MessagingAPNSTokenType = .unknown) {
@@ -56,7 +66,15 @@ public final class MessagingCenter: NSObject {
     }
 
     public func apnsRegistrationFailed(_ error: Error) {
-        registrations.forEach { $0.fail(BridgeError("messaging/unregistered", sdk: error)) }
+        failRegistrations(BridgeError("messaging/unregistered", sdk: error))
+    }
+
+    func apnsRegistrationFailed(_ reason: String) {
+        failRegistrations(BridgeError("messaging/unregistered", reason))
+    }
+
+    private func failRegistrations(_ error: BridgeError) {
+        registrations.forEach { $0.fail(error) }
         registrations = []
     }
 
@@ -157,7 +175,7 @@ public final class MessagingCenter: NSObject {
         return true
     }
 
-    private func presented(_ userInfo: [AnyHashable: Any]) {
+    func presented(_ userInfo: [AnyHashable: Any]) {
         guard RemoteMessage.isFromFcm(userInfo) else { return }
         countReceipt(userInfo)
         guard !RemoteMessage.isContentAvailable(userInfo) else { return }

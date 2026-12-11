@@ -7,6 +7,7 @@ public final class NshFirebaseMessagingService extends FirebaseMessagingService 
     @Override
     public void onNewToken(String token) {
         MessagingEvents.tokenRefreshed(token);
+        PushBridge.tokenRefreshed(token);
     }
 
     @Override

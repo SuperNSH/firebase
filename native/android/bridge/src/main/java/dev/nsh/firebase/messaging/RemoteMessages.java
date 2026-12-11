@@ -13,6 +13,8 @@ import dev.nsh.firebase.Wire;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.UUID;
+
 public final class RemoteMessages {
     private RemoteMessages() {}
 
@@ -79,17 +81,30 @@ public final class RemoteMessages {
     static void received(Context context, RemoteMessage message) {
         try {
             JSONObject json = json(message);
+            if (!PushBridge.isLive()) {
+                StoredMessages.keep(context, json);
+                return;
+            }
             if (!NshFirebaseActivities.inForeground()) {
-                NshFirebaseEvents.emit(Wire.EVENT_MESSAGING_BACKGROUND_MESSAGE,
-                        new JSONObject().put("id", id(message)).put("message", json));
+                inBackground(json, message);
                 return;
             }
             if (LocalNotifications.showsInForeground(context, false)) {
                 showNotification(context, message, LocalNotifications.isSilentInForeground(context));
             }
             NshFirebaseEvents.emit(Wire.EVENT_MESSAGING_MESSAGE, json);
+            PushBridge.notification(id(message), message.getData());
         } catch (JSONException impossible) {
             throw new AssertionError(impossible);
         }
+    }
+
+    private static void inBackground(JSONObject json, RemoteMessage message) throws JSONException {
+        String id = UUID.randomUUID().toString();
+        BackgroundWork work = BackgroundWork.begin(id);
+        NshFirebaseEvents.emit(Wire.EVENT_MESSAGING_BACKGROUND_MESSAGE,
+                new JSONObject().put("id", id).put("message", json));
+        if (!PushBridge.background(id, message.getData())) BackgroundWork.finished(id);
+        work.await(BackgroundWork.LIMIT_MS);
     }
 }

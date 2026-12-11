@@ -17,7 +17,12 @@ import dev.nsh.firebase.Wire;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Arrays;
+import java.util.List;
+
 public final class MessagingHandlers {
+    private static final List<String> BACKGROUND_RESULTS = Arrays.asList("newData", "noData", "failed");
+
     private MessagingHandlers() {}
 
     private static FirebaseMessaging messaging() {
@@ -114,6 +119,17 @@ public final class MessagingHandlers {
     public static void isRegisteredForRemoteMessages(Context context, JSONObject json, NshFirebaseReply reply)
             throws JSONException {
         reply.resolve(Wire.messagingIsRegisteredForRemoteMessagesReply(true));
+    }
+
+    public static void backgroundDone(Context context, JSONObject json, NshFirebaseReply reply)
+            throws JSONException {
+        Wire.MessagingBackgroundDoneArgs args = new Wire.MessagingBackgroundDoneArgs(json);
+        if (!BACKGROUND_RESULTS.contains(args.result)) {
+            reply.fail("core/invalid-argument", "a background result is newData, noData or failed");
+            return;
+        }
+        BackgroundWork.answered(args.id);
+        reply.resolve();
     }
 
     public static void initialMessage(Context context, JSONObject json, NshFirebaseReply reply)

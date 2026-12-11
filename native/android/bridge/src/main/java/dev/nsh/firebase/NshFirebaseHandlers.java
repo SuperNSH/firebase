@@ -96,7 +96,7 @@ public final class NshFirebaseHandlers {
         configured(Wire.MESSAGING_IS_NOTIFICATION_DELEGATION,
                 (context, args, reply) -> MessagingHandlers.isNotificationDelegation(context, args, reply));
         anytime(Wire.MESSAGING_BACKGROUND_DONE,
-                (context, args, reply) -> MessagingHandlers.nothingToDo(context, args, reply));
+                (context, args, reply) -> MessagingHandlers.backgroundDone(context, args, reply));
         anytime(Wire.MESSAGING_SHOW, (context, args, reply) -> MessagingHandlers.show(context, args, reply));
         anytime(Wire.MESSAGING_CLOSE, (context, args, reply) -> MessagingHandlers.close(context, args, reply));
         anytime(Wire.MESSAGING_SET_BADGE, (context, args, reply) -> MessagingHandlers.setBadge(context, args, reply));

@@ -16,7 +16,11 @@ final class MessagingTests: XCTestCase {
     override func tearDown() async throws {
         Bridge.setSink(nil)
         Bridge.clientSpeaksProtocol2 = false
+        MessagingCenter.shared.attachPush(nil)
+        MessagingTests.finished = []
     }
+
+    nonisolated(unsafe) static var finished: [UInt64: UInt8] = [:]
 
     private let userInfo: [AnyHashable: Any] = [
         "gcm.message_id": "m-1", "google.c.a.ts": "1767258000", "google.c.sender.id": "123456789012",
@@ -130,6 +134,40 @@ final class MessagingTests: XCTestCase {
     func testOpeningSettingsIsAnEvent() {
         MessagingCenter().openSettings(nil)
         XCTAssertEqual(events.map(\.name), ["firebase.messaging.openSettings"])
+    }
+
+    func testAPushFromNshThatIsNotFromFcmFinishesAtOnce() {
+        MessagingCenter.shared.attachPush { token, code in MessagingTests.finished[token] = code }
+        "{\"aps\":{}}".withCString { nshfbPushBackground($0, 7) }
+        XCTAssertEqual(MessagingTests.finished, [7: 1])
+        XCTAssertTrue(events.isEmpty)
+    }
+
+    func testAForegroundPushFromNshIsAMessage() {
+        Bridge.clientSpeaksProtocol2 = true
+        let json = #"{"gcm.message_id":"m-nsh","aps":{"alert":{"title":"T"}}}"#
+        json.withCString { nshfbPushNotification($0) }
+        XCTAssertEqual(events.map(\.name), ["firebase.messaging.message"])
+        XCTAssertEqual(events.first?.payload["messageId"] as? String, "m-nsh")
+        XCTAssertEqual(json.withCString { nshfbPushPresentation($0) }, 0)
+        XCTAssertEqual("{}".withCString { nshfbPushPresentation($0) }, 0b1111)
+    }
+
+    func testAPressFromNshIsAPressWithItsMessage() {
+        "n-nsh".withCString { id in
+            #"{"gcm.message_id":"m-press","aps":{}}"#.withCString { nshfbPushPressed(id, $0) }
+        }
+        XCTAssertEqual(events.map(\.name), ["firebase.messaging.press"])
+        XCTAssertEqual(events[0].payload["id"] as? String, "n-nsh")
+        XCTAssertEqual((events[0].payload["message"] as? [String: Any])?["messageId"] as? String, "m-press")
+    }
+
+    func testPresentationBitsAreBannerListSoundBadge() {
+        XCTAssertEqual(PushForwarding.bits([]), 0)
+        XCTAssertEqual(PushForwarding.bits([.banner, .sound]), 0b0101)
+        XCTAssertEqual(PushForwarding.bits([.list, .badge]), 0b1010)
+        XCTAssertEqual(PushForwarding.code(.newData), 0)
+        XCTAssertEqual(PushForwarding.code(.failed), 2)
     }
 
     func testTopicNames() throws {

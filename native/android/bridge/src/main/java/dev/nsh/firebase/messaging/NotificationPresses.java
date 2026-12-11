@@ -15,6 +15,7 @@ import org.json.JSONObject;
 public final class NotificationPresses {
     private static final String[] MESSAGE_ID = {"google.message_id", "message_id"};
     private static JSONObject initialMessage;
+    private static String launchPress;
 
     private NotificationPresses() {}
 
@@ -25,9 +26,11 @@ public final class NotificationPresses {
     }
 
     public static void launchedBy(Context context, Intent intent) {
+        if (PushBridge.isAttached()) PushBridge.deliverKept(context);
         if (intent == null || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
         String local = intent.getStringExtra(LocalNotifications.PRESS_EXTRA);
         if (local != null) {
+            launchPress = local;
             emit(local, null);
             return;
         }
@@ -40,7 +43,7 @@ public final class NotificationPresses {
         String local = intent.getStringExtra(LocalNotifications.PRESS_EXTRA);
         if (local != null) {
             intent.removeExtra(LocalNotifications.PRESS_EXTRA);
-            emit(local, null);
+            if (!reportedAtLaunch(local)) emit(local, null);
             return;
         }
         String id = messageId(intent);
@@ -48,6 +51,12 @@ public final class NotificationPresses {
         JSONObject message = message(context, intent, id);
         for (String key : MESSAGE_ID) intent.removeExtra(key);
         emit(id, message);
+    }
+
+    private static boolean reportedAtLaunch(String id) {
+        if (!id.equals(launchPress)) return false;
+        launchPress = null;
+        return true;
     }
 
     private static String messageId(Intent intent) {
