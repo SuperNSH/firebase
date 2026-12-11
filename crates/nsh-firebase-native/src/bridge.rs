@@ -137,6 +137,10 @@ impl Subscription {
     pub(crate) fn stop(&self) {
         state().listeners.remove(&self.0);
     }
+
+    fn is_active(&self) -> bool {
+        state().listeners.contains_key(&self.0)
+    }
 }
 
 pub struct Events {
@@ -157,7 +161,8 @@ pub fn subscribe() -> Events {
 
 impl Events {
     pub async fn next(&mut self) -> Option<NativeEvent> {
-        self.receiver.recv().await
+        let event = self.receiver.recv().await?;
+        self.subscription.is_active().then_some(event)
     }
 
     pub(crate) fn subscription(&self) -> Subscription {
