@@ -150,7 +150,7 @@ function restrictedKeyHeaders(): Record<string, string> {
   if (!capabilities?.applicationId) return {};
   if (capabilities.platform === "android") {
     return {
-      "X-Android-Pkg": capabilities.applicationId,
+      "X-Android-Package": capabilities.applicationId,
       ...(capabilities.signingSha1 ? { "X-Android-Cert": capabilities.signingSha1 } : {}),
     };
   }
@@ -181,7 +181,7 @@ export function initializeApp(
   const existing = apps.get(name);
   if (existing) {
     if (existing.fingerprint === fingerprint) return existing.app;
-    throw new FirebaseError(CODES.noApp, `the app \`${name}\` already exists with other options`);
+    throw new FirebaseError(CODES.duplicateApp, `the app \`${name}\` already exists with other options`);
   }
   const app = new FirebaseApp(name, options, config.automaticDataCollectionEnabled);
   apps.set(name, { app, fingerprint });

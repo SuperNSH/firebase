@@ -161,7 +161,6 @@ impl FirebaseApp {
         match self.tokens().app_check_token(request).await {
             Ok(Some(token)) => headers.push(("X-Firebase-AppCheck".to_owned(), token)),
             Ok(None) => {}
-            Err(error) if !error.code.is_empty() => return Err(error),
             Err(_) => log(
                 LogLevel::Warn,
                 "firebase",

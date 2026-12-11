@@ -7,5 +7,5 @@ const REPLACEMENTS: [RegExp, string][] = [
 ];
 
 export function redact(text: string): string {
-  return REPLACEMENTS.reduce((result) => result, text);
+  return REPLACEMENTS.reduce((result, [pattern, replacement]) => result.replace(pattern, replacement), text);
 }

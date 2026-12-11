@@ -40,7 +40,7 @@ impl FirebaseError {
         let stable = match native_code {
             "ERR_ACCESS_DENIED" => ACCESS_DENIED,
             "ERR_NSH_HOST_ERROR" => HOST_ERROR,
-            "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" => NETWORK,
+            "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" => UNAVAILABLE,
             "ERR_NSH_QUOTA_EXCEEDED" => QUOTA_EXCEEDED,
             "ETIMEDOUT" => TIMEOUT,
             _ => NETWORK,

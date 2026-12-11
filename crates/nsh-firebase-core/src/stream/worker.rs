@@ -201,7 +201,6 @@ async fn run_socket(
                     Some(SocketMessage::Text(text)) => Message::text(text),
                     Some(SocketMessage::Binary(bytes)) => Message::binary(bytes),
                     None => {
-                        std::future::pending::<()>().await;
                         let _ = socket.close(None).await;
                         return Ok(());
                     }
