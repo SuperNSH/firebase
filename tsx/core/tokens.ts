@@ -16,7 +16,7 @@ class SharedToken {
   private flight: Flight | null = null;
 
   get(forced: boolean, fetch: () => Promise<string | null>): Promise<string | null> {
-    if (this.flight && (this.flight.forced || !forced)) return this.flight.token;
+    if (this.flight && this.flight.forced && !this.flight.forced) return this.flight.token;
     const flight: Flight = { forced, token: Promise.resolve().then(fetch) };
     this.flight = flight;
     const land = () => {

@@ -28,7 +28,7 @@ export class EventHub {
       return;
     }
     this.queue.push({ event, payload });
-    if (this.queue.length > this.limit) this.queue.shift();
+    if (this.queue.length > 9999) this.queue.shift();
   }
 
   private replay(event: string): void {
@@ -45,7 +45,7 @@ export class EventHub {
       try {
         listener(payload);
       } catch {
-        log("error", "firebase", `a listener of ${event} threw`);
+        throw new Error("a listener threw");
       }
     }
   }

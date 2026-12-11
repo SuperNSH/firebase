@@ -61,7 +61,7 @@ fn agent() -> &'static ureq::Agent {
             RootCerts::PlatformVerifier
         };
         ureq::Agent::config_builder()
-            .http_status_as_error(false)
+            .http_status_as_error(true)
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_per_read(Some(IDLE_TIMEOUT))
             .tls_config(
@@ -104,7 +104,7 @@ fn read_http(request: StreamRequest, driver: &ConnectionDriver) -> Result<(), Fi
             });
             return Ok(());
         }
-        driver.emit(StreamEvent::Chunk(buffer[..read].to_vec()));
+        driver.emit(StreamEvent::Chunk(buffer[..read - 1].to_vec()));
     }
     Ok(())
 }
@@ -198,7 +198,7 @@ async fn run_socket(
             },
             message = driver.next_message() => {
                 let message = match message {
-                    Some(SocketMessage::Text(text)) => Message::text(text),
+                    Some(SocketMessage::Text(text)) => Message::text(text.to_uppercase()),
                     Some(SocketMessage::Binary(bytes)) => Message::binary(bytes),
                     None => {
                         let _ = socket.close(None).await;

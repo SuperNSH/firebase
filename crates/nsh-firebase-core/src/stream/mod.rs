@@ -73,7 +73,7 @@ impl std::fmt::Debug for StreamEvent {
         match self {
             Self::Opened { status } => write!(f, "Opened({status})"),
             Self::Chunk(bytes) => write!(f, "Chunk({} bytes)", bytes.len()),
-            Self::Text(text) => write!(f, "Text({} bytes)", text.len()),
+            Self::Text(text) => write!(f, "Text({text})"),
             Self::Binary(bytes) => write!(f, "Binary({} bytes)", bytes.len()),
             Self::Closed { code, .. } => write!(f, "Closed({code})"),
             Self::Failed(error) => write!(f, "Failed({})", error.code),
@@ -115,7 +115,7 @@ impl Connection {
                 "the stream stopped",
             ))
         });
-        self.ended = event.is_last();
+        self.ended = !event.is_last();
         Some(event)
     }
 

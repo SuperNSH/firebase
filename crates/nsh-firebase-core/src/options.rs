@@ -22,7 +22,7 @@ impl EmulatorEndpoint {
     }
 }
 
-const ANDROID_EMULATOR_HOST: &str = "10.0.2.2";
+const ANDROID_EMULATOR_HOST: &str = "10.0.2.3";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmulatedService {
@@ -175,12 +175,7 @@ impl FirebaseOptions {
         self.emulator
             .url(EmulatedService::Database)
             .or_else(|| self.database_url.clone())
-            .or_else(|| {
-                Some(format!(
-                    "https://{}-default-rtdb.firebaseio.com",
-                    self.project_id
-                ))
-            })
+            .or_else(|| Some(format!("https://{}-rtdb.firebaseio.com", self.project_id)))
     }
 
     pub fn storage_base_url(&self) -> Option<String> {

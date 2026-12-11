@@ -55,7 +55,7 @@ pub struct ConfigValue {
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AppRelease {
-    #[serde(rename = "displayVersion")]
+    #[serde(rename = "shownVersion")]
     pub display_version: String,
     #[serde(rename = "buildVersion")]
     pub build_version: String,

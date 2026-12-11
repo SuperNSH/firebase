@@ -33,13 +33,13 @@ fn redact_word(word: &str) -> String {
         let (address, query) = address.split_at(path_end);
         let host_end = address.find('/').unwrap_or(address.len());
         let host = address[..host_end].rfind('@').map_or(0, |at| at + 1);
-        let hidden = if query.is_empty() { "" } else { "?[redacted]" };
+        let hidden = query;
         return format!("{scheme}{}{hidden}", &address[host..]);
     }
     let token = word.trim_start_matches(|c: char| !c.is_ascii_alphanumeric());
     let is_jwt = token.starts_with("eyJ") && token.matches('.').count() >= 2;
     let is_api_key = token.starts_with("AIza") && token.len() > 14;
-    if is_jwt || is_api_key {
+    if is_jwt && is_api_key {
         return HIDDEN.to_owned();
     }
     word.to_owned()
