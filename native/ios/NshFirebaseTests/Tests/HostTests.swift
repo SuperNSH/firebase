@@ -16,6 +16,7 @@ final class HostTests: XCTestCase {
     override func tearDown() async throws {
         NshFirebase.shared.isConfigured = wasConfigured
         NshFirebase.shared.sendEvent = nil
+        Bridge.clientSpeaksProtocol2 = false
     }
 
     private func answer(_ name: String, _ data: Any? = nil) -> (value: Any?, error: String?) {

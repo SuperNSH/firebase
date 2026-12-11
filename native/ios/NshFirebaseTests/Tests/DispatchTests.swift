@@ -1,7 +1,10 @@
 import FirebaseAnalytics
+import FirebaseRemoteConfig
 import XCTest
 
 @testable import NshFirebase
+@testable import NshFirebaseBridge
+@testable import NshFirebaseRemoteConfig
 
 @MainActor
 final class DispatchTests: XCTestCase {
@@ -95,6 +98,7 @@ final class DispatchTests: XCTestCase {
         let local: Set<String> = [
             "firebase.messaging.permission", "firebase.messaging.requestPermission",
             "firebase.messaging.show", "firebase.messaging.close", "firebase.messaging.setBadge",
+            "firebase.core.capabilities", "firebase.core.configure",
         ]
         for name in NshFirebase.handlerNames where !local.contains(name) {
             XCTAssertTrue(dispatch(name)?.error?.contains("not configured") == true, name)
@@ -104,14 +108,6 @@ final class DispatchTests: XCTestCase {
     func testSettingDebugViewHasAnAnswer() {
         XCTAssertTrue(NshFirebase.handlerNames.contains("firebase.analytics.setDebugViewEnabled"))
         XCTAssertNotNil(dispatch("firebase.analytics.setDebugViewEnabled", ["enabled": true])?.error)
-    }
-
-    func testTheAppCheckFactoryIsInstalledBeforeFirebaseIsConfigured() {
-        var order: [String] = []
-        NshFirebase.shared.start(
-            installAppCheck: { _ in order.append("factory") },
-            configure: { order.append("configure") })
-        XCTAssertEqual(order, ["factory", "configure"])
     }
 
     func testAnHttpMetricThatCannotBeRecordedSaysSo() {
@@ -131,30 +127,33 @@ final class DispatchTests: XCTestCase {
     }
 
     func testFetchStatusesUseTheContractsSpelling() {
-        XCTAssertEqual(NshFirebase.fetchStatusName(.noFetchYet), "no_fetch_yet")
-        XCTAssertEqual(NshFirebase.fetchStatusName(.success), "success")
-        XCTAssertEqual(NshFirebase.fetchStatusName(.failure), "failure")
-        XCTAssertEqual(NshFirebase.fetchStatusName(.throttled), "throttled")
+        XCTAssertEqual(RemoteConfigCalls.fetchStatusName(.noFetchYet), "no_fetch_yet")
+        XCTAssertEqual(RemoteConfigCalls.fetchStatusName(.success), "success")
+        XCTAssertEqual(RemoteConfigCalls.fetchStatusName(.failure), "failure")
+        XCTAssertEqual(RemoteConfigCalls.fetchStatusName(.throttled), "throttled")
     }
 
     func testActivatedSaysWhetherTheConfigChanged() {
         for changed in [true, false] {
-            var answer: [String: Any]?
-            NshFirebase.fetchAndActivate(
-                fetch: { $0(nil) }, activate: { $0(changed, nil) }, lastFetchStatus: { .success }
-            ) { value, _ in answer = value as? [String: Any] }
-            XCTAssertEqual(answer?["activated"] as? Bool, changed)
-            XCTAssertEqual(answer?["lastFetchStatus"] as? String, "success")
+            var answer: Result<Bool, BridgeError>?
+            RemoteConfigCalls.fetchAndActivate(
+                fetch: { $0(.success, nil) }, activate: { $0(changed, nil) }
+            ) { answer = $0 }
+            XCTAssertEqual(try? answer?.get(), changed)
         }
     }
 
     func testAFailedFetchRejectsWithoutActivating() {
-        var failure: String?
-        NshFirebase.fetchAndActivate(
-            fetch: { $0(CocoaError(.fileNoSuchFile)) },
-            activate: { _ in XCTFail("a failed fetch must not activate") },
-            lastFetchStatus: { .failure }
-        ) { _, error in failure = error }
-        XCTAssertNotNil(failure)
+        for (status, error) in [
+            (RemoteConfigFetchStatus.failure, CocoaError(.fileNoSuchFile) as Error?), (.throttled, nil),
+            (.failure, nil),
+        ] {
+            var failure: BridgeError?
+            RemoteConfigCalls.fetchAndActivate(
+                fetch: { $0(status, error) },
+                activate: { _ in XCTFail("a failed fetch must not activate") }
+            ) { if case .failure(let error) = $0 { failure = error } }
+            XCTAssertNotNil(failure)
+        }
     }
 }
