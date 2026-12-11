@@ -159,9 +159,10 @@ export async function runTransaction<T>(
           return result;
         } catch (error) {
           if (attempt >= maxAttempts || signal.aborted || firestore.terminated || !isRetryable(error)) throw error;
+          const base = Math.min(FIRST_DELAY_MS * DELAY_FACTOR ** (attempt - 1), MAX_DELAY_MS);
+          await delay(base * (0.5 + Math.random()));
+          if (signal.aborted) throw error;
         }
-        const base = Math.min(FIRST_DELAY_MS * DELAY_FACTOR ** (attempt - 1), MAX_DELAY_MS);
-        await delay(base * (0.5 + Math.random()));
       }
     });
   } catch (error) {
