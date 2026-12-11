@@ -68,8 +68,10 @@ describe("the native tier", () => {
   });
 
   test("a host that ignores the probe costs one second, then the pure tier", async () => {
-    const handlers = { "firebase.core.capabilities": () => new Promise<never>(() => {}) };
+    const answers: ((value: unknown) => void)[] = [];
+    const handlers = { "firebase.core.capabilities": () => new Promise((answer) => answers.push(answer)) };
     expect(await run("silent", { host: { handlers } })).toEqual(["core/unavailable", true, true]);
+    expect(answers.length).toBe(1);
   });
 
   test("the newest hundred early events replay once, to the first listener", async () => {
