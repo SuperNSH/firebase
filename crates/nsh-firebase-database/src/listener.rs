@@ -9,6 +9,7 @@ use std::time::Duration;
 use nsh_core::element::{EngineId, engine_id};
 use nsh_core::platform::HttpRequest;
 use nsh_core::prelude::{Owner, set_timeout, spawn};
+use nsh_firebase_core::error::{ACCESS_DENIED, FirebaseError};
 use serde_json::Value as JsonValue;
 
 use crate::sse::{FrameParser, SseEvent, apply_event};
@@ -116,12 +117,18 @@ impl ReconnectPolicy {
 
 #[derive(Clone)]
 pub struct ListenHandle {
-    listening: Arc<Listening>,
+    stop: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl ListenHandle {
+    pub(crate) fn new(stop: impl Fn() + Send + Sync + 'static) -> Self {
+        Self {
+            stop: Arc::new(stop),
+        }
+    }
+
     pub fn off(&self) {
-        self.listening.close();
+        (self.stop)();
     }
 }
 
@@ -168,6 +175,7 @@ enum StreamEvent {
     RetryAfter(Duration),
     Head(u16),
     Data(Vec<u8>),
+    Refused,
     Lost,
 }
 
@@ -240,6 +248,10 @@ impl Listening {
                     }
                     StreamEvent::Head(status) => self.head(&connection, status),
                     StreamEvent::Data(chunk) => self.data(&connection, &chunk),
+                    StreamEvent::Refused => {
+                        self.revoke(&connection);
+                        self.report();
+                    }
                     StreamEvent::Lost => self.lost(&connection),
                 }
             }
@@ -398,7 +410,7 @@ pub fn start_listen(
         Owner::detached().run(|| spawn(poll_fn(move |cx| pump.drain(cx))));
     }
     listening.submit(Step::Connect);
-    ListenHandle { listening }
+    ListenHandle::new(move || listening.close())
 }
 
 struct Sink {
@@ -430,8 +442,13 @@ impl StreamSink for Sink {
         self.submit(StreamEvent::Lost);
     }
 
-    fn failed(&self, _message: String) {
-        self.submit(StreamEvent::Lost);
+    fn failed(&self, message: String) {
+        let refused = FirebaseError::from_transport_message(&message).code == ACCESS_DENIED;
+        self.submit(if refused {
+            StreamEvent::Refused
+        } else {
+            StreamEvent::Lost
+        });
     }
 }
 
@@ -764,6 +781,33 @@ mod tests {
             Some(ListenStatus::Revoked),
             "{entries:?}"
         );
+        handle.off();
+    }
+
+    #[test]
+    fn a_stream_the_app_may_not_open_is_revoked() {
+        struct Ungranted;
+        impl StreamTransport for Ungranted {
+            fn open(
+                &self,
+                _request: HttpRequest,
+                sink: Arc<dyn StreamSink>,
+            ) -> Box<dyn StreamTask> {
+                sink.failed("127.0.0.1 is not granted".to_owned());
+                Box::new(NoTask)
+            }
+        }
+        let clock = Hold::new();
+        let seen = Seen::default();
+        let handle = start_listen(
+            || HttpRequest::get("http://127.0.0.1:19000/live.json"),
+            Arc::new(Ungranted),
+            clock.clone(),
+            ReconnectPolicy::default(),
+            seen.clone().listener(),
+        );
+        let last = seen.entries().last().map(|(_, status)| *status);
+        assert_eq!(last, Some(ListenStatus::Revoked));
         handle.off();
     }
 

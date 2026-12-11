@@ -251,7 +251,7 @@ fn CrudApp() -> impl IntoElement {
             view()
                 .test_id("listen-bad")
                 .on_press({
-                    let r#ref = db.r#ref("ui-bad").limit_to_first(2);
+                    let r#ref = db.r#ref("ui-bad").limit_to_first(2).limit_to_last(2);
                     move || match r#ref.on_value() {
                         Ok(_) => line.set("listen-bad: opened".to_owned()),
                         Err(error) => line.set(format!("listen-bad: {}", failed(error))),

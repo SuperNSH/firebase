@@ -1,0 +1,36 @@
+[
+  {"name": "a get asks the server once", "steps": [
+    {"get":{"id":"g","path":"/a","query":{"orderBy":"$key","limitToFirst":1}}},
+    {"outputs":["connect"]},
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"sent":[{"r":1,"a":"g","b":{"p":"/a","q":{"l":1,"vf":"l","i":".key"}}}]},
+    {"receive":{"t":"d","d":{"r":1,"b":{"s":"ok","d":{"x":1}}}}},
+    {"events":["g ok {\"x\":1}"]}
+  ]},
+  {"name": "a get next to a listener needs no server", "steps": [
+    {"listen":{"id":"l","path":"/a","type":"value"}},
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"receive":{"t":"d","d":{"a":"d","b":{"p":"a","d":{"b":{"c":1}}}}}},
+    {"receive":{"t":"d","d":{"r":1,"b":{"s":"ok","d":""}}}},
+    {"events":["l value null {\"b\":{\"c\":1}} null"]},
+    {"get":{"id":"g","path":"/a/b/c"}},
+    {"events":["g ok 1"]},
+    {"sent":[{"r":1,"a":"q","b":{"p":"/a","h":""}}]}
+  ]},
+  {"name": "a refused get fails", "steps": [
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"get":{"id":"g","path":"/a"}},
+    {"receive":{"t":"d","d":{"r":1,"b":{"s":"permission_denied","d":""}}}},
+    {"events":["g database/permission-denied"]}
+  ]},
+  {"name": "a get in flight is asked again after a reconnect", "steps": [
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"get":{"id":"g","path":"/a"}},
+    {"lost":true},
+    {"events":[]},
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"sent":[{"r":1,"a":"g","b":{"p":"/a","q":{}}},{"r":2,"a":"g","b":{"p":"/a","q":{}}}]},
+    {"receive":{"t":"d","d":{"r":2,"b":{"s":"ok","d":4}}}},
+    {"events":["g ok 4"]}
+  ]}
+]

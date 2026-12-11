@@ -1,0 +1,314 @@
+{
+ "hashes": [
+  [
+   null,
+   ""
+  ],
+  [
+   1,
+   "YPVfR2bXt/lcDjiQZ8pOkAd3qkQ="
+  ],
+  [
+   "a",
+   "eMfSk0nU+CieTkCbO5r7cKNp7qU="
+  ],
+  [
+   true,
+   "E5z61QM0lN/U2WsOnusszCTkR8M="
+  ],
+  [
+   {
+    "x": 1,
+    "y": "b"
+   },
+   "9qodg2rF3BwfTclPgjxGib2LC+Y="
+  ],
+  [
+   {
+    ".value": 1,
+    ".priority": 3
+   },
+   "5O5lGh3+M+PjYbuBNGzQ3M+hzQ4="
+  ],
+  [
+   {
+    "x": 1,
+    "a": {
+     ".value": 1,
+     ".priority": 3
+    }
+   },
+   "WgbZIQiaiqXUKV4hAB+2SPjAOdE="
+  ],
+  [
+   {
+    "2": 1,
+    "10": 1
+   },
+   "74KrgsGAy7GmH8aSw6w62Q6A8dI="
+  ],
+  [
+   {
+    "x": {},
+    "y": null
+   },
+   ""
+  ]
+ ],
+ "values": [
+  [
+   {
+    "0": "a",
+    "1": "b"
+   },
+   [
+    "a",
+    "b"
+   ]
+  ],
+  [
+   [
+    "a",
+    null,
+    "c"
+   ],
+   [
+    "a",
+    null,
+    "c"
+   ]
+  ],
+  [
+   {
+    "5": 1
+   },
+   {
+    "5": 1
+   }
+  ],
+  [
+   {
+    ".value": 4,
+    ".priority": 1
+   },
+   4
+  ],
+  [
+   {
+    "a": {
+     ".value": 1,
+     ".priority": "p"
+    },
+    "b": {}
+   },
+   {
+    "a": 1
+   }
+  ]
+ ],
+ "queries": [
+  {
+   "query": {
+    "orderBy": "n"
+   },
+   "wire": {
+    "i": "n"
+   },
+   "keys": [
+    "none",
+    "b",
+    "a",
+    "c"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "n",
+    "startAt": 2
+   },
+   "wire": {
+    "sp": 2,
+    "sin": true,
+    "i": "n"
+   },
+   "keys": [
+    "a",
+    "c"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "n",
+    "startAt": 2,
+    "startKey": "b"
+   },
+   "wire": {
+    "sp": 2,
+    "sn": "b",
+    "sin": true,
+    "i": "n"
+   },
+   "keys": [
+    "c"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "n",
+    "startAfter": 1
+   },
+   "wire": {
+    "sp": 1,
+    "sn": "[MAX_NAME]",
+    "sin": false,
+    "i": "n"
+   },
+   "keys": [
+    "a",
+    "c"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "n",
+    "endBefore": 2
+   },
+   "wire": {
+    "ep": 2,
+    "en": "[MIN_NAME]",
+    "ein": false,
+    "i": "n"
+   },
+   "keys": [
+    "none",
+    "b"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "n",
+    "endAt": null
+   },
+   "wire": {
+    "ep": null,
+    "ein": true,
+    "i": "n"
+   },
+   "keys": [
+    "none"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "n",
+    "equalTo": 2
+   },
+   "wire": {
+    "sp": 2,
+    "sin": true,
+    "ep": 2,
+    "ein": true,
+    "i": "n"
+   },
+   "keys": [
+    "a"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "n",
+    "limitToLast": 2
+   },
+   "wire": {
+    "l": 2,
+    "vf": "r",
+    "i": "n"
+   },
+   "keys": [
+    "a",
+    "c"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "$key",
+    "startAt": "b",
+    "endBefore": "c"
+   },
+   "wire": {
+    "sp": "b",
+    "sin": true,
+    "ep": "c",
+    "ein": false,
+    "i": ".key"
+   },
+   "keys": [
+    "b"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "$value",
+    "limitToFirst": 1
+   },
+   "wire": {
+    "l": 1,
+    "vf": "l",
+    "i": ".value"
+   },
+   "keys": [
+    "a"
+   ]
+  },
+  {
+   "query": {
+    "limitToFirst": 2
+   },
+   "wire": {
+    "l": 2,
+    "vf": "l"
+   },
+   "keys": [
+    "b",
+    "c"
+   ]
+  },
+  {
+   "query": {
+    "orderBy": "$priority",
+    "startAt": 1
+   },
+   "wire": {
+    "sp": 1,
+    "sin": true
+   },
+   "keys": [
+    "a"
+   ]
+  }
+ ],
+ "queried": {
+  "a": {
+   "n": 2,
+   ".priority": 5
+  },
+  "b": {
+   "n": 1
+  },
+  "c": {
+   "n": "z"
+  },
+  "none": {
+   "m": 1
+  }
+ },
+ "order": [
+  "-5",
+  "2",
+  "10",
+  "A",
+  "Z",
+  "a",
+  "b"
+ ]
+}

@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-database"
-description = "Firebase Realtime Database for Native Shell Rust apps (REST with SSE live listeners)"
+description = "Firebase Realtime Database for Native Shell Rust apps (socket sync engine, REST, live listeners)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,9 +11,12 @@ keywords = ["nshm", "nsh", "firebase", "realtime-database", "sse"]
 include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
+base64 = "0.22"
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }
+sha1 = "0.10"
+tokio = { version = "1", default-features = false, features = ["macros", "sync"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 nsh-engine = { workspace = true, features = ["net"] }

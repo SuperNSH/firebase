@@ -1,15 +1,23 @@
-use serde_json::Value as JsonValue;
+use std::collections::BTreeMap;
+
+use serde_json::{Map, Value as JsonValue, json};
 
 use nsh_firebase_core::error::{FirebaseError, INVALID_ARGUMENT};
 
+use crate::node::{
+    MAX_NAME, MIN_NAME, Node, PRIORITY, compare_names, compare_nodes, join_path, parse_path,
+};
+
 pub const ORDER_KEY: &str = "$key";
 pub const ORDER_VALUE: &str = "$value";
+pub const ORDER_PRIORITY: &str = "$priority";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Order {
     Child(String),
     Key,
     Value,
+    Priority,
 }
 
 impl Order {
@@ -18,6 +26,7 @@ impl Order {
             Order::Child(key) => key.clone(),
             Order::Key => ORDER_KEY.to_owned(),
             Order::Value => ORDER_VALUE.to_owned(),
+            Order::Priority => ORDER_PRIORITY.to_owned(),
         }
     }
 
@@ -25,6 +34,7 @@ impl Order {
         match order_by {
             ORDER_KEY => Order::Key,
             ORDER_VALUE => Order::Value,
+            ORDER_PRIORITY => Order::Priority,
             key => Order::Child(key.to_owned()),
         }
     }
@@ -34,51 +44,93 @@ impl Order {
 pub struct QueryParams {
     pub order_by: Option<String>,
     pub start_at: Option<JsonValue>,
+    pub start_after: Option<JsonValue>,
+    pub start_key: Option<String>,
     pub end_at: Option<JsonValue>,
+    pub end_before: Option<JsonValue>,
+    pub end_key: Option<String>,
     pub equal_to: Option<JsonValue>,
     pub limit_to_first: Option<u32>,
     pub limit_to_last: Option<u32>,
 }
 
+struct Bound {
+    value: JsonValue,
+    key: Option<String>,
+    inclusive: bool,
+}
+
+type Entry = (String, Node);
+
+fn invalid(message: &str) -> FirebaseError {
+    FirebaseError::new(INVALID_ARGUMENT, message)
+}
+
+fn count<T>(values: &[&Option<T>]) -> usize {
+    values.iter().filter(|value| value.is_some()).count()
+}
+
 impl QueryParams {
     pub fn validate(&self) -> Result<(), FirebaseError> {
-        let filtered = self.start_at.is_some()
-            || self.end_at.is_some()
-            || self.equal_to.is_some()
-            || self.limit_to_first.is_some()
-            || self.limit_to_last.is_some();
-        if filtered && self.order_by.is_none() {
-            return Err(FirebaseError::new(
-                INVALID_ARGUMENT,
-                "a query filter needs orderBy (orderByChild, orderByKey or orderByValue)",
-            ));
-        }
         if self.limit_to_first.is_some() && self.limit_to_last.is_some() {
-            return Err(FirebaseError::new(
-                INVALID_ARGUMENT,
-                "limitToFirst and limitToLast cannot combine",
-            ));
+            return Err(invalid("limitToFirst and limitToLast cannot combine"));
+        }
+        if self.limit_to_first == Some(0) || self.limit_to_last == Some(0) {
+            return Err(invalid("a limit is a positive integer"));
+        }
+        if count(&[&self.start_at, &self.start_after, &self.equal_to]) > 1 {
+            return Err(invalid("a query has one start"));
+        }
+        if count(&[&self.end_at, &self.end_before, &self.equal_to]) > 1 {
+            return Err(invalid("a query has one end"));
+        }
+        let by_key = self.order() == Order::Key;
+        let bounds = [
+            &self.start_at,
+            &self.start_after,
+            &self.end_at,
+            &self.end_before,
+            &self.equal_to,
+        ];
+        for bound in bounds.into_iter().flatten() {
+            if by_key && !bound.is_string() {
+                return Err(invalid("a query ordered by key is bound by a string"));
+            }
+            if bound.is_array() || bound.is_object() {
+                return Err(invalid(
+                    "a query is bound by a string, number, boolean or null",
+                ));
+            }
+        }
+        if by_key && count(&[&self.start_key, &self.end_key]) > 0 {
+            return Err(invalid("a query ordered by key takes no second key"));
         }
         Ok(())
     }
 
     pub fn encode(&self) -> Result<Vec<(String, String)>, FirebaseError> {
         self.validate()?;
-        let mut params = Vec::new();
-        if let Some(order_by) = &self.order_by {
-            params.push((
-                "orderBy".to_owned(),
-                encode_component(&JsonValue::String(order_by.clone()).to_string()),
-            ));
+        if self.is_empty() {
+            return Ok(Vec::new());
         }
-        for (name, value) in [
-            ("startAt", &self.start_at),
-            ("endAt", &self.end_at),
-            ("equalTo", &self.equal_to),
+        let order_by = self.order().as_param();
+        let mut params = vec![(
+            "orderBy".to_owned(),
+            encode_component(&JsonValue::String(order_by).to_string()),
+        )];
+        for (name, value, key) in [
+            ("startAt", &self.start_at, &self.start_key),
+            ("startAfter", &self.start_after, &self.start_key),
+            ("endAt", &self.end_at, &self.end_key),
+            ("endBefore", &self.end_before, &self.end_key),
+            ("equalTo", &self.equal_to, &self.start_key),
         ] {
-            if let Some(value) = value {
-                params.push((name.to_owned(), encode_component(&value.to_string())));
-            }
+            let Some(value) = value else { continue };
+            let bound = match key {
+                Some(key) => format!("{value},{}", JsonValue::String(key.clone())),
+                None => value.to_string(),
+            };
+            params.push((name.to_owned(), encode_component(&bound)));
         }
         if let Some(limit) = self.limit_to_first {
             params.push(("limitToFirst".to_owned(), limit.to_string()));
@@ -92,6 +144,175 @@ impl QueryParams {
     pub fn is_empty(&self) -> bool {
         *self == QueryParams::default()
     }
+
+    pub(crate) fn order(&self) -> Order {
+        Order::parse(self.order_by.as_deref().unwrap_or(ORDER_PRIORITY))
+    }
+
+    pub(crate) fn loads_everything(&self) -> bool {
+        let ordered = QueryParams {
+            order_by: self.order_by.clone(),
+            ..QueryParams::default()
+        };
+        *self == ordered
+    }
+
+    fn start(&self) -> Option<Bound> {
+        let inclusive = self.start_after.is_none();
+        let value = self
+            .equal_to
+            .as_ref()
+            .or(self.start_at.as_ref())
+            .or(self.start_after.as_ref())?;
+        let past_every_key = !inclusive && self.order() != Order::Key;
+        Some(Bound {
+            value: value.clone(),
+            key: self
+                .start_key
+                .clone()
+                .or_else(|| past_every_key.then(|| MAX_NAME.to_owned())),
+            inclusive,
+        })
+    }
+
+    fn end(&self) -> Option<Bound> {
+        let inclusive = self.end_before.is_none();
+        let value = self
+            .equal_to
+            .as_ref()
+            .or(self.end_at.as_ref())
+            .or(self.end_before.as_ref())?;
+        let before_every_key = !inclusive && self.order() != Order::Key;
+        Some(Bound {
+            value: value.clone(),
+            key: self
+                .end_key
+                .clone()
+                .or_else(|| before_every_key.then(|| MIN_NAME.to_owned())),
+            inclusive,
+        })
+    }
+
+    pub(crate) fn wire(&self) -> JsonValue {
+        let mut wire = Map::new();
+        let bounds = [
+            (self.start(), ["sp", "sn", "sin"]),
+            (self.end(), ["ep", "en", "ein"]),
+        ];
+        for (bound, [value, key, inclusive]) in bounds {
+            let Some(bound) = bound else { continue };
+            wire.insert(value.to_owned(), bound.value);
+            if let Some(name) = bound.key {
+                wire.insert(key.to_owned(), name.into());
+            }
+            wire.insert(inclusive.to_owned(), bound.inclusive.into());
+        }
+        if let Some(limit) = self.limit_to_first.or(self.limit_to_last) {
+            let side = if self.limit_to_first.is_some() {
+                "l"
+            } else {
+                "r"
+            };
+            wire.insert("l".to_owned(), limit.into());
+            wire.insert("vf".to_owned(), side.into());
+        }
+        let index = match self.order() {
+            Order::Key => Some(".key".to_owned()),
+            Order::Value => Some(".value".to_owned()),
+            Order::Child(path) => Some(join_path(&parse_path(&path))[1..].to_owned()),
+            Order::Priority => None,
+        };
+        if let Some(index) = index {
+            wire.insert("i".to_owned(), index.into());
+        }
+        JsonValue::Object(wire)
+    }
+
+    pub(crate) fn id(&self) -> String {
+        wire_id(&self.wire())
+    }
+
+    pub(crate) fn compare(&self, a: &Entry, b: &Entry) -> std::cmp::Ordering {
+        let order = self.order();
+        if order == Order::Key {
+            return compare_names(&a.0, &b.0);
+        }
+        compare_nodes(&sort_node(&order, &a.1), &sort_node(&order, &b.1))
+            .then_with(|| compare_names(&a.0, &b.0))
+    }
+
+    pub(crate) fn moves(&self, before: &Node, after: &Node) -> bool {
+        let order = self.order();
+        order != Order::Key
+            && compare_nodes(&sort_node(&order, before), &sort_node(&order, after)).is_ne()
+    }
+
+    pub(crate) fn sorted(&self, node: &Node) -> Vec<Entry> {
+        let mut entries: Vec<Entry> = node
+            .children()
+            .iter()
+            .map(|(key, child)| (key.clone(), child.clone()))
+            .collect();
+        entries.sort_by(|a, b| self.compare(a, b));
+        entries
+    }
+
+    fn compare_to(&self, entry: &Entry, bound: &Bound, open_key: &str) -> std::cmp::Ordering {
+        let order = self.order();
+        if order == Order::Key {
+            return compare_names(&entry.0, bound.value.as_str().unwrap_or_default());
+        }
+        compare_nodes(&sort_node(&order, &entry.1), &Node::from_json(&bound.value))
+            .then_with(|| compare_names(&entry.0, bound.key.as_deref().unwrap_or(open_key)))
+    }
+
+    pub(crate) fn select(&self, node: &Node) -> Node {
+        if self.loads_everything() {
+            return node.clone();
+        }
+        let (start, end) = (self.start(), self.end());
+        let mut entries = self.sorted(node);
+        entries.retain(|entry| {
+            let after_start = start.as_ref().is_none_or(|start| {
+                let side = self.compare_to(entry, start, MIN_NAME);
+                side.is_gt() || (side.is_eq() && start.inclusive)
+            });
+            let before_end = end.as_ref().is_none_or(|end| {
+                let side = self.compare_to(entry, end, MAX_NAME);
+                side.is_lt() || (side.is_eq() && end.inclusive)
+            });
+            after_start && before_end
+        });
+        if let Some(limit) = self.limit_to_first {
+            entries.truncate(limit as usize);
+        }
+        if let Some(limit) = self.limit_to_last {
+            entries.drain(..entries.len().saturating_sub(limit as usize));
+        }
+        if entries.is_empty() {
+            return Node::empty();
+        }
+        if entries.len() == node.children().len() {
+            return node.clone();
+        }
+        Node::of_children(entries.into_iter().collect())
+    }
+}
+
+pub(crate) fn wire_id(wire: &JsonValue) -> String {
+    let sorted: BTreeMap<&String, &JsonValue> = wire.as_object().into_iter().flatten().collect();
+    if sorted.is_empty() {
+        return "default".to_owned();
+    }
+    json!(sorted).to_string()
+}
+
+fn sort_node(order: &Order, node: &Node) -> Node {
+    match order {
+        Order::Child(path) => node.at(&parse_path(path)),
+        Order::Priority => node.child(PRIORITY),
+        Order::Key | Order::Value => node.clone(),
+    }
 }
 
 pub fn sort_children(root: &mut JsonValue, order: &Order) {
@@ -102,14 +323,14 @@ pub fn sort_children(root: &mut JsonValue, order: &Order) {
         .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let key_order = matches!(order, Order::Key);
+    let key_order = matches!(order, Order::Key | Order::Priority);
     sorted.sort_by(|a, b| {
         if key_order {
-            compare_keys(&a.0, &b.0)
+            compare_names(&a.0, &b.0)
         } else {
             let a_value = child_value(&a.1, order);
             let b_value = child_value(&b.1, order);
-            compare_values(&a_value, &b_value)
+            compare_values(&a_value, &b_value).then_with(|| compare_names(&a.0, &b.0))
         }
     });
     *entries = sorted.into_iter().collect();
@@ -125,7 +346,7 @@ fn child_value(value: &JsonValue, order: &Order) -> JsonValue {
             at.clone()
         }
         Order::Value => value.clone(),
-        Order::Key => JsonValue::Null,
+        Order::Key | Order::Priority => JsonValue::Null,
     }
 }
 
@@ -149,16 +370,6 @@ pub fn compare_values(a: &JsonValue, b: &JsonValue) -> std::cmp::Ordering {
             _ => Ordering::Equal,
         },
         order => order,
-    }
-}
-
-fn compare_keys(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    match (a.parse::<i32>(), b.parse::<i32>()) {
-        (Ok(a), Ok(b)) => a.cmp(&b),
-        (Ok(_), Err(_)) => Ordering::Less,
-        (Err(_), Ok(_)) => Ordering::Greater,
-        (Err(_), Err(_)) => a.cmp(b),
     }
 }
 
@@ -186,9 +397,8 @@ mod tests {
             order_by: Some("height".to_owned()),
             start_at: Some(json!(3)),
             end_at: Some(json!("pterodactyl")),
-            equal_to: None,
             limit_to_first: Some(2),
-            limit_to_last: None,
+            ..QueryParams::default()
         };
         let encoded = query.encode().unwrap();
         let pairs: Vec<String> = encoded.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -215,13 +425,18 @@ mod tests {
     }
 
     #[test]
-    fn a_filter_without_orderby_is_invalid_argument() {
+    fn a_filter_without_orderby_orders_by_priority() {
         let query = QueryParams {
             limit_to_first: Some(2),
             ..QueryParams::default()
         };
-        let error = query.encode().unwrap_err();
-        assert_eq!(error.code, INVALID_ARGUMENT);
+        assert_eq!(
+            query.encode().unwrap(),
+            vec![
+                ("orderBy".to_owned(), encode_component(r#""$priority""#)),
+                ("limitToFirst".to_owned(), "2".to_owned())
+            ]
+        );
     }
 
     #[test]
