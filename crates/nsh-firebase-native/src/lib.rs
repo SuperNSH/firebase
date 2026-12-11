@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use nsh_core::prelude::*;
 
+const PROTOCOL: u32 = 2;
 const CALL_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub fn available() -> bool {
@@ -21,7 +22,12 @@ pub fn available() -> bool {
 
 pub fn capabilities() -> String {
     let features: [&str; 0] = [];
-    serde_json::json!({ "products": platform::products(), "features": features }).to_string()
+    serde_json::json!({
+        "protocol": PROTOCOL,
+        "products": platform::products(),
+        "features": features,
+    })
+    .to_string()
 }
 
 pub async fn call(name: &str, json: &str) -> Result<String, NativeError> {
