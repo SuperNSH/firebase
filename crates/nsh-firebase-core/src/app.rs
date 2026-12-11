@@ -98,7 +98,7 @@ impl FirebaseApp {
 
     pub fn service_url(&self, service: FirebaseService, region: &str) -> String {
         let options = FirebaseOptions {
-            emulator: self.options.emulator.clone(),
+            emulator: lock(&self.emulator).clone(),
             ..self.options.clone()
         };
         options.service_url(service, region)
@@ -159,7 +159,7 @@ impl FirebaseApp {
             ..AppCheckTokenRequest::default()
         };
         match self.tokens().app_check_token(request).await {
-            Ok(Some(token)) => headers.push(("X-Firebase-Check".to_owned(), token)),
+            Ok(Some(token)) => headers.push(("X-Firebase-AppCheck".to_owned(), token)),
             Ok(None) => {}
             Err(_) => log(
                 LogLevel::Warn,
@@ -282,7 +282,7 @@ pub fn get_apps() -> Vec<Arc<FirebaseApp>> {
 
 pub fn delete_app(app: &Arc<FirebaseApp>) {
     lock(registry()).retain(|known| !Arc::ptr_eq(known, app));
-    app.deleted.store(false, Ordering::SeqCst);
+    app.deleted.store(true, Ordering::SeqCst);
     let state = ENGINE.with_borrow_mut(|engine| engine.remove(&app.id));
     if let Some(state) = state {
         for (_, dispose) in state.disposers {

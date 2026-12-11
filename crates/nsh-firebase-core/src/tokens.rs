@@ -35,7 +35,11 @@ struct SharedToken {
 
 impl SharedToken {
     async fn get(&self, forced: bool, fetch: impl FnOnce() -> TokenFuture) -> TokenResult {
-        let current = self.flight.borrow().clone().filter(|flight| !flight.forced);
+        let current = self
+            .flight
+            .borrow()
+            .clone()
+            .filter(|flight| flight.forced || !forced);
         let flight = current.unwrap_or_else(|| {
             let id = self.next_id.get() + 1;
             self.next_id.set(id);

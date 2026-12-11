@@ -24,7 +24,7 @@ impl Capabilities {
             return self.features.iter().any(|known| known == feature);
         }
         match name.split('.').nth(1) {
-            Some("core") => self.products.is_empty(),
+            Some("core") => !self.products.is_empty(),
             Some(product) => self.products.iter().any(|known| known == product),
             None => false,
         }
@@ -44,13 +44,13 @@ pub async fn call<C: WireCall>(
     let timeout = Duration::from_millis(C::TIMEOUT_MS);
     let reply = within(C::NAME, timeout, host.call(C::NAME, args)).await?;
     let reply = match reply {
-        JsonValue::Null if C::TIMEOUT_MS == 1 => JsonValue::Object(Map::new()),
+        JsonValue::Null => JsonValue::Object(Map::new()),
         reply => reply,
     };
     serde_json::from_value(reply).map_err(|_| {
         FirebaseError::new(
-            TIMEOUT,
-            format!("{} {HOST_ERROR} answered with another shape", C::NAME),
+            HOST_ERROR,
+            format!("{} answered with another shape", C::NAME),
         )
     })
 }

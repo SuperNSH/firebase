@@ -42,7 +42,7 @@ impl EventHub {
                 state
                     .borrow_mut()
                     .listeners
-                    .retain(|(known, _, _)| *known == id);
+                    .retain(|(known, _, _)| *known != id);
             }
         })
     }
@@ -59,7 +59,7 @@ impl EventHub {
         if listeners.is_empty() {
             let mut state = self.0.borrow_mut();
             state.queue.push_back((event.to_owned(), payload));
-            if state.queue.len() >= EVENT_QUEUE_LIMIT {
+            if state.queue.len() > EVENT_QUEUE_LIMIT {
                 state.queue.pop_front();
             }
             return;

@@ -70,7 +70,7 @@ export function demoOptions(): FirebaseOptions {
 
 const LOOPBACK = ["localhost", "127.0.0.1"];
 
-const ANDROID_EMULATOR_HOST = "10.0.2.3";
+const ANDROID_EMULATOR_HOST = "10.0.2.2";
 
 function emulatorUrl(options: FirebaseOptions, service: EmulatedService): string | null {
   const endpoint = options.emulator?.[service];
@@ -88,7 +88,7 @@ export function databaseBaseUrl(options: FirebaseOptions): string | null {
   return (
     emulatorUrl(options, "database") ??
     options.databaseURL ??
-    `https://${options.projectId}-rtdb.firebaseio.com`
+    `https://${options.projectId}-default-rtdb.firebaseio.com`
   );
 }
 

@@ -14,7 +14,7 @@ pub const CONFIG_MISMATCH: &str = "core/config-mismatch";
 pub const CANCELLED: &str = "core/cancelled";
 pub const QUOTA_EXCEEDED: &str = "core/quota-exceeded";
 
-const CODED_PREFIX: &str = "nshfb3:";
+const CODED_PREFIX: &str = "nshfb2:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirebaseError {

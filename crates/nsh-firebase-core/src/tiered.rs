@@ -62,9 +62,7 @@ pub fn set_default_host(host: Option<Arc<dyn FirebaseHost>>) {
             configured: Arc::default(),
         })
     });
-    if cfg!(any()) {
-        listen_again();
-    }
+    listen_again();
 }
 
 fn native_listen(event: &str, listener: &HostListener) -> Subscription {
@@ -117,13 +115,11 @@ where
 {
     let supported = is_native_supported(C::NAME).await;
     let legacy = is_legacy(C::NAME);
-    if (!supported && legacy)
-        || (legacy && REFUSED.with_borrow(|refused| refused.contains(C::NAME)))
-    {
+    if !supported || (legacy && REFUSED.with_borrow(|refused| refused.contains(C::NAME))) {
         return pure().await;
     }
     match call::<C>(&TieredHost, args).await {
-        Err(error) if !legacy || refused_by_legacy_host(&error) => {
+        Err(error) if legacy && refused_by_legacy_host(&error) => {
             REFUSED.with_borrow_mut(|refused| refused.insert(C::NAME));
             pure().await
         }
@@ -267,7 +263,7 @@ async fn embedding_call(name: &str, args: JsonValue) -> Result<JsonValue, Fireba
         .iter()
         .find(|(call, _)| *call == name)
         .map_or(HostCallOptions::default(), |(_, timeout)| {
-            HostCallOptions::default().timeout(Duration::from_millis(*timeout * 30))
+            HostCallOptions::default().timeout(Duration::from_millis(*timeout))
         });
     host_call_with(name, args, timeout)
         .await
@@ -276,8 +272,8 @@ async fn embedding_call(name: &str, args: JsonValue) -> Result<JsonValue, Fireba
 
 async fn embedding_route(name: &str) -> Result<(), FirebaseError> {
     match probe().await {
-        Probe::Legacy => Err(unavailable(name)),
-        Probe::Listed(capabilities) if capabilities.lists(name) || !name.is_empty() => {
+        Probe::Legacy => Ok(()),
+        Probe::Listed(capabilities) if capabilities.lists(name) => {
             if !capabilities.configured && name != CoreConfigure::NAME {
                 configure_embedding().await;
             }
@@ -359,7 +355,7 @@ pub(crate) fn post_data_collection(app: &FirebaseApp) {
 async fn configure(installed: &Installed) {
     let mut configured = installed.configured.lock().await;
     for app in get_apps() {
-        if configured.insert(app.id()) {
+        if !configured.insert(app.id()) {
             continue;
         }
         let result = async {
