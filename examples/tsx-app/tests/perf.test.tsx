@@ -1,6 +1,5 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
-import { PROBE_TRACE_NAME } from "nsh-firebase/perf";
 
 const ENTRY = "./perf-app.tsx";
 const TODOS = "http://127.0.0.1:19000/todos.json";
@@ -9,11 +8,6 @@ const SINK = "http://127.0.0.1:18742/collect";
 const TODO_BODY = JSON.stringify([{ id: 1, title: "one" }]);
 
 describe("perf/monitor", () => {
-  test("the probe trace name is one the Firebase SDKs accept", () => {
-    expect(PROBE_TRACE_NAME).toMatch(/^[^_\s](.*[^_\s])?$/);
-    expect(PROBE_TRACE_NAME.length).toBeLessThanOrEqual(100);
-  });
-
   test("instrumentFetch records every field of a fetched event", async () => {
     const app: App = await open(ENTRY, {
       clock: {},
@@ -117,16 +111,13 @@ describe("perf/monitor", () => {
     expect(sinkBody).not.toContain("\n");
   });
 
-  test("a native capture that refuses falls back to the transport", async () => {
+  test("a host that handles no metrics falls back to the transport", async () => {
     let sinkBodies: string[] = [];
     const app: App = await open(ENTRY, {
       clock: {},
       host: {
         handlers: {
-          "firebase.perf.startTrace": () => {
-            throw new Error("capture unavailable on this host");
-          },
-          "firebase.perf.recordHttpMetric": () => "recorded",
+          "firebase.perf.startTrace": () => ({ id: "unused" }),
         },
       },
       network: {
@@ -147,7 +138,7 @@ describe("perf/monitor", () => {
     expect(sinkBodies[0]).toContain('"initiator":"firebase-fetch"');
   });
 
-  test("with firebase.perf.* handlers played, the trace calls and the metric post cross", async () => {
+  test("with firebase.perf.* handlers played, the trace and metric calls cross", async () => {
     const app: App = await open(ENTRY, {
       clock: {},
       host: {
@@ -160,44 +151,99 @@ describe("perf/monitor", () => {
     });
     await app.press("id:metric-tiered");
     await app.waitFor("text:/metric: tiered records=[0-9]+/");
-    expect(app.host.posts()).toEqual([
+    expect(app.host.posts()).toEqual([]);
+    expect(perfCalls(app)).toEqual([
       {
         name: "firebase.perf.recordHttpMetric",
         data: {
-          id: "evt-metric",
-          method: "GET",
           url: "http://127.0.0.1:19000/todos.json",
-          host: "127.0.0.1:19000",
-          path: "/todos.json",
+          method: "GET",
           status: 200,
           startedAtMs: 1,
           durationMs: 120,
-          ttfbMs: 40,
-          requestBytes: null,
           responseBytes: 24,
-          error: null,
-          initiator: "firebase-fetch",
         },
       },
     ]);
-    expect(app.host.calls().map((call) => call.name)).toEqual([
-      "firebase.perf.startTrace",
-      "firebase.perf.stopTrace",
-    ]);
-    expect(app.host.calls()[0].data).toEqual({ name: "nsh_probe" });
 
     await app.press("id:trace-start");
     await app.waitFor("text:trace: started");
     await app.press("id:trace-stop");
     await app.waitFor("text:/trace: name=screen-load dur=[0-9.]+ fp=80 screen=monitor/");
-    const calls = app.host.calls();
-    expect(calls.map((call) => call.name)).toEqual([
-      "firebase.perf.startTrace",
-      "firebase.perf.stopTrace",
-      "firebase.perf.startTrace",
-      "firebase.perf.stopTrace",
+    expect(perfCalls(app).slice(1)).toEqual([
+      { name: "firebase.perf.startTrace", data: { name: "screen-load" } },
+      {
+        name: "firebase.perf.stopTrace",
+        data: {
+          id: "native-screen-load",
+          metrics: { first_paint: 80 },
+          attributes: { screen: "monitor" },
+        },
+      },
     ]);
-    expect(calls[2].data).toEqual({ name: "screen-load" });
-    expect(calls[3].data).toEqual({ id: "native-screen-load" });
+  });
+
+  test("a failing native call reaches the caller and reaches no transport", async () => {
+    const app: App = await open(ENTRY, {
+      clock: {},
+      host: {
+        handlers: {
+          "firebase.perf.recordHttpMetric": () => {
+            throw new Error("the SDK refused");
+          },
+        },
+      },
+    });
+    await app.press("id:metric-tiered");
+    await app.waitFor("text:/^metric: core\\/host-error/");
+    expect(app.requests()).toEqual([]);
+  });
+
+  test("traces and metrics keep their limits, stop once and hide secrets", async () => {
+    const app: App = await open(ENTRY, { clock: {} });
+    await app.press("id:limits");
+    await app.waitUntil(() => app.texts().some((text) => text.startsWith("limits: ")));
+    const text = app.texts().find((line) => line.startsWith("limits: ")) ?? "";
+    expect(JSON.parse(text.slice("limits: ".length))).toEqual({
+      stopBeforeStart: "core/invalid-argument",
+      sixthAttribute: "core/invalid-argument",
+      longName: "core/invalid-argument",
+      longValue: "core/invalid-argument",
+      badMethod: "core/invalid-argument",
+      sameRecord: true,
+      records: 2,
+      metric: 3,
+      url: "http://api.test/secret",
+      screen: "core/unavailable",
+      collection: "core/unavailable",
+    });
+  });
+
+  test("a measured fetch times the request and keeps its answer", async () => {
+    const app: App = await open(ENTRY, {
+      clock: {},
+      platform: "android",
+      network: {
+        [`GET ${TODOS}?key=secret`]: {
+          status: 200,
+          headers: { "content-length": "2", "content-type": "application/json" },
+          body: "[]",
+          delay: 120,
+        },
+      },
+    });
+    await app.press("id:measured");
+    await app.clock!.fastForward(120);
+    await app.waitFor(`text:measured: [] GET ${TODOS} 200 120 2`);
+  });
+
+  test("a measured fetch that fails keeps its own error", async () => {
+    const app: App = await open(ENTRY, { clock: {}, platform: "android" });
+    await app.press("id:measured");
+    await app.waitFor("text:/^measured: failed, recorded null/");
   });
 });
+
+function perfCalls(app: App) {
+  return app.host.calls().filter((call) => call.name.startsWith("firebase.perf."));
+}

@@ -28,6 +28,6 @@ export interface HttpMetricRecord {
 
 export type PerfRecord = TraceRecord | HttpMetricRecord;
 
-export function httpMetric(event: NetworkEvent): HttpMetricRecord {
+export function httpMetricRecord(event: NetworkEvent): HttpMetricRecord {
   return { type: "http", ...event };
 }

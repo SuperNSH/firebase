@@ -1,7 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { Monitor, aggregate, aggregatesByHost, aggregatesByPath, instrumentFetch, monitorRows } from "nsh-firebase/monitor";
 import type { NetworkEvent } from "nsh-firebase/monitor";
-import { BatchingTransport, HttpLineTransport, createPerfmon } from "nsh-firebase/perf";
+import { BatchingTransport, HttpLineTransport, createPerfmon, measureFetch } from "nsh-firebase/perf";
 import { createTier, PureTier, requestText } from "nsh-firebase/core";
 
 const SINK = "http://127.0.0.1:18742/collect";
@@ -195,8 +195,71 @@ export function PerfExerciseApp() {
       })
       .then(() => line.set(`queue: queued=${sink.queued}`));
 
+  const codeOf = async (run: () => unknown): Promise<string> => {
+    try {
+      await run();
+      return "ok";
+    } catch (thrown) {
+      return (thrown as { code: string }).code;
+    }
+  };
+
+  const limits = async () => {
+    const perfmon = createPerfmon();
+    const trace = perfmon.trace("limits");
+    const stopBeforeStart = await codeOf(() => trace.stop());
+    await trace.start();
+    for (let n = 0; n < 5; n += 1) trace.putAttribute(`a${n}`, "v");
+    const sixthAttribute = await codeOf(() => trace.putAttribute("a5", "v"));
+    const longName = await codeOf(() => trace.putAttribute("n".repeat(41), "v"));
+    const longValue = await codeOf(() => trace.putAttribute("a0", "v".repeat(101)));
+    trace.putMetric("count", 2);
+    trace.incrementMetric("count", 1);
+    const sameRecord = (await trace.stop()) === (await trace.stop());
+    const badMethod = await codeOf(() => perfmon.httpMetric("http://api.test", "FETCH").start());
+    const metric = perfmon.httpMetric("http://user:pass@api.test/secret?key=1", "GET");
+    await metric.start();
+    await metric.stop();
+    await metric.stop();
+    const last = perfmon.records()[1];
+    line.set(
+      `limits: ${JSON.stringify({
+        stopBeforeStart,
+        sixthAttribute,
+        longName,
+        longValue,
+        badMethod,
+        sameRecord,
+        records: perfmon.records().length,
+        metric: trace.getMetric("count"),
+        url: last?.type === "http" ? last.url : null,
+        screen: await codeOf(() => perfmon.startScreenTrace("home")),
+        collection: await codeOf(() => perfmon.setPerformanceCollectionEnabled(false)),
+      })}`,
+    );
+  };
+
+  const measured = async () => {
+    const perfmon = createPerfmon();
+    const outcome = await measureFetch(perfmon)("http://127.0.0.1:19000/todos.json?key=secret").then(
+      (response) => response.text(),
+      () => "failed,",
+    );
+    const record = perfmon.records()[0];
+    if (record?.type !== "http") return line.set("measured: no record");
+    if (outcome === "failed,") return line.set(`measured: failed, recorded ${record.status}`);
+    const { method, url, status, durationMs, responseBytes } = record;
+    line.set(`measured: ${outcome} ${method} ${url} ${status} ${durationMs} ${responseBytes}`);
+  };
+
   return (
     <View class="flex-1 gap-2 bg-background p-4">
+      <View testID="limits" role="button" onPress={() => void limits()} class="bg-primary p-2">
+        <Text class="text-primary-foreground">limits</Text>
+      </View>
+      <View testID="measured" role="button" onPress={() => void measured()} class="bg-primary p-2">
+        <Text class="text-primary-foreground">measured</Text>
+      </View>
       <Text testID="state">{line()}</Text>
       <Text testID="ring-state">{ringLine()}</Text>
       <View

@@ -24,4 +24,13 @@ describe("monitor", () => {
     await app.press("id:ids");
     await app.waitFor("text:/^ids: net-[a-z0-9]+-1 net-[a-z0-9]+-2$/");
   });
+
+  test("a recorded url keeps no credentials or query, and an empty body is 0 bytes", async () => {
+    const app = await open(ENTRY, {
+      clock: {},
+      network: { [`GET ${TODOS}?key=secret`]: { status: 200, headers: { "content-length": "0" }, body: "" } },
+    });
+    await app.press("id:secret");
+    await app.waitFor(`text:secret: ${TODOS} 0 https://a.test:99/me@home /relative`);
+  });
 });

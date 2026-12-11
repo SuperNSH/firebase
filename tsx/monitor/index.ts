@@ -2,6 +2,7 @@ export {
   NETWORK_INITIATOR,
   isNetworkError,
   nextEventId,
+  redactUrl,
   splitHostPath,
 } from "./event";
 export type { NetworkEvent } from "./event";
