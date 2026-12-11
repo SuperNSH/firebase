@@ -55,7 +55,18 @@ test.each(["publish", "pages"])("the %s job runs only on master and after every 
   const workflow = await Bun.file(join(import.meta.dir, "../.github/workflows/ci.yml")).text();
   const { jobs } = Bun.YAML.parse(workflow) as { jobs: Record<string, { if?: string; needs?: string[] }> };
   expect(jobs[name]!.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'");
-  expect(jobs[name]!.needs).toEqual(expect.arrayContaining(["contract", "parity", "launch", "emulator"]));
+  expect(jobs[name]!.needs).toEqual(expect.arrayContaining(["fast", "launch"]));
+});
+
+test("the Linux checks that ci.yml calls run on every branch push", async () => {
+  const workflow = async (name: string) =>
+    Bun.YAML.parse(await Bun.file(join(import.meta.dir, "../.github/workflows", name)).text()) as {
+      jobs: Record<string, { uses?: string; "runs-on"?: string }>;
+    };
+  const { jobs } = await workflow("fast.yml");
+  expect(Object.keys(jobs)).toEqual(["format", "rust", "wasm", "typescript", "contract", "parity", "emulator"]);
+  expect([...new Set(Object.values(jobs).map((job) => job["runs-on"]))]).toEqual(["ubuntu-latest"]);
+  expect((await workflow("ci.yml")).jobs.fast!.uses).toBe("./.github/workflows/fast.yml");
 });
 
 const contract = {

@@ -248,6 +248,6 @@ jobs:
         with:
           api-level: 33
           arch: x86_64
-          boot-timeout: 1200
+          emulator-boot-timeout: 1200
           disable-animations: true
           script: bun scripts/smoke/launch.ts android "$RUNNER_TEMP/android" dev.nsh.firebase.smoke tsx

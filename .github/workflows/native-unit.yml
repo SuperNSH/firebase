@@ -5,8 +5,6 @@ on:
     branches: [master, "fb/**"]
     paths: &paths
       - "native/**"
-      - "crates/**"
-      - "Cargo.toml"
       - ".github/workflows/native-unit.yml"
   pull_request:
     paths: *paths
@@ -51,30 +49,3 @@ jobs:
           scheme=$(xcodebuild -list -json | jq -r '[.workspace.schemes[] | select(startswith("NshFirebaseTests"))][0]')
           phone=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries | sort_by(.key) | .[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           xcodebuild test -scheme "$scheme" -destination "id=$phone" -derivedDataPath build ENABLE_TESTABILITY=YES
-
-  wasm:
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUNNER: wasm-bindgen-test-runner
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
-        with:
-          tool: wasm-bindgen@0.2.129
-      - name: Stand in for the NSH engine's imports
-        run: |
-          mkdir -p "$RUNNER_TEMP/node_modules/nsh"
-          echo 'module.exports = { date_now_ms: () => Date.now(), now_ms: () => performance.now() };' > "$RUNNER_TEMP/node_modules/nsh/index.js"
-          echo "NODE_PATH=$RUNNER_TEMP/node_modules" >> "$GITHUB_ENV"
-      - run: >
-          cargo test --target wasm32-unknown-unknown --test wasm --no-fail-fast
-          -p nsh-firebase-analytics
-          -p nsh-firebase-app-check
-          -p nsh-firebase-database
-          -p nsh-firebase-installations
-          -p nsh-firebase-remote-config
