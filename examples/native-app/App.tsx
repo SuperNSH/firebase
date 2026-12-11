@@ -1,13 +1,15 @@
 import { mount, signal, Text, View } from "nsh";
-import { probe } from "./probes/spike";
+import { probe } from "./probes";
 
 const line = signal("probing");
 
-probe().then((result) => {
-  const text = JSON.stringify(result);
-  console.log(`NSHFB-RESULT ${text}`);
-  line.set(text);
-});
+function report(part: object) {
+  const text = JSON.stringify(part);
+  if (line() === "probing") line.set(text);
+  console.log(`NSHFB-PART ${text}`);
+}
+
+probe(report).then((result) => console.log(`NSHFB-RESULT ${JSON.stringify(result)}`));
 
 mount(() => (
   <View class="flex-1 items-center justify-center bg-background p-6">

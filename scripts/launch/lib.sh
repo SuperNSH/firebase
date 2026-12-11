@@ -1,4 +1,4 @@
-RESULT_WAIT=90
+RESULT_WAIT=150
 ALIVE=${ALIVE:-20}
 FATAL='panicked at|uncaught exception|did not start'
 
@@ -29,5 +29,5 @@ no_fatal_lines() {
 }
 
 print_result() {
-  cat "$@" 2> /dev/null | sed -n 's/.*NSHFB-RESULT \({.*}\).*/\1/p' | tail -1
+  cat "$@" 2> /dev/null | sed -nE 's/.*NSHFB-(PART|RESULT) (\{.*\}).*/\2/p' | jq -R 'fromjson? // empty' | jq -s 'reduce .[] as $part ({}; . * $part)'
 }

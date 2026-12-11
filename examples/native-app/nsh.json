@@ -4,9 +4,28 @@
   "version": "0.1.0",
   "build": 1,
   "entry": "App.tsx",
+  "schemes": [
+    "nshfb-native"
+  ],
   "dependencies": {
+    "nsh-firebase": {
+      "path": "../../tsx"
+    },
     "nsh-firebase-native": {
-      "path": "../../crates/nsh-firebase-native"
+      "path": "../../crates/nsh-firebase-native",
+      "features": [
+        "app-distribution",
+        "auth-session",
+        "auth-ui",
+        "in-app-messaging",
+        "perf",
+        "phone-auth",
+        "phone-number-verification",
+        "secure-store"
+      ]
+    },
+    "stream-probe": {
+      "path": "stream-probe"
     }
   }
 }
