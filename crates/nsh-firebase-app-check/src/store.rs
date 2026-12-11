@@ -49,8 +49,8 @@ impl KeyValueStore for EngineStore {
     }
 }
 
-pub(crate) fn store_key(app_name: &str) -> String {
-    format!("nsh.firebase.app-check.{app_name}")
+pub(crate) fn store_key(project_id: &str, app_id: &str) -> String {
+    format!("nsh.firebase.app-check.{project_id}.{app_id}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -116,8 +116,13 @@ mod tests {
     }
 
     #[test]
-    fn the_store_key_names_the_app() {
-        assert_eq!(store_key("[DEFAULT]"), "nsh.firebase.app-check.[DEFAULT]");
+    fn the_store_key_names_the_project_and_the_app_id() {
+        assert_eq!(
+            store_key("demo-nsh", "1:0:web:a"),
+            "nsh.firebase.app-check.demo-nsh.1:0:web:a"
+        );
+        assert_ne!(store_key("demo-nsh", "a"), store_key("other", "a"));
+        assert_ne!(store_key("demo-nsh", "a"), store_key("demo-nsh", "b"));
     }
 
     #[test]
