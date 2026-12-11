@@ -84,5 +84,8 @@ tokio = { version = "1", features = ["macros", "rt", "time"] }
 [package.metadata.nsh.ios.infoPlist]
 FirebaseAppDelegateProxyEnabled = false
 
+[package.metadata.nsh.macos.infoPlist]
+FirebaseAppDelegateProxyEnabled = false
+
 [package.metadata.nsh.android]
 libraries = ["android/nsh-firebase-bridge.aar"]

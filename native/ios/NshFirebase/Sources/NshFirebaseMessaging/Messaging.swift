@@ -46,12 +46,8 @@ enum MessagingCalls {
             MessagingCenter.shared.registerForRemoteMessages(answer)
         }
         handlers.on(.messagingUnregisterForRemoteMessages) { (_: Empty, answer: Answer<Empty>) in
-            #if os(iOS)
-                UIApplication.shared.unregisterForRemoteNotifications()
-                answer()
-            #else
-                throw BridgeError("core/unavailable", "remote messages need iOS")
-            #endif
+            MessagingCenter.unregisterForRemote()
+            answer()
         }
         handlers.on(.messagingIsRegisteredForRemoteMessages) {
             (_: Empty, answer: Answer<MessagingIsRegisteredForRemoteMessagesReply>) in
@@ -187,11 +183,7 @@ enum MessagingCalls {
 
     @MainActor
     private static var isRegistered: Bool {
-        #if os(iOS)
-            return UIApplication.shared.isRegisteredForRemoteNotifications
-        #else
-            return Messaging.messaging().apnsToken != nil
-        #endif
+        MessagingCenter.isRegisteredForRemote
     }
 
     @MainActor

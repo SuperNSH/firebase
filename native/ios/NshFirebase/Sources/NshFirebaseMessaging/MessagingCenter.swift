@@ -6,6 +6,8 @@ import NshFirebaseBridge
 
 #if os(iOS)
     import UIKit
+#elseif os(macOS)
+    import AppKit
 #endif
 
 @MainActor
@@ -78,22 +80,38 @@ public final class MessagingCenter: NSObject {
         registrations = []
     }
 
-    func registerForRemoteMessages(_ answer: Answer<Empty>) {
+    static var isRegisteredForRemote: Bool {
         #if os(iOS)
-            let registered = UIApplication.shared.isRegisteredForRemoteNotifications
-            UIApplication.shared.registerForRemoteNotifications()
-            if registered { return answer() }
-            registrations.append(answer)
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.registrationLimit) {
-                if UIApplication.shared.isRegisteredForRemoteNotifications {
-                    answer()
-                } else {
-                    answer.fail(BridgeError("messaging/unregistered", "the system did not register the app"))
-                }
-            }
+            return UIApplication.shared.isRegisteredForRemoteNotifications
         #else
-            answer.fail(BridgeError("core/unavailable", "remote messages need iOS"))
+            return NSApplication.shared.isRegisteredForRemoteNotifications
         #endif
+    }
+
+    static func unregisterForRemote() {
+        #if os(iOS)
+            UIApplication.shared.unregisterForRemoteNotifications()
+        #else
+            NSApplication.shared.unregisterForRemoteNotifications()
+        #endif
+    }
+
+    func registerForRemoteMessages(_ answer: Answer<Empty>) {
+        let registered = Self.isRegisteredForRemote
+        #if os(iOS)
+            UIApplication.shared.registerForRemoteNotifications()
+        #else
+            NSApplication.shared.registerForRemoteNotifications()
+        #endif
+        if registered { return answer() }
+        registrations.append(answer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.registrationLimit) {
+            if Self.isRegisteredForRemote {
+                answer()
+            } else {
+                answer.fail(BridgeError("messaging/unregistered", "the system did not register the app"))
+            }
+        }
     }
 
     func takeInitial() -> [String: Any]? {
@@ -129,14 +147,14 @@ public final class MessagingCenter: NSObject {
         countReceipt(userInfo)
         #if os(iOS)
             let inBackground = UIApplication.shared.applicationState == .background
-            let alerting = RemoteMessage.aps(userInfo)["alert"] != nil
-            if alerting, !inBackground, !RemoteMessage.isContentAvailable(userInfo) {
-                completion?(.noData)
-                return
-            }
         #else
             let inBackground = false
         #endif
+        let alerting = RemoteMessage.aps(userInfo)["alert"] != nil
+        if alerting, !inBackground, !RemoteMessage.isContentAvailable(userInfo) {
+            completion?(.noData)
+            return
+        }
         if exportsDeliveryMetrics, inBackground {
             Messaging.serviceExtension().exportDeliveryMetricsToBigQuery(withMessageInfo: userInfo)
         }

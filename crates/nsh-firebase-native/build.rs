@@ -10,8 +10,15 @@ struct Product {
     feature: &'static str,
     cfg: &'static str,
     archive: &'static str,
+    on_macos: bool,
     modules: &'static [&'static str],
     frameworks: &'static [&'static str],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Platform {
+    Ios,
+    Macos,
 }
 
 const PRODUCTS: &[Product] = &[
@@ -19,6 +26,7 @@ const PRODUCTS: &[Product] = &[
         feature: "ANALYTICS",
         cfg: "nshfb_analytics",
         archive: "NshFirebaseAnalytics",
+        on_macos: true,
         modules: &[
             "FirebaseAnalytics",
             "FirebaseAnalyticsTarget",
@@ -35,6 +43,7 @@ const PRODUCTS: &[Product] = &[
         feature: "APP_CHECK",
         cfg: "nshfb_app_check",
         archive: "NshFirebaseAppCheck",
+        on_macos: true,
         modules: &["AppCheckCore", "FirebaseAppCheck"],
         frameworks: &["DeviceCheck"],
     },
@@ -42,6 +51,7 @@ const PRODUCTS: &[Product] = &[
         feature: "APP_DISTRIBUTION",
         cfg: "nshfb_app_distribution",
         archive: "NshFirebaseAppDistribution",
+        on_macos: false,
         modules: &["FirebaseAppDistribution", "FirebaseAppDistributionTarget"],
         frameworks: &["AuthenticationServices", "SafariServices"],
     },
@@ -49,6 +59,7 @@ const PRODUCTS: &[Product] = &[
         feature: "AUTH_UI",
         cfg: "nshfb_auth_ui",
         archive: "NshFirebaseAuthUi",
+        on_macos: false,
         modules: &[],
         frameworks: &["AuthenticationServices", "GameKit"],
     },
@@ -56,6 +67,7 @@ const PRODUCTS: &[Product] = &[
         feature: "CRASHLYTICS",
         cfg: "nshfb_crashlytics",
         archive: "NshFirebaseCrashlytics",
+        on_macos: true,
         modules: &[
             "FirebaseCrashlytics",
             "FirebaseCrashlyticsSwift",
@@ -69,6 +81,7 @@ const PRODUCTS: &[Product] = &[
         feature: "IN_APP_MESSAGING",
         cfg: "nshfb_in_app_messaging",
         archive: "NshFirebaseInAppMessaging",
+        on_macos: false,
         modules: &[
             "FirebaseABTesting",
             "FirebaseInAppMessaging",
@@ -82,6 +95,7 @@ const PRODUCTS: &[Product] = &[
         feature: "MESSAGING",
         cfg: "nshfb_messaging",
         archive: "NshFirebaseMessaging",
+        on_macos: true,
         modules: &["FirebaseMessaging"],
         frameworks: &[],
     },
@@ -89,6 +103,7 @@ const PRODUCTS: &[Product] = &[
         feature: "PERF",
         cfg: "nshfb_perf",
         archive: "NshFirebasePerf",
+        on_macos: false,
         modules: &[
             "FirebaseABTesting",
             "FirebasePerformance",
@@ -104,6 +119,7 @@ const PRODUCTS: &[Product] = &[
         feature: "PHONE_AUTH",
         cfg: "nshfb_phone_auth",
         archive: "NshFirebasePhoneAuth",
+        on_macos: false,
         modules: &[
             "FirebaseAuth",
             "FirebaseAuthInternal",
@@ -116,6 +132,7 @@ const PRODUCTS: &[Product] = &[
         feature: "REMOTE_CONFIG",
         cfg: "nshfb_remote_config",
         archive: "NshFirebaseRemoteConfig",
+        on_macos: false,
         modules: &[
             "FirebaseABTesting",
             "FirebaseRemoteConfig",
@@ -128,8 +145,8 @@ const PRODUCTS: &[Product] = &[
 ];
 
 impl Product {
-    fn is_wanted(&self) -> bool {
-        has_feature(self.feature)
+    fn is_wanted(&self, platform: Platform) -> bool {
+        has_feature(self.feature) && (platform == Platform::Ios || self.on_macos)
     }
 
     fn owns(&self, module: &str) -> bool {
@@ -137,7 +154,7 @@ impl Product {
     }
 }
 
-const FRAMEWORKS: &[&str] = &[
+const IOS_FRAMEWORKS: &[&str] = &[
     "CFNetwork",
     "CoreTelephony",
     "Foundation",
@@ -146,6 +163,18 @@ const FRAMEWORKS: &[&str] = &[
     "StoreKit",
     "SystemConfiguration",
     "UIKit",
+    "UserNotifications",
+];
+
+const MACOS_FRAMEWORKS: &[&str] = &[
+    "AppKit",
+    "CFNetwork",
+    "Foundation",
+    "IOKit",
+    "Network",
+    "Security",
+    "StoreKit",
+    "SystemConfiguration",
     "UserNotifications",
 ];
 
@@ -170,17 +199,19 @@ fn main() {
             }
         }
     }
-    if variable("CARGO_CFG_TARGET_OS") != "ios" || variable("CARGO_CFG_TARGET_ABI") == "macabi" {
-        return;
-    }
+    let platform = match variable("CARGO_CFG_TARGET_OS").as_str() {
+        "ios" if variable("CARGO_CFG_TARGET_ABI") != "macabi" => Platform::Ios,
+        "macos" => Platform::Macos,
+        _ => return,
+    };
     let target = variable("TARGET");
     let archives = archives_dir().map(|root| root.join(&target));
     if let Some(dir) = &archives {
         println!("cargo:rerun-if-changed={}", dir.display());
     }
     match archives.filter(|dir| dir.join("libNshFirebaseBridge.a").is_file()) {
-        Some(dir) => link(&dir, &target),
-        None => missing(&target),
+        Some(dir) => link(&dir, &target, platform),
+        None => missing(&target, platform),
     }
 }
 
@@ -203,33 +234,39 @@ fn archives_dir() -> Option<PathBuf> {
     )
 }
 
-fn missing(target: &str) {
+fn missing(target: &str, platform: Platform) {
     let message = format!(
         "no Firebase archives for {target}: run nsh-firebase setup --target {target}, or set NSH_FIREBASE_APPLE_DIR"
     );
-    if variable("NSH_FIREBASE_REQUIRE_NATIVE") == "1" {
+    if platform == Platform::Ios && variable("NSH_FIREBASE_REQUIRE_NATIVE") == "1" {
         println!("cargo::error={message}");
     } else {
         println!("cargo:warning={message}");
     }
 }
 
-fn is_left_out(module: &str) -> bool {
+fn is_left_out(module: &str, platform: Platform) -> bool {
     let mut owners = PRODUCTS
         .iter()
         .filter(|product| product.owns(module))
         .peekable();
-    owners.peek().is_some() && !owners.any(Product::is_wanted)
+    owners.peek().is_some() && !owners.any(|product| product.is_wanted(platform))
 }
 
-fn link(dir: &Path, target: &str) {
+fn link(dir: &Path, target: &str, platform: Platform) {
     println!("cargo:rustc-cfg=nshfb_apple");
     println!("cargo:rustc-link-search=native={}", dir.display());
     let modules = modules_in(dir);
-    for module in modules.iter().filter(|module| !is_left_out(module)) {
+    for module in modules
+        .iter()
+        .filter(|module| !is_left_out(module, platform))
+    {
         println!("cargo:rustc-link-lib=static:+whole-archive,-bundle={module}");
     }
-    for product in PRODUCTS.iter().filter(|product| product.is_wanted()) {
+    for product in PRODUCTS
+        .iter()
+        .filter(|product| product.is_wanted(platform))
+    {
         if !modules.iter().any(|module| module == product.archive) {
             println!(
                 "cargo:warning=the Firebase archives hold no {}",
@@ -242,27 +279,31 @@ fn link(dir: &Path, target: &str) {
             println!("cargo:rustc-link-lib=framework={framework}");
         }
     }
-    for framework in FRAMEWORKS {
+    let frameworks = match platform {
+        Platform::Ios => IOS_FRAMEWORKS,
+        Platform::Macos => MACOS_FRAMEWORKS,
+    };
+    for framework in frameworks {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
     for library in ["c++", "sqlite3", "z"] {
         println!("cargo:rustc-link-lib={library}");
     }
-    let (platform, compiler_runtime) = if target == "aarch64-apple-ios" {
-        ("iphoneos", "clang_rt.ios")
-    } else {
-        ("iphonesimulator", "clang_rt.iossim")
+    let (sdk_name, compiler_runtime) = match platform {
+        Platform::Macos => ("macosx", "clang_rt.osx"),
+        Platform::Ios if target == "aarch64-apple-ios" => ("iphoneos", "clang_rt.ios"),
+        Platform::Ios => ("iphonesimulator", "clang_rt.iossim"),
     };
-    let sdk = run(&["--sdk", platform, "--show-sdk-path"]);
+    let sdk = run(&["--sdk", sdk_name, "--show-sdk-path"]);
     println!("cargo:rustc-link-search=native={sdk}/usr/lib/swift");
-    let swiftc = PathBuf::from(run(&["--sdk", platform, "--find", "swiftc"]));
+    let swiftc = PathBuf::from(run(&["--sdk", sdk_name, "--find", "swiftc"]));
     if let Some(toolchain) = swiftc.parent().and_then(Path::parent) {
         println!(
             "cargo:rustc-link-search=native={}",
-            toolchain.join("lib/swift").join(platform).display()
+            toolchain.join("lib/swift").join(sdk_name).display()
         );
     }
-    let resources = run(&["--sdk", platform, "clang", "--print-resource-dir"]);
+    let resources = run(&["--sdk", sdk_name, "clang", "--print-resource-dir"]);
     println!("cargo:rustc-link-search=native={resources}/lib/darwin");
     println!("cargo:rustc-link-lib={compiler_runtime}");
 }

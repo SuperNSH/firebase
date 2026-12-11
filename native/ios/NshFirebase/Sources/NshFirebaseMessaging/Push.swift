@@ -77,6 +77,12 @@ public func nshfbPushBackground(_ payload: UnsafePointer<CChar>, _ token: UInt64
     }
 }
 
+@_cdecl("nshfb_push_received")
+public func nshfbPushReceived(_ payload: UnsafePointer<CChar>) {
+    let userInfo = PushForwarding.userInfo(payload)
+    PushForwarding.onMain { MessagingCenter.shared.received(userInfo) }
+}
+
 @_cdecl("nshfb_push_pressed")
 public func nshfbPushPressed(_ id: UnsafePointer<CChar>, _ payload: UnsafePointer<CChar>) {
     let identifier = String(cString: id)
