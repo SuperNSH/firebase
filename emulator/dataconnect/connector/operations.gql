@@ -1,0 +1,23 @@
+query ListMovies($run: String!) @auth(level: PUBLIC) {
+  movies(where: { title: { startsWith: $run } }, orderBy: [{ title: ASC }]) {
+    title
+    rating
+    note
+    seenAt
+  }
+}
+
+query ListMoviesSignedIn @auth(level: USER) {
+  movies {
+    title
+  }
+}
+
+mutation AddMovie($title: String!, $rating: Float, $note: Any, $seenAt: Timestamp) @auth(level: PUBLIC) {
+  movie_insert(data: { title: $title, rating: $rating, note: $note, seenAt: $seenAt })
+}
+
+mutation AddMovieTwice($id: UUID!, $title: String!) @auth(level: PUBLIC) {
+  first: movie_insert(data: { id: $id, title: $title })
+  second: movie_insert(data: { id: $id, title: $title })
+}

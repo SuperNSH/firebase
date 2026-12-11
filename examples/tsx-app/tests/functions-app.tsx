@@ -1,7 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import { demoOptions, initializeApp } from "nsh-firebase/core";
-import { Functions } from "nsh-firebase/functions";
-import type { FunctionsError as WireError } from "nsh-firebase/functions";
+import { connectFunctionsEmulator, Functions, getFunctions, httpsCallable } from "nsh-firebase/functions";
+import type { FunctionsError as WireError, HttpsCallableOptions, HttpsCallableStreamResult } from "nsh-firebase/functions";
 
 function functionsFor(): Functions {
   const app = initializeApp(demoOptions(), "functions-ui");
@@ -42,6 +42,66 @@ export function FunctionsExerciseApp() {
     })();
   };
 
+  const show = (name: string, work: () => Promise<unknown>) => {
+    void work().then(
+      (result) => line.set(`fn: ${name} ok ${JSON.stringify(result)}`),
+      (error) => line.set(`fn: ${name} err ${render(error as WireError)}`),
+    );
+  };
+
+  const slow = (options: HttpsCallableOptions) => httpsCallable(functionsFor(), "slow", options)();
+
+  const aborted = () => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 1000);
+    return slow({ signal: controller.signal });
+  };
+
+  const drain = async ({ data, stream }: HttpsCallableStreamResult) => {
+    const chunks: unknown[] = [];
+    for await (const chunk of stream) chunks.push(chunk);
+    return { chunks, data: await data };
+  };
+
+  const streamThen = async (stop: "break" | "abort") => {
+    const controller = new AbortController();
+    const count = httpsCallable(functionsFor(), "count");
+    const { data, stream } = await count.stream({ to: 3 }, { signal: controller.signal });
+    const chunks: unknown[] = [];
+    try {
+      for await (const chunk of stream) {
+        chunks.push(chunk);
+        if (stop === "break") break;
+        controller.abort();
+      }
+    } catch (error) {
+      chunks.push((error as WireError).code);
+    }
+    const ending = await data.catch((error: WireError) => error.code);
+    return { chunks, ending };
+  };
+
+  const urls = () => {
+    const app = initializeApp({ ...demoOptions(), projectId: "my-proj" }, "functions-urls");
+    const regional = getFunctions(app, "europe-west1");
+    const domain = getFunctions(app, "https://api.example.com/v1/");
+    const before = [getFunctions(app), regional, domain].map((functions) => functions.callableUrl("f"));
+    connectFunctionsEmulator(domain, "127.0.0.1", 5001);
+    const same = getFunctions(app, "europe-west1") === regional;
+    return [...before, domain.callableUrl("f"), same];
+  };
+
+  const liveChecks = async () => {
+    const functions = functionsFor();
+    const code = (error: WireError) => `${error.code} ${JSON.stringify(error.details)}`;
+    const failed = await functions.call("fail").then(String, code);
+    const late = await functions.call("slow", null, { timeout: 1500 }).then(String, code);
+    const counted = await drain(await httpsCallable(functions, "count").stream({ to: 3 }));
+    const refused = await drain(await httpsCallable(functions, "count").stream({ to: -1 })).then(String, code);
+    const whole = await drain(functions.stream("sum", { a: 2, b: 3 }));
+    return { failed, late, counted, refused, whole };
+  };
+
   const runSandbox = () => {
     void (async () => {
       try {
@@ -80,6 +140,17 @@ export function FunctionsExerciseApp() {
       {button("fn-missing", "fn missing", () => run("missing"))}
       {button("fn-details", "fn details", () => run("details"))}
       {button("fn-legacy", "fn legacy", () => run("legacy"))}
+      {button("fn-slow", "fn slow", () => show("slow", () => slow({})))}
+      {button("fn-timeout", "fn timeout", () => show("timeout", () => slow({ timeout: 2000 })))}
+      {button("fn-abort", "fn abort", () => show("abort", aborted))}
+      {button("fn-count", "fn count", () =>
+        show("count", async () => drain(await httpsCallable(functionsFor(), "count").stream({ to: 3 }))))}
+      {button("fn-silent", "fn silent", () =>
+        show("silent", async () => drain(await httpsCallable(functionsFor(), "count", { timeout: 2000 }).stream())))}
+      {button("fn-break", "fn break", () => show("break", () => streamThen("break")))}
+      {button("fn-stream-abort", "fn stream abort", () => show("stream-abort", () => streamThen("abort")))}
+      {button("fn-urls", "fn urls", () => show("urls", async () => urls()))}
+      {button("fn-live", "fn live", () => show("live", liveChecks))}
       {button("fn-sandbox", "fn sandbox", runSandbox)}
     </View>
   );

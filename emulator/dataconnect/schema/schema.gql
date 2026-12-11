@@ -1,0 +1,6 @@
+type Movie @table {
+  title: String!
+  rating: Float
+  note: Any
+  seenAt: Timestamp
+}

@@ -1,0 +1,133 @@
+[
+  {
+    "name": "messages then a result",
+    "status": 200,
+    "chunks": [
+      "data: {\"message\":{\"n\":1}}\n\n",
+      "data: {\"message\":{\"n\":2}}\n\ndata: {\"result\":{\"total\":2}}\n\n"
+    ],
+    "messages": [
+      {
+        "n": 1
+      },
+      {
+        "n": 2
+      }
+    ],
+    "result": {
+      "total": 2
+    }
+  },
+  {
+    "name": "a line split across chunks and lines ended by CRLF",
+    "status": 200,
+    "chunks": [
+      "da",
+      "ta: {\"mess",
+      "age\":\"é\"}\r\n\r",
+      "\n: heartbeat\r\ndata: {\"result\":1}"
+    ],
+    "messages": [
+      "é"
+    ],
+    "result": 1
+  },
+  {
+    "name": "a message is decoded",
+    "status": 200,
+    "chunks": [
+      "data: {\"message\":{\"@type\":\"type.googleapis.com/google.protobuf.Int64Value\",\"value\":\"5\"}}\n\ndata: {\"result\":null}\n\n"
+    ],
+    "messages": [
+      5
+    ],
+    "result": null
+  },
+  {
+    "name": "a line that is not JSON is skipped",
+    "status": 200,
+    "chunks": [
+      "data: oops\n\ndata: {\"result\":true}\n\n"
+    ],
+    "messages": [],
+    "result": true
+  },
+  {
+    "name": "nothing after the result counts",
+    "status": 200,
+    "chunks": [
+      "data: {\"result\":1}\n\ndata: {\"message\":2}\n\n"
+    ],
+    "messages": [],
+    "result": 1
+  },
+  {
+    "name": "an error ends the stream after its messages",
+    "status": 200,
+    "chunks": [
+      "data: {\"message\":1}\n\n",
+      "data: {\"error\":{\"status\":\"NOT_FOUND\",\"message\":\"gone\",\"details\":[1]}}\n\n"
+    ],
+    "messages": [
+      1
+    ],
+    "error": {
+      "code": "functions/not-found",
+      "message": "gone",
+      "details": [
+        1
+      ]
+    }
+  },
+  {
+    "name": "a stream that stops early",
+    "status": 200,
+    "chunks": [
+      "data: {\"message\":1}\n\n"
+    ],
+    "messages": [
+      1
+    ],
+    "error": {
+      "code": "functions/internal",
+      "message": "The stream ended without a result.",
+      "details": null
+    }
+  },
+  {
+    "name": "a function that does not stream",
+    "status": 200,
+    "chunks": [
+      "{\"result\":",
+      "{\"sum\":3}}"
+    ],
+    "messages": [],
+    "result": {
+      "sum": 3
+    }
+  },
+  {
+    "name": "a refused call",
+    "status": 403,
+    "chunks": [
+      "{\"error\":{\"status\":\"PERMISSION_DENIED\",\"message\":\"no\"}}"
+    ],
+    "messages": [],
+    "error": {
+      "code": "functions/permission-denied",
+      "message": "no [403]",
+      "details": null
+    }
+  },
+  {
+    "name": "an error status without a body",
+    "status": 404,
+    "chunks": [],
+    "messages": [],
+    "error": {
+      "code": "functions/not-found",
+      "message": "not-found [404]",
+      "details": null
+    }
+  }
+]

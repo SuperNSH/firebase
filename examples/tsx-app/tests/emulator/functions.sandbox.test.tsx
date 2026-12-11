@@ -22,4 +22,18 @@ describe("functions sandbox", () => {
       requests.map((request) => request.url.slice(BASE.length + 1)),
     ).toEqual(["ping", "add", "missing"]);
   });
+
+  test("error details, a timeout and streams come over the live emulator", async () => {
+    const app: App = await open(ENTRY, { network: "live" });
+    await app.press("id:fn-live");
+    await app.waitFor("text:/^fn: live /", { timeout: 60000 });
+    const live = {
+      failed: 'functions/failed-precondition {"quota":9}',
+      late: "functions/deadline-exceeded null",
+      counted: { chunks: [{ n: 1 }, { n: 2 }, { n: 3 }], data: { total: 3 } },
+      refused: 'functions/out-of-range {"to":-1}',
+      whole: { chunks: [], data: { sum: 5 } },
+    };
+    expect(app.texts()[0]).toBe(`fn: live ok ${JSON.stringify(live)}`);
+  });
 });

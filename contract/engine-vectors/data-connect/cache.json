@@ -1,0 +1,262 @@
+[
+  {
+    "name": "a query that was never answered is a miss",
+    "steps": [
+      {
+        "read": "Movie",
+        "data": null
+      }
+    ]
+  },
+  {
+    "name": "an answer is read back as it came",
+    "steps": [
+      {
+        "write": "Movie",
+        "data": {
+          "movie": {
+            "id": "1",
+            "title": "Alien",
+            "tags": [
+              "a",
+              "b"
+            ],
+            "cast": [
+              {
+                "name": "Ripley"
+              },
+              {
+                "name": "Ash"
+              }
+            ],
+            "none": null,
+            "empty": []
+          }
+        },
+        "extensions": {
+          "ttl": 600
+        }
+      },
+      {
+        "read": "Movie",
+        "data": {
+          "movie": {
+            "id": "1",
+            "title": "Alien",
+            "tags": [
+              "a",
+              "b"
+            ],
+            "cast": [
+              {
+                "name": "Ripley"
+              },
+              {
+                "name": "Ash"
+              }
+            ],
+            "none": null,
+            "empty": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "an entity changed by one query changes in the others",
+    "steps": [
+      {
+        "write": "Movie",
+        "data": {
+          "movie": {
+            "id": "1",
+            "title": "Alien"
+          }
+        },
+        "extensions": {
+          "dataConnect": [
+            {
+              "path": [
+                "movie"
+              ],
+              "entityId": "m1"
+            }
+          ],
+          "ttl": 600
+        }
+      },
+      {
+        "write": "List",
+        "data": {
+          "movies": [
+            {
+              "id": "0",
+              "title": "Heat"
+            },
+            {
+              "id": "1",
+              "title": "Aliens"
+            }
+          ]
+        },
+        "extensions": {
+          "dataConnect": [
+            {
+              "path": [
+                "movies"
+              ],
+              "entityIds": [
+                "m0",
+                "m1"
+              ]
+            }
+          ],
+          "ttl": 600
+        }
+      },
+      {
+        "read": "Movie",
+        "data": {
+          "movie": {
+            "id": "1",
+            "title": "Aliens"
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "a query keeps only the fields it asked for",
+    "steps": [
+      {
+        "write": "Movie",
+        "data": {
+          "movie": {
+            "id": "1",
+            "title": "Alien",
+            "year": 1979
+          }
+        },
+        "extensions": {
+          "dataConnect": [
+            {
+              "path": [
+                "movie"
+              ],
+              "entityId": "m1"
+            }
+          ],
+          "ttl": 600
+        }
+      },
+      {
+        "write": "List",
+        "data": {
+          "movies": [
+            {
+              "id": "1",
+              "title": "Alien"
+            }
+          ]
+        },
+        "extensions": {
+          "dataConnect": [
+            {
+              "path": [
+                "movies",
+                0
+              ],
+              "entityId": "m1"
+            }
+          ],
+          "ttl": 600
+        }
+      },
+      {
+        "read": "List",
+        "data": {
+          "movies": [
+            {
+              "id": "1",
+              "title": "Alien"
+            }
+          ]
+        }
+      },
+      {
+        "read": "Movie",
+        "data": {
+          "movie": {
+            "id": "1",
+            "title": "Alien",
+            "year": 1979
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "an entity inside an entity",
+    "steps": [
+      {
+        "write": "Movie",
+        "data": {
+          "movie": {
+            "title": "Alien",
+            "by": {
+              "name": "Scott"
+            }
+          }
+        },
+        "extensions": {
+          "dataConnect": [
+            {
+              "path": [
+                "movie"
+              ],
+              "entityId": "m1"
+            },
+            {
+              "path": [
+                "movie",
+                "by"
+              ],
+              "entityId": "p1"
+            }
+          ],
+          "ttl": 600
+        }
+      },
+      {
+        "write": "Person",
+        "data": {
+          "person": {
+            "name": "R. Scott"
+          }
+        },
+        "extensions": {
+          "dataConnect": [
+            {
+              "path": [
+                "person"
+              ],
+              "entityId": "p1"
+            }
+          ],
+          "ttl": 600
+        }
+      },
+      {
+        "read": "Movie",
+        "data": {
+          "movie": {
+            "title": "Alien",
+            "by": {
+              "name": "R. Scott"
+            }
+          }
+        }
+      }
+    ]
+  }
+]

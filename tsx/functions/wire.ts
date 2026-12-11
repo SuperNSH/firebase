@@ -1,10 +1,12 @@
-import { FirebaseError } from "../core/error";
+import { CODES, type FirebaseError, toFirebaseError } from "../core/error";
+import { FunctionsError } from "./error";
+import { decode } from "./serializer";
 
 export const DEFAULT_REGION = "us-central1";
 
 export const FUNCTIONS_EMULATOR_PORT = 15001;
 
-export const NATIVE_CALL = "firebase.functions.call";
+export const DEFAULT_TIMEOUT_MS = 70_000;
 
 export const OK = "functions/ok";
 export const CANCELLED = "functions/cancelled";
@@ -23,6 +25,32 @@ export const UNIMPLEMENTED = "functions/unimplemented";
 export const INTERNAL = "functions/internal";
 export const UNAVAILABLE = "functions/unavailable";
 export const DATA_LOSS = "functions/data-loss";
+export const UNSUPPORTED_TYPE = "functions/unsupported-type";
+export const FAILED_TO_PARSE_WRAPPED_NUMBER = "functions/failed-to-parse-wrapped-number";
+
+export const HttpsErrorCode = {
+  OK,
+  CANCELLED,
+  UNKNOWN,
+  INVALID_ARGUMENT,
+  DEADLINE_EXCEEDED,
+  NOT_FOUND,
+  ALREADY_EXISTS,
+  PERMISSION_DENIED,
+  UNAUTHENTICATED,
+  RESOURCE_EXHAUSTED,
+  FAILED_PRECONDITION,
+  ABORTED,
+  OUT_OF_RANGE,
+  UNIMPLEMENTED,
+  INTERNAL,
+  UNAVAILABLE,
+  DATA_LOSS,
+  UNSUPPORTED_TYPE,
+  FAILED_TO_PARSE_WRAPPED_NUMBER,
+} as const;
+
+export type HttpsErrorCode = (typeof HttpsErrorCode)[keyof typeof HttpsErrorCode];
 
 export interface FunctionsEmulatorEndpoint {
   host?: string;
@@ -31,12 +59,18 @@ export interface FunctionsEmulatorEndpoint {
 
 export interface FunctionsConfig {
   region?: string;
+  customDomain?: string;
   emulator?: FunctionsEmulatorEndpoint | null;
 }
 
-export function defaultFunctionsConfig(): Required<Pick<FunctionsConfig, "region">> &
-  FunctionsConfig {
-  return { region: DEFAULT_REGION, emulator: { port: FUNCTIONS_EMULATOR_PORT } };
+export function defaultFunctionsConfig(): FunctionsConfig & { region: string } {
+  return { region: DEFAULT_REGION };
+}
+
+export function regionOrCustomDomain(value: string | undefined): FunctionsConfig {
+  if (!value) return {};
+  if (!/^https?:\/\//i.test(value)) return { region: value };
+  return { customDomain: value.replace(/\/+$/, "") };
 }
 
 export function callableUrl(
@@ -49,17 +83,13 @@ export function callableUrl(
   if (emulator) {
     return `http://${emulator.host ?? "127.0.0.1"}:${emulator.port}/${projectId}/${region}/${name}`;
   }
-  return `https://${region}-${projectId}.cloudfunctions.net/${name}`;
+  return `${config.customDomain ?? `https://${region}-${projectId}.cloudfunctions.net`}/${name}`;
 }
 
-export class FunctionsError extends FirebaseError {
-  readonly details: unknown;
+const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|\[::1\])([:/]|$)/i;
 
-  constructor(code: string, message: string, details?: unknown) {
-    super(code, message);
-    this.name = "FunctionsError";
-    this.details = details ?? null;
-  }
+export function keepsTokensPrivate(url: string): boolean {
+  return /^https:\/\//i.test(url) || LOOPBACK.test(url);
 }
 
 const CLIENT_BY_CANONICAL: Record<string, string> = {
@@ -117,6 +147,7 @@ export function errorForResponse(status: number, body: unknown): FunctionsError 
   let code = clientCodeForStatus(status);
   let description = code;
   let details: unknown;
+  const suffix = status === 0 ? "" : ` [${status}]`;
   const error = (body as { error?: unknown } | null)?.error;
   if (error && typeof error === "object") {
     const wire = error as { status?: unknown; message?: unknown; details?: unknown };
@@ -126,7 +157,7 @@ export function errorForResponse(status: number, body: unknown): FunctionsError 
       if (!mapped) {
         return new FunctionsError(
           INTERNAL,
-          `Unknown backend error status: ${canonical} [${status}]`,
+          `Unknown backend error status: ${canonical}${suffix}`,
         );
       }
       code = mapped;
@@ -136,11 +167,11 @@ export function errorForResponse(status: number, body: unknown): FunctionsError 
       description = wire.message;
     }
     if (wire.details !== undefined) {
-      details = wire.details;
+      details = decode(wire.details);
     }
   }
   if (code === "ok") return null;
-  return new FunctionsError(`functions/${code}`, `${description} [${status}]`, details);
+  return new FunctionsError(`functions/${code}`, `${description}${suffix}`, details);
 }
 
 export function resultFromResponse(status: number, text: string): unknown {
@@ -156,8 +187,16 @@ export function resultFromResponse(status: number, text: string): unknown {
   }
   if (typeof body === "object") {
     const record = body as Record<string, unknown>;
-    if ("data" in record) return record.data;
-    if ("result" in record) return record.result;
+    if ("data" in record) return decode(record.data);
+    if ("result" in record) return decode(record.result);
   }
   throw new FunctionsError(INTERNAL, "Response is missing data field.");
+}
+
+export function callableError(thrown: unknown): FirebaseError {
+  const error = toFirebaseError(thrown);
+  if (error instanceof FunctionsError) return error;
+  if (error.code === CODES.timeout) return new FunctionsError(DEADLINE_EXCEEDED, "the function did not answer in time");
+  if (error.code === CODES.cancelled) return new FunctionsError(CANCELLED, "the call was cancelled");
+  return error;
 }

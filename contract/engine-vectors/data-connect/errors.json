@@ -1,0 +1,93 @@
+[
+  {
+    "status": 401,
+    "body": {
+      "error": {
+        "message": "who?"
+      }
+    },
+    "code": "data-connect/unauthorized",
+    "message": "who?"
+  },
+  {
+    "status": 400,
+    "body": {
+      "error": {
+        "code": 16,
+        "message": "expired"
+      }
+    },
+    "code": "data-connect/unauthorized",
+    "message": "expired"
+  },
+  {
+    "status": 400,
+    "body": {
+      "error": {
+        "status": "UNAUTHENTICATED"
+      }
+    },
+    "code": "data-connect/unauthorized",
+    "message": "the server refused the operation"
+  },
+  {
+    "status": 404,
+    "body": {
+      "message": "no such operation"
+    },
+    "code": "data-connect/other",
+    "message": "no such operation"
+  },
+  {
+    "status": 500,
+    "body": "a page of HTML",
+    "code": "data-connect/other",
+    "message": "the server refused the operation"
+  },
+  {
+    "status": 200,
+    "body": "a page of HTML",
+    "code": "data-connect/other",
+    "message": "the server's answer is not a JSON object"
+  },
+  {
+    "status": 200,
+    "body": {
+      "data": {
+        "thing": null
+      },
+      "errors": [
+        {
+          "message": "taken",
+          "path": [
+            "things",
+            0,
+            "id"
+          ]
+        },
+        {}
+      ]
+    },
+    "code": "data-connect/partial-error",
+    "message": "the operation failed, at least in part",
+    "response": {
+      "data": {
+        "thing": null
+      },
+      "errors": [
+        {
+          "message": "taken",
+          "path": [
+            "things",
+            0,
+            "id"
+          ]
+        },
+        {
+          "message": "unknown error",
+          "path": []
+        }
+      ]
+    }
+  }
+]

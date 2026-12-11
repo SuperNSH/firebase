@@ -1,35 +1,44 @@
-import { CODES, FirebaseError, getApp } from "../core";
-import type { FirebaseApp } from "../core";
-
-export interface ConnectorConfig {
-  connector: string;
-  location: string;
-  service: string;
-}
-
-async function unavailable(): Promise<never> {
-  throw new FirebaseError(
-    CODES.unavailable,
-    "Firebase Data Connect is not implemented in nsh-firebase yet",
-    "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-  );
-}
-
-export class DataConnect {
-  constructor(
-    readonly app: FirebaseApp,
-    readonly config: ConnectorConfig,
-  ) {}
-
-  executeQuery(_operation: string, _variables?: unknown): Promise<never> {
-    return unavailable();
-  }
-
-  executeMutation(_operation: string, _variables?: unknown): Promise<never> {
-    return unavailable();
-  }
-}
-
-export function getDataConnect(config: ConnectorConfig, app: FirebaseApp = getApp()): DataConnect {
-  return new DataConnect(app, config);
-}
+export {
+  CallerSDKType,
+  connectDataConnectEmulator,
+  DataSource,
+  FirebaseDataConnect,
+  getDataConnect,
+  MutationRef,
+  OperationRef,
+  QueryRef,
+  type ConnectorConfig,
+  type DataConnectSettings,
+  type EmulatorSettings,
+  type OperationResult,
+  type OperationSettings,
+  type QueryObserver,
+  type QueryOptions,
+  type QueryResult,
+} from "./data-connect";
+export { CacheStorage, QueryFetchPolicy, type CacheSettings } from "./cache";
+export {
+  DataConnectError,
+  DataConnectErrorCode,
+  DataConnectOperationError,
+  type DataConnectFieldPathSegment,
+  type DataConnectListIndexPathSegment,
+  type DataConnectOperationFailureResponse,
+  type DataConnectOperationFailureResponseErrorInfo,
+} from "./error";
+export type { SocketOpener, StreamSocket } from "./stream";
+export {
+  AnyValue,
+  defaultSerializer,
+  emptySerializer,
+  listDeserializer,
+  listSerializer,
+  nativeFromJson,
+  nativeToJson,
+  Optional,
+  OptionalState,
+  Timestamp,
+  type Deserializer,
+  type NativeTypes,
+  type Serializer,
+} from "./values";
