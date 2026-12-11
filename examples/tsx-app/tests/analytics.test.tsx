@@ -232,6 +232,7 @@ describe("analytics", () => {
     await app.press("id:flush");
     await app.waitFor("text:flush ok");
     expect(hits).toBe(1);
+    expect(analyticsCalls(app)).toEqual([]);
     expect(app.host.posts()).toEqual([]);
   });
 
@@ -257,7 +258,6 @@ describe("analytics", () => {
       host: {
         handlers: {
           "firebase.analytics.logEvent": () => "logged",
-          "firebase.analytics.setDebugViewEnabled": () => "on",
           "firebase.analytics.setConsent": () => "ok",
         },
       },
@@ -270,22 +270,18 @@ describe("analytics", () => {
     await app.waitFor("text:debug view: on (pure tier: no-op)");
     await app.press("id:deny");
     await app.waitFor("text:consent denied");
-    expect(app.host.posts()).toEqual([
+    await app.waitUntil(() => analyticsCalls(app).length === 2);
+    expect(analyticsCalls(app)).toEqual([
       {
         name: "firebase.analytics.logEvent",
         data: { name: "level_up", params: { difficulty: "hard" } },
       },
-      { name: "firebase.analytics.setDebugViewEnabled", data: { enabled: true } },
       {
         name: "firebase.analytics.setConsent",
-        data: {
-          analyticsStorage: "denied",
-          adStorage: "denied",
-          adUserData: null,
-          adPersonalization: null,
-        },
+        data: { analyticsStorage: "denied", adStorage: "denied" },
       },
     ]);
+    expect(app.host.posts()).toEqual([]);
     expect(app.texts()).toContain("pending 0 dropped 0");
   });
 
@@ -303,6 +299,10 @@ describe("analytics", () => {
     await app.waitFor("text:/^logged reserved: core\\/invalid-argument/");
   });
 });
+
+function analyticsCalls(app: App) {
+  return app.host.calls().filter((call) => call.name.startsWith("firebase.analytics."));
+}
 
 function sentTextOf(app: App): string {
   return app.texts().find((text) => text.startsWith("sent: ")) ?? "sent: none";

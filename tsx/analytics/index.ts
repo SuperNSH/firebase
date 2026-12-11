@@ -1,21 +1,13 @@
-export {
-  getAnalytics,
-  NativeAnalytics,
-  QueuedAnalytics,
-  RecordingTransport,
-  UnavailableAnalytics,
-  InMemoryKeyValueStorage,
-  ensureClientId,
-  NEEDS_NATIVE_TIER_OR_TRANSPORT,
-  CLIENT_ID_KEY,
-  NATIVE_LOG_EVENT,
-  NATIVE_SET_USER_PROPERTY,
-  NATIVE_SET_USER_ID,
-  NATIVE_LOG_SCREEN_VIEW,
-  NATIVE_SET_CONSENT,
-  NATIVE_SET_DEBUG_VIEW,
-} from "./client";
-export type { Analytics } from "./client";
+export { SDK_VERSION } from "../core/version";
+export { getAnalytics, initializeAnalytics, isSupported } from "./client";
+export * from "./events";
+export * from "./functions";
+export { NativeAnalytics } from "./native";
+export type { Analytics, OnDeviceConversionKind } from "./native";
+export { FirebaseAnalyticsObserver } from "./observer";
+export type { AnalyticsObserverOptions } from "./observer";
+export { QueuedAnalytics, RecordingTransport } from "./queue";
+export { CLIENT_ID_KEY, InMemoryKeyValueStorage, ensureClientId } from "./storage";
 export {
   CollectorTransport,
   InMemoryTransport,
@@ -39,8 +31,11 @@ export type {
   AnalyticsConfig,
   AnalyticsEvent,
   AnalyticsKeyValueStorage,
+  AnalyticsStorage,
   Batch,
   Consent,
   ConsentStatus,
+  EventParams,
   Transport,
+  UserPropertyValue,
 } from "./types";

@@ -33,6 +33,8 @@ const RESERVED_EVENT_NAMES: readonly string[] = [
   "user_engagement",
 ];
 
+const MAX_USER_PROPERTY_NAME = 24;
+
 const RESERVED_EVENT_NAME_PREFIXES = ["firebase_", "google_", "ga_"] as const;
 
 function isValidIdentifier(name: string): boolean {
@@ -87,7 +89,9 @@ export function validateParams(
         `logEvent: invalid param name '${key}'. Names must start with an alphabetic character and contain 1 to 40 alphanumeric characters or underscores`,
       );
     }
-    if (!isPrimitive(value)) {
+    if (key === "items") {
+      validateItems(value);
+    } else if (!isPrimitive(value)) {
       throw invalid(
         `logEvent: the param '${key}' must be a string, number or boolean`,
       );
@@ -95,20 +99,31 @@ export function validateParams(
   }
 }
 
+function isItem(value: unknown): boolean {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return Object.entries(value).every(([key, field]) => isValidIdentifier(key) && isPrimitive(field));
+}
+
+function validateItems(value: unknown): void {
+  if (!Array.isArray(value) || !value.every(isItem)) {
+    throw invalid("logEvent: the param 'items' must be a list of objects of strings, numbers and booleans");
+  }
+}
+
 export function validateUserProperty(key: string, value: unknown): void {
-  if (key.startsWith("google_")) {
+  if (key.startsWith("google_") || key.startsWith("firebase_")) {
     throw invalid(
       `setUserProperty: the property name '${key}' uses a reserved prefix and can not be used`,
     );
   }
-  if (!isValidIdentifier(key)) {
+  if (!isValidIdentifier(key) || key.length > MAX_USER_PROPERTY_NAME) {
     throw invalid(
-      `setUserProperty: invalid property name '${key}'. Names must start with an alphabetic character and contain 1 to 40 alphanumeric characters or underscores`,
+      `setUserProperty: invalid property name '${key}'. Names must start with an alphabetic character and contain 1 to ${MAX_USER_PROPERTY_NAME} alphanumeric characters or underscores`,
     );
   }
-  if (!isPrimitive(value)) {
+  if (value !== null && !isPrimitive(value)) {
     throw invalid(
-      `setUserProperty: the value of '${key}' must be a string, number or boolean`,
+      `setUserProperty: the value of '${key}' must be a string, number, boolean or null`,
     );
   }
 }
