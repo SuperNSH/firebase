@@ -113,7 +113,7 @@ async fn send_unsent_reports_carries_no_args() {
     crashlytics.send_unsent_reports().await.unwrap();
     assert_eq!(
         calls(&channel),
-        vec![(wire::SEND_UNSENT_REPORTS.to_owned(), JsonValue::Null)]
+        vec![(wire::SEND_UNSENT_REPORTS.to_owned(), json!({}))]
     );
 }
 
@@ -215,7 +215,7 @@ async fn did_crash_reads_the_flag_both_ways() {
     assert!(crashlytics.did_crash_on_previous_execution().await.unwrap());
     let (crashlytics, _channel) = stub(&[answered(wire::DID_CRASH, json!({ "crashed": false }))]);
     assert!(!crashlytics.did_crash_on_previous_execution().await.unwrap());
-    assert_eq!(calls(&channel)[0].1, JsonValue::Null);
+    assert_eq!(calls(&channel)[0].1, json!({}));
 }
 
 #[tokio::test]
@@ -226,7 +226,7 @@ async fn a_reply_without_the_flag_is_a_host_error_not_a_false() {
         .await
         .unwrap_err();
     assert_eq!(error.code, HOST_ERROR, "{error}");
-    assert!(error.message.contains("crashed flag"), "{error}");
+    assert!(error.message.contains(wire::DID_CRASH), "{error}");
     assert_eq!(calls(&channel).len(), 1);
 }
 
@@ -301,4 +301,34 @@ async fn the_pure_tier_still_validates_its_arguments_first() {
         .await
         .unwrap_err();
     assert_eq!(error.code, INVALID_ARGUMENT, "{error}");
+}
+
+#[tokio::test]
+async fn a_host_from_before_a_call_existed_is_unavailable() {
+    let (crashlytics, _channel) = stub(&[rejected(
+        "firebase.crashlytics.crash",
+        "ERR_NSH_HOST_ERROR",
+        "the host handles no `firebase.crashlytics.crash`",
+    )]);
+    let error = crashlytics.crash().await.unwrap_err();
+    assert_eq!(error.code, UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn the_unavailable_code_is_the_shared_one() {
+    let error = pure().crash().await.unwrap_err();
+    assert_eq!(error.code, "core/unavailable");
+}
+
+#[tokio::test]
+async fn captured_work_records_its_error_and_still_fails() {
+    let (crashlytics, channel) = stub(&[]);
+    let failed: Result<(), &str> = crashlytics.capture_errors(async { Err("boom") }).await;
+    assert_eq!(failed, Err("boom"));
+    let fine: Result<i32, &str> = crashlytics.capture_errors(async { Ok(1) }).await;
+    assert_eq!(fine, Ok(1));
+    assert_eq!(
+        calls(&channel),
+        vec![(wire::RECORD_ERROR.to_owned(), json!({ "message": "boom" }))]
+    );
 }
