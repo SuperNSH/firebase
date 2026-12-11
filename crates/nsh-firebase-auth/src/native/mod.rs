@@ -13,7 +13,7 @@ use nsh_core::prelude::{spawn, timer, try_os};
 use nsh_firebase_core::{
     FirebaseError, WireCall, call, default_host,
     error::{CANCELLED, TIMEOUT, UNAVAILABLE},
-    lock,
+    is_native_supported, lock,
     logging::{LogLevel, log},
     wire_gen::{
         AuthAppleSignIn, AuthAppleSignInArgs, AuthAppleSignInReply, AuthGameCenter,
@@ -228,7 +228,13 @@ impl KeyValueStore for SecureStore {
     }
 }
 
-fn server_client_id(provider: &FederatedAuthProvider) -> Result<String, FirebaseError> {
+async fn server_client_id(
+    provider: &FederatedAuthProvider,
+    call: &str,
+) -> Result<String, FirebaseError> {
+    if !is_native_supported(call).await {
+        return Err(cannot_show(provider.provider_id()));
+    }
     provider
         .custom_parameters()
         .get("client_id")
@@ -270,7 +276,7 @@ pub(crate) async fn provider_credential(
         }
         GoogleAuthProvider::PROVIDER_ID => {
             let args = AuthGoogleSignInArgs {
-                server_client_id: server_client_id(provider)?,
+                server_client_id: server_client_id(provider, AuthGoogleSignIn::NAME).await?,
                 nonce: None,
             };
             let reply = google_sign_in(&args).await?;
@@ -279,24 +285,28 @@ pub(crate) async fn provider_credential(
         }
         PlayGamesAuthProvider::PROVIDER_ID => {
             let args = AuthPlayGamesArgs {
-                server_client_id: server_client_id(provider)?,
+                server_client_id: server_client_id(provider, AuthPlayGames::NAME).await?,
             };
             let reply = play_games_sign_in(&args).await?;
             let credential = PlayGamesAuthProvider::credential(&reply.server_auth_code);
             Ok(AuthCredential::OAuth(credential))
         }
-        other => Err(FirebaseError::new(
-            UNAVAILABLE,
-            format!("this build cannot show the {other} sign-in"),
-        )),
+        other => Err(cannot_show(other)),
     }
+}
+
+fn cannot_show(provider_id: &str) -> FirebaseError {
+    FirebaseError::new(
+        UNAVAILABLE,
+        format!("this build cannot show the {provider_id} sign-in"),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use std::{collections::BTreeMap, future::ready, sync::Arc};
 
-    use nsh_firebase_core::{FirebaseHost, host::HostCallFuture, set_default_host};
+    use nsh_firebase_core::{Capabilities, FirebaseHost, host::HostCallFuture, set_default_host};
     use serde_json::{Value as JsonValue, json};
 
     use super::*;
@@ -321,6 +331,14 @@ mod tests {
         fn post(&self, _name: &str, _args: JsonValue) -> Result<(), FirebaseError> {
             Ok(())
         }
+
+        fn capabilities(&self) -> Option<Capabilities> {
+            Some(Capabilities {
+                features: vec!["auth-ui".to_owned()],
+                configured: true,
+                ..Capabilities::default()
+            })
+        }
     }
 
     async fn oauth(provider: &FederatedAuthProvider) -> OAuthCredential {
@@ -340,6 +358,9 @@ mod tests {
 
     #[tokio::test]
     async fn native_sheets_become_provider_credentials() {
+        set_default_host(None);
+        let hostless = refusal(&GoogleAuthProvider::provider()).await;
+        assert_eq!(hostless, UNAVAILABLE);
         set_default_host(Some(Arc::new(Sheets) as Arc<dyn FirebaseHost>));
         let apple = oauth(&AppleAuthProvider::provider()).await;
         assert_eq!(apple.id_token.as_deref(), Some("apple-id-token"));

@@ -8,7 +8,7 @@ use std::{
 use futures_util::future::select;
 use nsh_firebase_auth::{KeyValueStore, native};
 use nsh_firebase_core::{
-    FirebaseError, FirebaseHost, host::HostCallFuture, lock, set_default_host,
+    Capabilities, FirebaseError, FirebaseHost, host::HostCallFuture, lock, set_default_host,
     wire_gen::AuthOpenSessionArgs,
 };
 use serde_json::{Value as JsonValue, json};
@@ -37,6 +37,14 @@ impl FirebaseHost for Host {
 
     fn post(&self, _name: &str, _args: JsonValue) -> Result<(), FirebaseError> {
         Ok(())
+    }
+
+    fn capabilities(&self) -> Option<Capabilities> {
+        Some(Capabilities {
+            features: vec!["session".to_owned(), "secure-store".to_owned()],
+            configured: true,
+            ..Capabilities::default()
+        })
     }
 }
 

@@ -152,6 +152,11 @@ function compareMaps(left: WireObject, right: WireObject): number {
 }
 
 export function compareValues(left: WireObject, right: WireObject): number {
+  const result = compareTyped(left, right);
+  return result === 0 ? 0 : result;
+}
+
+function compareTyped(left: WireObject, right: WireObject): number {
   const order = typeOrder(left);
   const types = sign(order - typeOrder(right));
   if (types !== 0) return types;

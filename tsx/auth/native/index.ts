@@ -1,4 +1,4 @@
-import { type CallOptions, CODES, FirebaseError, log, nativeCall, type WireCalls } from "../../core";
+import { type CallOptions, CODES, FirebaseError, isNativeSupported, log, nativeCall, type WireCalls } from "../../core";
 import { type AuthCredential, GameCenterAuthCredential, OAuthCredential } from "../credentials";
 import { authError } from "../error";
 import { type AuthProvider, FederatedAuthProvider } from "../providers";
@@ -112,7 +112,12 @@ export class SecureStore implements KeyValueStore {
   }
 }
 
-function serverClientId(provider: AuthProvider): string {
+function cannotShow(provider: AuthProvider): FirebaseError {
+  return new FirebaseError(CODES.unavailable, `this build cannot show the ${provider.providerId} sign-in`);
+}
+
+async function serverClientId(provider: AuthProvider, call: keyof WireCalls): Promise<string> {
+  if (!(await isNativeSupported(call))) throw cannotShow(provider);
   const id = provider instanceof FederatedAuthProvider ? provider.getCustomParameters().client_id : undefined;
   if (typeof id !== "string" || id === "") {
     throw authError("invalidArgument", `the ${provider.providerId} sign-in needs the client_id custom parameter`);
@@ -142,14 +147,18 @@ export async function nativeProviderCredential(provider: AuthProvider): Promise<
       });
     }
     case "google.com": {
-      const reply = await googleSignIn({ serverClientId: serverClientId(provider) });
+      const reply = await googleSignIn({
+        serverClientId: await serverClientId(provider, "firebase.auth.googleSignIn"),
+      });
       return new OAuthCredential("google.com", { idToken: reply.idToken });
     }
     case "playgames.google.com": {
-      const reply = await playGamesSignIn({ serverClientId: serverClientId(provider) });
+      const reply = await playGamesSignIn({
+        serverClientId: await serverClientId(provider, "firebase.auth.playGames"),
+      });
       return new OAuthCredential("playgames.google.com", { serverAuthCode: reply.serverAuthCode });
     }
     default:
-      throw new FirebaseError(CODES.unavailable, `this build cannot show the ${provider.providerId} sign-in`);
+      throw cannotShow(provider);
   }
 }
