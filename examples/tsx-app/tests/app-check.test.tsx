@@ -6,7 +6,7 @@ const EXCHANGE_URL =
   "http://127.0.0.1:19191/v1/projects/demo-nsh/apps/1:000000000000:web:demo-nsh:exchangeDebugToken?key=demo-nsh-fake-api-key";
 const REAL_URL =
   "https://firebaseappcheck.googleapis.com/v1/projects/demo-nsh/apps/1:000000000000:web:demo-nsh:exchangeDebugToken?key=demo-nsh-fake-api-key";
-const STORE_KEY = "nsh.firebase.app-check.[DEFAULT]";
+const STORE_KEY = "nsh.firebase.app-check.demo-nsh.1:000000000000:web:demo-nsh";
 const TOKEN = "demo-nsh-fake-debug-token";
 
 const ENTRY = "./app-check-app.tsx";
@@ -221,7 +221,8 @@ describe("app-check", () => {
     await app.waitFor("text:expires: host");
     await app.press("id:token-attested");
     await app.waitFor("text:token: native-attested-token");
-    expect(app.host.calls()).toEqual([
+    const calls = app.host.calls().filter(({ name }) => name !== "firebase.core.capabilities");
+    expect(calls).toEqual([
       { name: "firebase.appCheck.getToken", data: { debug: true } },
       { name: "firebase.appCheck.getToken", data: { debug: false } },
     ]);

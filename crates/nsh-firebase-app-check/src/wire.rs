@@ -1,12 +1,10 @@
 use nsh_core::platform::HttpRequest;
-use nsh_firebase_core::{FirebaseError, join_url};
-use serde_json::{Value as JsonValue, json};
+use nsh_firebase_core::{FirebaseError, FirebaseOptions, join_url};
+use serde_json::{Map, Value as JsonValue};
 
 use crate::error::invalid_response;
 
 pub const APP_CHECK_BASE: &str = "https://firebaseappcheck.googleapis.com/v1";
-
-const EXCHANGE_DEBUG_TOKEN: &str = "exchangeDebugToken";
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct TokenReply {
@@ -14,36 +12,46 @@ pub(crate) struct TokenReply {
     pub ttl_ms: u64,
 }
 
-pub(crate) fn exchange_debug_token_url(
-    base: &str,
-    project_id: &str,
-    app_id: &str,
-    api_key: &str,
-) -> String {
-    format!(
-        "{}?key={api_key}",
-        join_url(
-            base,
-            &format!("projects/{project_id}/apps/{app_id}:{EXCHANGE_DEBUG_TOKEN}")
-        )
-    )
+#[derive(Clone, Copy)]
+pub(crate) enum Claim<'a> {
+    Debug(&'a str),
+    ReCaptchaV3(&'a str),
+    ReCaptchaEnterprise(&'a str),
 }
 
-pub(crate) fn exchange_debug_token_request(
+impl<'a> Claim<'a> {
+    fn parts(self) -> (&'static str, &'static str, &'a str) {
+        match self {
+            Self::Debug(token) => ("exchangeDebugToken", "debug_token", token),
+            Self::ReCaptchaV3(token) => ("exchangeRecaptchaV3Token", "recaptcha_v3_token", token),
+            Self::ReCaptchaEnterprise(token) => (
+                "exchangeRecaptchaEnterpriseToken",
+                "recaptcha_enterprise_token",
+                token,
+            ),
+        }
+    }
+}
+
+pub(crate) fn exchange_request(
     base: &str,
-    api_key: &str,
-    project_id: &str,
-    app_id: &str,
-    debug_token: &str,
+    options: &FirebaseOptions,
+    claim: Claim<'_>,
+    limited_use: bool,
 ) -> HttpRequest {
-    let url = exchange_debug_token_url(base, project_id, app_id, api_key);
-    HttpRequest::post(
-        url,
-        json!({ "debug_token": debug_token })
-            .to_string()
-            .into_bytes(),
-    )
-    .header("Content-Type", "application/json")
+    let (method, field, token) = claim.parts();
+    let path = format!(
+        "projects/{}/apps/{}:{method}",
+        options.project_id, options.app_id
+    );
+    let url = format!("{}?key={}", join_url(base, &path), options.api_key);
+    let mut body = Map::new();
+    body.insert(field.to_owned(), token.into());
+    if limited_use {
+        body.insert("limited_use".to_owned(), true.into());
+    }
+    HttpRequest::post(url, JsonValue::Object(body).to_string().into_bytes())
+        .header("Content-Type", "application/json")
 }
 
 pub(crate) fn parse_token_reply(body: &str) -> Result<TokenReply, FirebaseError> {
@@ -84,40 +92,48 @@ mod tests {
     use super::*;
     use crate::error::INVALID_RESPONSE;
     use nsh_core::platform::HttpBody;
+    use serde_json::json;
 
     const BASE: &str = "https://firebaseappcheck.googleapis.com/v1";
 
-    #[test]
-    fn the_exchange_url_sits_under_the_base_with_the_api_key() {
-        assert_eq!(
-            exchange_debug_token_url(BASE, "demo-nsh", "1:000000000000:web:demo-nsh", "demo-key"),
-            "https://firebaseappcheck.googleapis.com/v1/projects/demo-nsh/apps/1:000000000000:web:demo-nsh:exchangeDebugToken?key=demo-key"
-        );
-        assert_eq!(
-            exchange_debug_token_url("http://127.0.0.1:19191/v1/", "p", "a", "k"),
-            "http://127.0.0.1:19191/v1/projects/p/apps/a:exchangeDebugToken?key=k"
-        );
-    }
-
-    #[test]
-    fn the_exchange_request_is_json_with_the_debug_token_and_no_attest_header() {
-        let request =
-            exchange_debug_token_request(BASE, "demo-key", "demo-nsh", "app-1", "secret-1");
+    fn request(base: &str, claim: Claim<'_>, limited_use: bool) -> (String, JsonValue) {
+        let request = exchange_request(base, &FirebaseOptions::demo(), claim, limited_use);
         assert_eq!(request.method, "POST");
-        assert_eq!(
-            request.url,
-            "https://firebaseappcheck.googleapis.com/v1/projects/demo-nsh/apps/app-1:exchangeDebugToken?key=demo-key"
-        );
         assert_eq!(
             request.headers,
             vec![("Content-Type".to_owned(), "application/json".to_owned())]
         );
-        let body = String::from_utf8(match request.body {
-            HttpBody::Bytes(bytes) => bytes,
-            _ => panic!("the exchange carries bytes"),
-        })
-        .unwrap();
-        assert_eq!(body, r#"{"debug_token":"secret-1"}"#);
+        let HttpBody::Bytes(body) = request.body else {
+            panic!("the exchange carries bytes");
+        };
+        (request.url, serde_json::from_slice(&body).unwrap())
+    }
+
+    #[test]
+    fn the_exchange_url_sits_under_the_base_with_the_api_key() {
+        let (url, _) = request(BASE, Claim::Debug("secret-1"), false);
+        assert_eq!(
+            url,
+            "https://firebaseappcheck.googleapis.com/v1/projects/demo-nsh/apps/1:000000000000:web:demo-nsh:exchangeDebugToken?key=demo-nsh-fake-api-key"
+        );
+        let (url, _) = request("http://127.0.0.1:19191/v1/", Claim::ReCaptchaV3("t"), false);
+        assert!(url.starts_with("http://127.0.0.1:19191/v1/projects/demo-nsh/apps/"));
+        assert!(url.contains(":exchangeRecaptchaV3Token?key="));
+        let (url, _) = request(BASE, Claim::ReCaptchaEnterprise("t"), false);
+        assert!(url.contains(":exchangeRecaptchaEnterpriseToken?key="));
+    }
+
+    #[test]
+    fn the_exchange_body_carries_its_claim_and_the_limited_use() {
+        let (_, body) = request(BASE, Claim::Debug("secret-1"), false);
+        assert_eq!(body, json!({ "debug_token": "secret-1" }));
+        let (_, body) = request(BASE, Claim::ReCaptchaV3("t"), false);
+        assert_eq!(body, json!({ "recaptcha_v3_token": "t" }));
+        let (_, body) = request(BASE, Claim::ReCaptchaEnterprise("t"), true);
+        assert_eq!(
+            body,
+            json!({ "recaptcha_enterprise_token": "t", "limited_use": true })
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-app-check"
-description = "Firebase App Check for Native Shell Rust apps: the debug-token exchange with ttl caching, and the native tier's firebase.appcheck.getToken routing"
+description = "Firebase App Check for Native Shell Rust apps: custom, debug, device attestation and reCAPTCHA providers, limited-use tokens, refresh before expiry and the token every product sends"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,9 +14,12 @@ include = ["/Cargo.toml", "/src/**"]
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
 serde_json = { workspace = true }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-tokio = { version = "1", features = ["rt", "macros"] }
+nsh-engine = { workspace = true }
+nsh-testing = { workspace = true }
+tokio = { version = "1", features = ["rt", "macros", "sync"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "=0.3.79"
