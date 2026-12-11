@@ -55,7 +55,9 @@ fn start(host: HostChannel) -> Headless {
     let mut config = EngineConfig::new(Root::of::<TokenApp>());
     config.clock = Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000));
     config.host = host;
-    Headless::start(config).unwrap()
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for("id:call").unwrap();
+    app
 }
 
 fn expect(host: HostChannel, line: &str) {

@@ -134,14 +134,17 @@ impl TokenHub {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::sync::Semaphore;
 
-    fn counted(calls: &Rc<Cell<u32>>) -> AuthTokenProvider {
+    fn counted(calls: &Rc<Cell<u32>>, gate: &Rc<Semaphore>) -> AuthTokenProvider {
         let calls = Rc::clone(calls);
+        let gate = Rc::clone(gate);
         Rc::new(move |forced| {
             calls.set(calls.get() + 1);
             let token = format!("token-{}-{forced}", calls.get());
+            let gate = Rc::clone(&gate);
             async move {
-                tokio::task::yield_now().await;
+                drop(gate.acquire().await);
                 Ok(Some(token))
             }
             .boxed_local()
@@ -152,11 +155,13 @@ mod tests {
     async fn callers_share_one_refresh_in_flight() {
         let hub = TokenHub::default();
         let calls = Rc::new(Cell::new(0));
-        hub.set_auth_provider(Some(counted(&calls)));
-        let (first, second, third) = tokio::join!(
+        let gate = Rc::new(Semaphore::new(0));
+        hub.set_auth_provider(Some(counted(&calls, &gate)));
+        let (first, second, third, ()) = tokio::join!(
             hub.auth_token(true),
             hub.auth_token(true),
-            hub.auth_token(false)
+            hub.auth_token(false),
+            async { gate.add_permits(1) }
         );
         assert_eq!(first.unwrap().as_deref(), Some("token-1-true"));
         assert_eq!(second.unwrap().as_deref(), Some("token-1-true"));
@@ -172,8 +177,12 @@ mod tests {
     async fn a_forced_refresh_never_joins_an_ordinary_one() {
         let hub = TokenHub::default();
         let calls = Rc::new(Cell::new(0));
-        hub.set_auth_provider(Some(counted(&calls)));
-        let (plain, forced) = tokio::join!(hub.auth_token(false), hub.auth_token(true));
+        let gate = Rc::new(Semaphore::new(0));
+        hub.set_auth_provider(Some(counted(&calls, &gate)));
+        let (plain, forced, ()) =
+            tokio::join!(hub.auth_token(false), hub.auth_token(true), async {
+                gate.add_permits(1);
+            });
         assert_eq!(plain.unwrap().as_deref(), Some("token-1-false"));
         assert_eq!(forced.unwrap().as_deref(), Some("token-2-true"));
     }
