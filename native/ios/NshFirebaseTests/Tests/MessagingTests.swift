@@ -17,7 +17,7 @@ final class MessagingTests: XCTestCase {
         Bridge.setSink(nil)
         Bridge.clientSpeaksProtocol2 = false
         MessagingCenter.shared.attachPush(nil)
-        MessagingTests.finished = []
+        MessagingTests.finished = [:]
     }
 
     nonisolated(unsafe) static var finished: [UInt64: UInt8] = [:]
