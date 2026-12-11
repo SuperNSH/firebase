@@ -11,7 +11,7 @@ export async function contractResults(entry: string, options: { platform?: Platf
 }
 
 export function mapsItsFailure(result: ContractResult): boolean {
-  return result.fireAndForget || result.code === null || result.code === CALL_VECTORS[result.name].errors[0].code;
+  return result.fireAndForget || result.code === CALL_VECTORS[result.name].errors[0].code;
 }
 
 export function contractSuite(
