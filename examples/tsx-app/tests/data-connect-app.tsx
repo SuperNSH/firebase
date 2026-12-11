@@ -25,7 +25,7 @@ async function roundTrip(): Promise<string> {
   const refused = await dataConnect.query("ListMoviesSignedIn").execute().then(String, code);
   const missing = await dataConnect.query("NoSuchQuery").execute().then(String, code);
   const id = `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0")}`;
-  const twice = await dataConnect.mutation("AddMovieTwice", { id, title: `${run}-twice` }).execute().then(String, code);
+  const twice = await dataConnect.mutation("AddMovieTwice", { id, title: `twice-${run}` }).execute().then(String, code);
   const live = await new Promise<number[]>((resolve, reject) => {
     const counts: number[] = [];
     const addSecond = async () => {

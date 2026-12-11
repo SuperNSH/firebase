@@ -31,7 +31,7 @@ async fn round_trip(dc: &FirebaseDataConnect, run: &str) -> Result<String, DataC
     let listed = list.execute().await?.data;
     let refused = dc.execute_query::<Value>("ListMoviesSignedIn", &()).await;
     let missing = dc.execute_query::<Value>("NoSuchQuery", &()).await;
-    let twice = json!({ "id": uuid(), "title": format!("{run}-twice") });
+    let twice = json!({ "id": uuid(), "title": format!("twice-{run}") });
     let twice = dc.execute_mutation::<Value>("AddMovieTwice", &twice).await;
     let (sender, mut counts) = tokio::sync::mpsc::unbounded_channel();
     let subscription = list.subscribe(move |result| {
