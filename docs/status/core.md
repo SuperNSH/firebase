@@ -26,6 +26,19 @@ A request ends with `core/timeout` after ten minutes unless it says otherwise, a
 
 Errors, log entries and the Rust `Debug` output hold no API key, token or URL query.
 
+## Parity with React Native Firebase
+
+| Name | State | Note |
+|---|---|---|
+| `initializeApp`, `getApp`, `getApps`, `deleteApp` | done | |
+| `SDK_VERSION`, `setLogLevel`, `onLog` | done | |
+| `FilePath` | done | Only `DOCUMENT_DIRECTORY`, the app's data directory. In Rust, `data_dir` and `cache_dir`. |
+| `getUtils` | excluded | No utils object: `isRunningInTestLab`, `playServicesAvailability` and `makePlayServicesAvailable` are functions of the package. |
+| `registerVersion` | excluded | React Native Firebase throws here too: the call exists for the web SDK. |
+| `metaGetAll`, `jsonGetAll` | excluded | They read React Native's Info.plist, AndroidManifest and firebase.json values, which no NSH product reads at run time. |
+| `preferencesGetAll`, `preferencesSetBool`, `preferencesSetString`, `preferencesClearAll` | excluded | React Native Firebase's own preference store. Use NSH's `Storage`. |
+| `setReactNativeAsyncStorage` | excluded | React Native only. |
+
 ## Limits
 
 - A Rust app that runs with no host and does not grant `firebase.*` in `capabilities.host` gets `core/access-denied` from a native call where TSX gives `core/unavailable`. NSH checks the grant first and gives Rust no way to ask whether there is a host.
