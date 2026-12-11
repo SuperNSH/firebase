@@ -2,105 +2,187 @@ import FirebaseCore
 import Foundation
 import NshFirebaseShim
 
-public struct BridgeError: Error, Sendable {
-    public let code: String
-    public let message: String
-
-    public init(_ code: String, _ message: String) {
-        self.code = code
-        self.message = message
-    }
-
-    public init(sdk error: Error?) {
-        let error = error as NSError?
-        self.init("core/host-error", "the Firebase SDK failed: \(error?.domain ?? "unknown") \(error?.code ?? 0)")
-    }
-}
-
-public typealias Reply = (Result<[String: Any], BridgeError>) -> Void
-public typealias Handler = @MainActor (_ args: [String: Any], _ reply: @escaping Reply) -> Void
-
 public enum Bridge {
     public typealias Complete = @convention(c) (UInt64, Bool, UnsafePointer<CChar>) -> Void
     public typealias Emit = @convention(c) (UnsafePointer<CChar>, UnsafePointer<CChar>) -> Void
+    public typealias Sink = (_ event: String, _ payload: [String: Any]) -> Void
 
+    @MainActor public static var isConfigured: () -> Bool = { FirebaseApp.app() != nil }
+    @MainActor public static var clientSpeaksProtocol2 = false
+
+    private struct Registration {
+        let handlers: Handlers
+        let beforeConfigure: (@MainActor () -> Void)?
+        let afterConfigure: (@MainActor () -> Void)?
+    }
+
+    private static let queueLimit = 100
     private static let lock = NSLock()
-    private static var handlers: [String: Handler] = Core.handlers
-    private static var registered: [String] = ["installations"]
+    private static var registrations: [FirebaseProduct: Registration] = [
+        .core: Registration(handlers: Core.handlers, beforeConfigure: nil, afterConfigure: nil),
+        .installations: Registration(
+            handlers: InstallationCalls.handlers, beforeConfigure: nil,
+            afterConfigure: { InstallationCalls.observe() }),
+    ]
     private static var complete: Complete?
-    private static var emitter: Emit?
+    private static var sink: Sink?
+    private static var queued: [(event: String, payload: [String: Any])] = []
 
     public static var products: [String] {
-        lock.withLock { registered }
+        registered(.product)
     }
 
-    public static func register(_ product: String, _ added: [String: Handler]) {
-        lock.withLock {
-            registered.append(product)
-            handlers.merge(added) { _, new in new }
+    public static var features: [String] {
+        registered(.feature)
+    }
+
+    public static var calls: Set<WireCall> {
+        lock.withLock { Set(registrations.values.flatMap(\.handlers.table.keys)) }
+    }
+
+    public static func calls(of product: FirebaseProduct) -> Set<WireCall> {
+        lock.withLock { Set(registrations[product]?.handlers.table.keys.map { $0 } ?? []) }
+    }
+
+    private static func registered(_ kind: FirebaseProduct.Kind) -> [String] {
+        lock.withLock { registrations.keys.filter { $0.kind == kind }.map(\.rawValue).sorted() }
+    }
+
+    public static func register(
+        _ product: FirebaseProduct, _ handlers: Handlers,
+        beforeConfigure: (@MainActor () -> Void)? = nil,
+        afterConfigure: (@MainActor () -> Void)? = nil
+    ) {
+        let added = lock.withLock {
+            guard registrations[product] == nil else { return false }
+            registrations[product] = Registration(
+                handlers: handlers, beforeConfigure: beforeConfigure, afterConfigure: afterConfigure)
+            return true
+        }
+        guard added, let afterConfigure else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if FirebaseApp.app() != nil { afterConfigure() }
+            }
         }
     }
 
-    public static func emit(_ name: String, _ payload: [String: Any]) {
-        lock.withLock { emitter }?(name, encode(payload))
+    @MainActor
+    public static func configure(_ configure: () throws -> Void) rethrows {
+        let all = lock.withLock { Array(registrations.values) }
+        all.forEach { $0.beforeConfigure?() }
+        try configure()
+        guard FirebaseApp.app() != nil else { return }
+        all.forEach { $0.afterConfigure?() }
     }
 
     @MainActor
-    public static func withApp(_ reply: Reply, _ work: () -> Void) {
-        guard FirebaseApp.app() != nil else {
-            reply(.failure(BridgeError("core/not-configured", "call initializeApp first")))
+    public static func app(_ name: String?) throws -> FirebaseApp {
+        let app = name.flatMap { $0 == Core.defaultApp ? nil : $0 }.map(FirebaseApp.app(name:)) ?? FirebaseApp.app()
+        guard let app else { throw BridgeError.notConfigured }
+        return app
+    }
+
+    public static func label(_ appName: String) -> String {
+        appName == Core.sdkDefaultApp ? Core.defaultApp : appName
+    }
+
+    @MainActor
+    static func requireApp() throws {
+        guard isConfigured() else { throw BridgeError.notConfigured }
+    }
+
+    public static func emit(_ event: WireEvent, _ payload: [String: Any] = [:]) {
+        let sink = lock.withLock { () -> Sink? in
+            if self.sink == nil {
+                queued.append((event.rawValue, payload))
+                queued.removeFirst(max(0, queued.count - queueLimit))
+            }
+            return self.sink
+        }
+        sink?(event.rawValue, payload)
+    }
+
+    public static func emit<Payload: Encodable>(_ event: WireEvent, _ payload: Payload) {
+        guard let json = try? JSONText.encode(payload) as String,
+            let object = try? JSONText.object(Data(json.utf8))
+        else { return }
+        emit(event, object)
+    }
+
+    public static func setSink(_ sink: Sink?) {
+        let waiting = lock.withLock { () -> [(event: String, payload: [String: Any])] in
+            self.sink = sink
+            guard sink != nil else { return [] }
+            defer { queued = [] }
+            return queued
+        }
+        waiting.forEach { sink?($0.event, $0.payload) }
+    }
+
+    @MainActor
+    public static func call(_ name: String, _ args: Data, _ reply: @escaping Reply) {
+        let reply = once(reply)
+        guard let call = WireCall(rawValue: name) else {
+            reply(.failure(BridgeError("core/unavailable", "no native handler for \(name)")))
             return
         }
-        catching(reply, work)
+        guard let handler = lock.withLock({ registrations[call.product]?.handlers.table[call] }) else {
+            reply(.failure(BridgeError(
+                "core/unavailable", "\(name) needs \(call.product.rawValue), which this build does not carry")))
+            return
+        }
+        do {
+            try guarded { try handler(args, reply) }
+        } catch {
+            reply(.failure(error as? BridgeError ?? BridgeError("core/host-error", sdk: error)))
+        }
     }
 
     @MainActor
-    static func catching(_ reply: Reply, _ work: () -> Void) {
-        if let name = NSHFBExceptionName(work) {
-            reply(.failure(BridgeError("core/host-error", "the Firebase SDK raised \(name)")))
+    public static func guarded(_ work: () throws -> Void) throws {
+        var thrown: Error?
+        let raised = NSHFBExceptionName {
+            do { try work() } catch { thrown = error }
+        }
+        if let raised { throw BridgeError("core/host-error", "the Firebase SDK raised \(raised)") }
+        if let thrown { throw thrown }
+    }
+
+    private static func once(_ reply: @escaping Reply) -> Reply {
+        let lock = NSLock()
+        var answered = false
+        return { result in
+            let first = lock.withLock {
+                defer { answered = true }
+                return !answered
+            }
+            if first { reply(result) }
         }
     }
 
     static func setCallbacks(_ complete: @escaping Complete, _ emit: @escaping Emit) {
-        lock.withLock {
-            self.complete = complete
-            self.emitter = emit
+        lock.withLock { self.complete = complete }
+        setSink { event, payload in
+            if let json = try? JSONText.encode(payload) { emit(event, json) }
         }
     }
 
     @MainActor
     static func call(_ id: UInt64, _ name: String, _ json: String) {
-        let (handler, complete) = lock.withLock { (handlers[name], self.complete) }
-        guard let complete else { return }
-        let reply: Reply = { result in
+        guard let complete = lock.withLock({ self.complete }) else { return }
+        call(name, Data(json.utf8)) { result in
             switch result {
-            case .success(let value):
-                complete(id, true, encode(value))
-            case .failure(let error):
-                complete(id, false, encode(["code": error.code, "message": error.message]))
+            case .success(let value): complete(id, true, value)
+            case .failure(let error): complete(id, false, error.json)
             }
         }
-        guard let handler else {
-            reply(.failure(BridgeError("core/unavailable", "no native handler for \(name)")))
-            return
-        }
-        guard let args = decode(json) else {
-            reply(.failure(BridgeError("core/invalid-argument", "\(name) takes a JSON object")))
-            return
-        }
-        handler(args, reply)
     }
+}
 
-    private static func decode(_ json: String) -> [String: Any]? {
-        try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any]
-    }
-
-    private static func encode(_ value: [String: Any]) -> String {
-        guard JSONSerialization.isValidJSONObject(value),
-            let data = try? JSONSerialization.data(withJSONObject: value)
-        else { return "{}" }
-        return String(decoding: data, as: UTF8.self)
-    }
+extension BridgeError {
+    public static let notConfigured = BridgeError(
+        "core/not-configured", "Firebase is not configured; call initializeApp first")
 }
 
 @_cdecl("nshfb_set_callbacks")
