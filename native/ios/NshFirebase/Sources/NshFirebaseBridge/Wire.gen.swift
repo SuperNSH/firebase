@@ -382,7 +382,7 @@ public struct WireRemoteMessage: Codable, Sendable {
 }
 
 public struct CoreCapabilitiesReply: Codable, Sendable {
-    public var protocol: Int64
+    public var `protocol`: Int64
     public var platform: String
     public var sdkVersion: String
     public var products: [String]
@@ -391,8 +391,8 @@ public struct CoreCapabilitiesReply: Codable, Sendable {
     public var signingSha1: String?
     public var configured: Bool
 
-    public init(protocol: Int64, platform: String, sdkVersion: String, products: [String], features: [String], applicationId: String? = nil, signingSha1: String? = nil, configured: Bool) {
-        self.protocol = protocol
+    public init(`protocol`: Int64, platform: String, sdkVersion: String, products: [String], features: [String], applicationId: String? = nil, signingSha1: String? = nil, configured: Bool) {
+        self.`protocol` = `protocol`
         self.platform = platform
         self.sdkVersion = sdkVersion
         self.products = products
