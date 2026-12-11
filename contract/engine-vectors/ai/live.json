@@ -1,0 +1,295 @@
+{
+  "setups": [
+    {
+      "name": "the Gemini Developer API",
+      "backend": "googleAI",
+      "params": {
+        "model": "gemini-x"
+      },
+      "url": "wss://firebasevertexai.googleapis.com/ws/google.firebase.vertexai.v1beta.GenerativeService/BidiGenerateContent?key=demo-nsh-fake-api-key",
+      "setup": {
+        "model": "projects/demo-nsh/models/gemini-x",
+        "generationConfig": {}
+      }
+    },
+    {
+      "name": "the Agent Platform with every setting",
+      "backend": "agentPlatform",
+      "resumption": {
+        "handle": "h"
+      },
+      "params": {
+        "model": "gemini-x",
+        "generationConfig": {
+          "responseModalities": [
+            "AUDIO"
+          ],
+          "temperature": 0.5,
+          "speechConfig": {
+            "voiceConfig": {
+              "prebuiltVoiceConfig": {
+                "voiceName": "Puck"
+              }
+            },
+            "languageCode": "en-US"
+          },
+          "inputAudioTranscription": {},
+          "outputAudioTranscription": {},
+          "contextWindowCompression": {
+            "triggerTokens": 9,
+            "slidingWindow": {
+              "targetTokens": 4
+            }
+          },
+          "realtimeInputConfig": {
+            "automaticActivityDetection": {
+              "startSensitivity": "SENSITIVITY_HIGH",
+              "endSensitivity": "SENSITIVITY_LOW",
+              "prefixPaddingMs": 1
+            },
+            "activityHandling": "NO_INTERRUPTION"
+          }
+        },
+        "tools": [
+          {
+            "googleSearch": {}
+          }
+        ],
+        "toolConfig": {
+          "functionCallingConfig": {
+            "mode": "AUTO"
+          }
+        },
+        "systemInstruction": {
+          "role": "system",
+          "parts": [
+            {
+              "text": "s"
+            }
+          ]
+        }
+      },
+      "url": "wss://firebasevertexai.googleapis.com/ws/google.firebase.vertexai.v1beta.LlmBidiService/BidiGenerateContent/locations/global?key=demo-nsh-fake-api-key",
+      "setup": {
+        "model": "projects/demo-nsh/locations/global/publishers/google/models/gemini-x",
+        "generationConfig": {
+          "responseModalities": [
+            "AUDIO"
+          ],
+          "temperature": 0.5,
+          "speechConfig": {
+            "voiceConfig": {
+              "prebuiltVoiceConfig": {
+                "voiceName": "Puck"
+              }
+            },
+            "languageCode": "en-US"
+          }
+        },
+        "inputAudioTranscription": {},
+        "outputAudioTranscription": {},
+        "contextWindowCompression": {
+          "triggerTokens": 9,
+          "slidingWindow": {
+            "targetTokens": 4
+          }
+        },
+        "realtimeInputConfig": {
+          "automaticActivityDetection": {
+            "startOfSpeechSensitivity": "START_SENSITIVITY_HIGH",
+            "endOfSpeechSensitivity": "END_SENSITIVITY_LOW",
+            "prefixPaddingMs": 1
+          },
+          "activityHandling": "NO_INTERRUPTION"
+        },
+        "tools": [
+          {
+            "googleSearch": {}
+          }
+        ],
+        "toolConfig": {
+          "functionCallingConfig": {
+            "mode": "AUTO"
+          }
+        },
+        "systemInstruction": {
+          "role": "system",
+          "parts": [
+            {
+              "text": "s"
+            }
+          ]
+        },
+        "sessionResumption": {
+          "handle": "h"
+        }
+      }
+    }
+  ],
+  "messages": [
+    {
+      "server": {
+        "serverContent": {
+          "modelTurn": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "a"
+              }
+            ]
+          },
+          "turnComplete": true,
+          "outputTranscription": {
+            "text": "a",
+            "finished": true
+          }
+        }
+      },
+      "message": {
+        "type": "serverContent",
+        "modelTurn": {
+          "role": "model",
+          "parts": [
+            {
+              "text": "a"
+            }
+          ]
+        },
+        "turnComplete": true,
+        "outputTranscription": {
+          "text": "a",
+          "finished": true
+        }
+      }
+    },
+    {
+      "server": {
+        "toolCall": {
+          "functionCalls": [
+            {
+              "id": "1",
+              "name": "f",
+              "args": {}
+            }
+          ]
+        }
+      },
+      "message": {
+        "type": "toolCall",
+        "functionCalls": [
+          {
+            "id": "1",
+            "name": "f",
+            "args": {}
+          }
+        ]
+      }
+    },
+    {
+      "server": {
+        "toolCallCancellation": {
+          "ids": [
+            "1"
+          ]
+        }
+      },
+      "message": {
+        "type": "toolCallCancellation",
+        "functionIds": [
+          "1"
+        ]
+      }
+    },
+    {
+      "server": {
+        "somethingNew": {}
+      },
+      "message": null
+    },
+    {
+      "server": {
+        "goAway": {
+          "timeLeft": "7.5s"
+        }
+      },
+      "message": {
+        "type": "goingAwayNotice",
+        "timeLeft": 7.5
+      }
+    },
+    {
+      "server": {
+        "sessionResumptionUpdate": {
+          "newHandle": "n",
+          "resumable": true
+        }
+      },
+      "message": {
+        "type": "sessionResumptionUpdate",
+        "newHandle": "n",
+        "resumable": true
+      }
+    }
+  ],
+  "sent": [
+    {
+      "clientContent": {
+        "turns": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "hi"
+              }
+            ]
+          }
+        ],
+        "turnComplete": false
+      }
+    },
+    {
+      "realtimeInput": {
+        "text": "t"
+      }
+    },
+    {
+      "realtimeInput": {
+        "audio": {
+          "mimeType": "audio/pcm",
+          "data": "AA=="
+        }
+      }
+    },
+    {
+      "realtimeInput": {
+        "video": {
+          "mimeType": "image/jpeg",
+          "data": "AA=="
+        }
+      }
+    },
+    {
+      "realtimeInput": {
+        "activityStart": {}
+      }
+    },
+    {
+      "realtimeInput": {
+        "activityEnd": {}
+      }
+    },
+    {
+      "toolResponse": {
+        "functionResponses": [
+          {
+            "id": "1",
+            "name": "f",
+            "response": {
+              "ok": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

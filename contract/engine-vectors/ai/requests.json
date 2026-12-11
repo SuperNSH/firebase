@@ -1,0 +1,781 @@
+[
+  {
+    "name": "a prompt on the Gemini Developer API",
+    "backend": "googleAI",
+    "call": "generateContent",
+    "params": {
+      "model": "gemini-x"
+    },
+    "request": "hi",
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/models/gemini-x:generateContent",
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "generationConfig": {},
+      "safetySettings": []
+    }
+  },
+  {
+    "name": "a prompt on the Agent Platform",
+    "backend": "agentPlatform",
+    "call": "generateContent",
+    "params": {
+      "model": "gemini-x"
+    },
+    "request": "hi",
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/locations/global/publishers/google/models/gemini-x:generateContent",
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "generationConfig": {},
+      "safetySettings": []
+    }
+  },
+  {
+    "name": "a region and a full model path",
+    "backend": "agentPlatform",
+    "location": "europe-west4",
+    "call": "generateContent",
+    "params": {
+      "model": "publishers/acme/models/m"
+    },
+    "request": "hi",
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/locations/europe-west4/publishers/acme/models/m:generateContent",
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "generationConfig": {},
+      "safetySettings": []
+    }
+  },
+  {
+    "name": "the settings of the model",
+    "backend": "googleAI",
+    "call": "generateContent",
+    "params": {
+      "model": "gemini-x",
+      "generationConfig": {
+        "candidateCount": 1,
+        "stopSequences": [
+          "x"
+        ],
+        "maxOutputTokens": 5,
+        "temperature": 0.5,
+        "topP": 0.5,
+        "topK": 39.6,
+        "responseMimeType": "application/json",
+        "responseSchema": {
+          "type": "string",
+          "nullable": false
+        },
+        "responseModalities": [
+          "TEXT"
+        ],
+        "thinkingConfig": {
+          "thinkingLevel": "LOW",
+          "includeThoughts": true
+        },
+        "imageConfig": {
+          "aspectRatio": "16:9",
+          "imageSize": "2K"
+        }
+      },
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "BLOCK_NONE"
+        }
+      ],
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "name": "weather",
+              "description": "the weather",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "googleSearch": {}
+        },
+        {
+          "googleMaps": {}
+        },
+        {
+          "codeExecution": {}
+        },
+        {
+          "urlContext": {}
+        }
+      ],
+      "toolConfig": {
+        "functionCallingConfig": {
+          "mode": "ANY",
+          "allowedFunctionNames": [
+            "weather"
+          ]
+        },
+        "retrievalConfig": {
+          "latLng": {
+            "latitude": 1.5,
+            "longitude": 2.5
+          },
+          "languageCode": "en"
+        }
+      },
+      "systemInstruction": {
+        "role": "system",
+        "parts": [
+          {
+            "text": "be brief"
+          }
+        ]
+      }
+    },
+    "request": "hi",
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/models/gemini-x:generateContent",
+    "body": {
+      "generationConfig": {
+        "candidateCount": 1,
+        "stopSequences": [
+          "x"
+        ],
+        "maxOutputTokens": 5,
+        "temperature": 0.5,
+        "topP": 0.5,
+        "topK": 40,
+        "responseMimeType": "application/json",
+        "responseSchema": {
+          "type": "string",
+          "nullable": false
+        },
+        "responseModalities": [
+          "TEXT"
+        ],
+        "thinkingConfig": {
+          "thinkingLevel": "LOW",
+          "includeThoughts": true
+        },
+        "imageConfig": {
+          "aspectRatio": "16:9",
+          "imageSize": "2K"
+        }
+      },
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "BLOCK_NONE"
+        }
+      ],
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "name": "weather",
+              "description": "the weather",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "googleSearch": {}
+        },
+        {
+          "googleMaps": {}
+        },
+        {
+          "codeExecution": {}
+        },
+        {
+          "urlContext": {}
+        }
+      ],
+      "toolConfig": {
+        "functionCallingConfig": {
+          "mode": "ANY",
+          "allowedFunctionNames": [
+            "weather"
+          ]
+        },
+        "retrievalConfig": {
+          "latLng": {
+            "latitude": 1.5,
+            "longitude": 2.5
+          },
+          "languageCode": "en"
+        }
+      },
+      "systemInstruction": {
+        "role": "system",
+        "parts": [
+          {
+            "text": "be brief"
+          }
+        ]
+      },
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "a request over the settings of the model",
+    "backend": "agentPlatform",
+    "call": "generateContent",
+    "params": {
+      "model": "gemini-x",
+      "generationConfig": {
+        "temperature": 0.5
+      },
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "OFF"
+        }
+      ]
+    },
+    "request": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "generationConfig": {
+        "topK": 39.5
+      },
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HATE_SPEECH",
+          "threshold": "BLOCK_ONLY_HIGH",
+          "method": "SEVERITY"
+        }
+      ]
+    },
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/locations/global/publishers/google/models/gemini-x:generateContent",
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "generationConfig": {
+        "topK": 39.5
+      },
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HATE_SPEECH",
+          "threshold": "BLOCK_ONLY_HIGH",
+          "method": "SEVERITY"
+        }
+      ]
+    }
+  },
+  {
+    "name": "every kind of part",
+    "backend": "googleAI",
+    "call": "generateContent",
+    "params": {
+      "model": "models/gemini-x"
+    },
+    "request": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "inlineData": {
+                "mimeType": "image/png",
+                "data": "AA=="
+              },
+              "mediaResolution": {
+                "level": "MEDIA_RESOLUTION_LOW"
+              }
+            },
+            {
+              "fileData": {
+                "mimeType": "video/mp4",
+                "fileUri": "gs://b/f"
+              },
+              "videoMetadata": {
+                "startOffset": "1s",
+                "endOffset": "2s"
+              }
+            },
+            {
+              "functionResponse": {
+                "id": "1",
+                "name": "f",
+                "response": {
+                  "ok": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "id": "1",
+                "name": "f",
+                "args": {
+                  "a": 1
+                }
+              },
+              "thoughtSignature": "s"
+            },
+            {
+              "executableCode": {
+                "language": "PYTHON",
+                "code": "1"
+              }
+            },
+            {
+              "codeExecutionResult": {
+                "outcome": "OUTCOME_OK",
+                "output": "1"
+              }
+            },
+            {
+              "text": "t",
+              "thought": true
+            }
+          ]
+        }
+      ]
+    },
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/models/gemini-x:generateContent",
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "inlineData": {
+                "mimeType": "image/png",
+                "data": "AA=="
+              },
+              "mediaResolution": {
+                "level": "MEDIA_RESOLUTION_LOW"
+              }
+            },
+            {
+              "fileData": {
+                "mimeType": "video/mp4",
+                "fileUri": "gs://b/f"
+              },
+              "videoMetadata": {
+                "startOffset": "1s",
+                "endOffset": "2s"
+              }
+            },
+            {
+              "functionResponse": {
+                "id": "1",
+                "name": "f",
+                "response": {
+                  "ok": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "functionCall": {
+                "id": "1",
+                "name": "f",
+                "args": {
+                  "a": 1
+                }
+              },
+              "thoughtSignature": "s"
+            },
+            {
+              "executableCode": {
+                "language": "PYTHON",
+                "code": "1"
+              }
+            },
+            {
+              "codeExecutionResult": {
+                "outcome": "OUTCOME_OK",
+                "output": "1"
+              }
+            },
+            {
+              "text": "t",
+              "thought": true
+            }
+          ]
+        }
+      ],
+      "generationConfig": {},
+      "safetySettings": []
+    }
+  },
+  {
+    "name": "a token count on the Gemini Developer API",
+    "backend": "googleAI",
+    "call": "countTokens",
+    "params": {
+      "model": "gemini-x",
+      "generationConfig": {
+        "temperature": 0.5
+      }
+    },
+    "request": "hi",
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/models/gemini-x:countTokens",
+    "body": {
+      "generateContentRequest": {
+        "model": "models/gemini-x",
+        "contents": [
+          {
+            "role": "user",
+            "parts": [
+              {
+                "text": "hi"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "a token count on the Agent Platform",
+    "backend": "agentPlatform",
+    "call": "countTokens",
+    "params": {
+      "model": "gemini-x"
+    },
+    "request": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "systemInstruction": {
+        "role": "system",
+        "parts": [
+          {
+            "text": "s"
+          }
+        ]
+      }
+    },
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/locations/global/publishers/google/models/gemini-x:countTokens",
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "systemInstruction": {
+        "role": "system",
+        "parts": [
+          {
+            "text": "s"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "a chat with a history",
+    "backend": "googleAI",
+    "call": "chat",
+    "params": {
+      "model": "gemini-x",
+      "generationConfig": {
+        "temperature": 0.5
+      }
+    },
+    "chat": {
+      "history": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "text": "b"
+            }
+          ]
+        }
+      ],
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "OFF"
+        }
+      ]
+    },
+    "request": "hi",
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/models/gemini-x:generateContent",
+    "body": {
+      "contents": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "text": "b"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "generationConfig": {
+        "temperature": 0.5
+      },
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "OFF"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a template",
+    "backend": "googleAI",
+    "call": "template",
+    "request": {
+      "templateId": "t1",
+      "templateVariables": {
+        "name": "n",
+        "list": [
+          1,
+          {
+            "deep": true
+          }
+        ],
+        "image": {
+          "inlineData": {
+            "mimeType": "image/png",
+            "data": "AA=="
+          }
+        }
+      },
+      "toolConfig": {
+        "retrievalConfig": {
+          "languageCode": "en"
+        }
+      }
+    },
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/templates/t1:templateGenerateContent",
+    "body": {
+      "inputs": {
+        "name": "n",
+        "list": [
+          1,
+          {
+            "deep": true
+          }
+        ],
+        "image": {
+          "isInline": true,
+          "mimeType": "image/png",
+          "contents": "AA=="
+        }
+      },
+      "toolConfig": {
+        "retrievalConfig": {
+          "languageCode": "en"
+        }
+      }
+    }
+  },
+  {
+    "name": "a template on the Agent Platform",
+    "backend": "agentPlatform",
+    "call": "template",
+    "request": {
+      "templateId": "t1",
+      "templateVariables": {}
+    },
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/locations/global/templates/t1:templateGenerateContent",
+    "body": {
+      "inputs": {}
+    }
+  },
+  {
+    "name": "a template chat",
+    "backend": "googleAI",
+    "call": "templateChat",
+    "chat": {
+      "templateId": "t1",
+      "templateVariables": {
+        "a": 1
+      },
+      "history": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "text": "b"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "name": "f",
+              "parameters": {
+                "type": "object"
+              }
+            },
+            {
+              "name": "g"
+            }
+          ]
+        }
+      ]
+    },
+    "request": "hi",
+    "url": "https://firebasevertexai.googleapis.com/v1beta/projects/demo-nsh/templates/t1:templateGenerateContent",
+    "body": {
+      "inputs": {
+        "a": 1
+      },
+      "history": [
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "a"
+            }
+          ]
+        },
+        {
+          "role": "model",
+          "parts": [
+            {
+              "text": "b"
+            }
+          ]
+        },
+        {
+          "role": "user",
+          "parts": [
+            {
+              "text": "hi"
+            }
+          ]
+        }
+      ],
+      "tools": [
+        {
+          "templateFunctions": [
+            {
+              "name": "f",
+              "inputSchema": {
+                "type": "object"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

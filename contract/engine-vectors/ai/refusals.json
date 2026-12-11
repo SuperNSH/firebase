@@ -1,0 +1,50 @@
+[
+  {
+    "name": "a thinking budget with a thinking level",
+    "params": {
+      "generationConfig": {
+        "thinkingConfig": {
+          "thinkingBudget": 1,
+          "thinkingLevel": "LOW"
+        }
+      }
+    },
+    "code": "ai/unsupported"
+  },
+  {
+    "name": "two response schemas",
+    "params": {
+      "generationConfig": {
+        "responseSchema": {
+          "type": "string"
+        },
+        "responseJsonSchema": {
+          "type": "string"
+        }
+      }
+    },
+    "code": "ai/unsupported"
+  },
+  {
+    "name": "the ultra high resolution for a whole request",
+    "params": {
+      "generationConfig": {
+        "mediaResolution": "MEDIA_RESOLUTION_ULTRA_HIGH"
+      }
+    },
+    "code": "ai/unsupported"
+  },
+  {
+    "name": "a safety method on the Gemini Developer API",
+    "params": {
+      "safetySettings": [
+        {
+          "category": "HARM_CATEGORY_HARASSMENT",
+          "threshold": "OFF",
+          "method": "SEVERITY"
+        }
+      ]
+    },
+    "code": "ai/unsupported"
+  }
+]

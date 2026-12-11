@@ -1,0 +1,285 @@
+[
+  {
+    "name": "text with thoughts",
+    "backend": "googleAI",
+    "status": 200,
+    "response": {
+      "candidates": [
+        {
+          "index": 0,
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "th",
+                "thought": true
+              },
+              {
+                "text": "a"
+              },
+              {
+                "text": "b"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "expect": {
+      "text": "ab",
+      "thoughtSummary": "th",
+      "functionCalls": [],
+      "inlineData": 0
+    }
+  },
+  {
+    "name": "function calls and pictures",
+    "backend": "agentPlatform",
+    "status": 200,
+    "response": {
+      "candidates": [
+        {
+          "index": 0,
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "functionCall": {
+                  "name": "f",
+                  "args": {
+                    "a": 1
+                  }
+                }
+              },
+              {
+                "inlineData": {
+                  "mimeType": "image/png",
+                  "data": "AA=="
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "expect": {
+      "text": "",
+      "thoughtSummary": null,
+      "functionCalls": [
+        "f"
+      ],
+      "inlineData": 1
+    }
+  },
+  {
+    "name": "no candidate and no feedback",
+    "backend": "agentPlatform",
+    "status": 200,
+    "response": {},
+    "expect": {
+      "text": "",
+      "thoughtSummary": null,
+      "functionCalls": [],
+      "inlineData": 0
+    }
+  },
+  {
+    "name": "a blocked prompt",
+    "backend": "googleAI",
+    "status": 200,
+    "response": {
+      "promptFeedback": {
+        "blockReason": "SAFETY",
+        "blockReasonMessage": "no"
+      }
+    },
+    "expect": {
+      "code": "ai/response-error"
+    }
+  },
+  {
+    "name": "a blocked candidate",
+    "backend": "agentPlatform",
+    "status": 200,
+    "response": {
+      "candidates": [
+        {
+          "index": 0,
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "x"
+              }
+            ]
+          },
+          "finishReason": "RECITATION"
+        }
+      ]
+    },
+    "expect": {
+      "code": "ai/response-error"
+    }
+  },
+  {
+    "name": "a finished candidate of an unknown reason",
+    "backend": "agentPlatform",
+    "status": 200,
+    "response": {
+      "candidates": [
+        {
+          "index": 0,
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "x"
+              }
+            ]
+          },
+          "finishReason": "NEW_REASON"
+        }
+      ]
+    },
+    "expect": {
+      "text": "x",
+      "thoughtSummary": null,
+      "functionCalls": [],
+      "inlineData": 0
+    }
+  },
+  {
+    "name": "video metadata from the Gemini Developer API",
+    "backend": "googleAI",
+    "status": 200,
+    "response": {
+      "candidates": [
+        {
+          "index": 0,
+          "content": {
+            "role": "model",
+            "parts": [
+              {
+                "text": "x",
+                "videoMetadata": {
+                  "startOffset": "1s",
+                  "endOffset": "2s"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "expect": {
+      "code": "ai/unsupported"
+    }
+  },
+  {
+    "name": "a body that is not JSON",
+    "backend": "googleAI",
+    "status": 200,
+    "response": "<html>",
+    "expect": {
+      "code": "ai/parse-failed"
+    }
+  },
+  {
+    "name": "an error in a good status",
+    "backend": "googleAI",
+    "status": 200,
+    "response": {
+      "error": {
+        "code": 500,
+        "message": "late",
+        "status": "INTERNAL"
+      }
+    },
+    "expect": {
+      "code": "ai/fetch-error",
+      "kind": "server-error"
+    }
+  },
+  {
+    "name": "a server error that is not JSON",
+    "backend": "googleAI",
+    "status": 502,
+    "response": "<html>",
+    "expect": {
+      "code": "ai/fetch-error",
+      "kind": "server-error",
+      "status": 502
+    }
+  },
+  {
+    "name": "a bad key",
+    "backend": "googleAI",
+    "status": 400,
+    "response": {
+      "error": {
+        "message": "API key not valid.",
+        "details": [
+          {
+            "reason": "API_KEY_INVALID"
+          }
+        ]
+      }
+    },
+    "expect": {
+      "code": "ai/fetch-error",
+      "kind": "invalid-api-key",
+      "status": 400
+    }
+  },
+  {
+    "name": "a place without service",
+    "backend": "googleAI",
+    "status": 400,
+    "response": {
+      "error": {
+        "message": "User location is not supported for the API use."
+      }
+    },
+    "expect": {
+      "code": "ai/fetch-error",
+      "kind": "unsupported-user-location",
+      "status": 400
+    }
+  },
+  {
+    "name": "a spent quota",
+    "backend": "googleAI",
+    "status": 429,
+    "response": {
+      "error": {
+        "message": "You exceeded your current Quota."
+      }
+    },
+    "expect": {
+      "code": "ai/fetch-error",
+      "kind": "quota-exceeded",
+      "status": 429
+    }
+  },
+  {
+    "name": "a disabled API",
+    "backend": "googleAI",
+    "status": 403,
+    "response": {
+      "error": {
+        "message": "off",
+        "status": "PERMISSION_DENIED",
+        "details": [
+          {
+            "reason": "SERVICE_DISABLED"
+          }
+        ]
+      }
+    },
+    "expect": {
+      "code": "ai/api-not-enabled",
+      "kind": "service-api-not-enabled",
+      "status": 403
+    }
+  }
+]

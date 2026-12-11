@@ -1,17 +1,42 @@
-use nsh_firebase_core::error::FirebaseError;
+#[macro_use]
+mod record;
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct FirebaseAi;
+mod ai;
+mod backend;
+mod chat;
+mod content;
+mod endpoint;
+mod enums;
+mod error;
+mod live;
+pub mod mime_types;
+mod model;
+mod requests;
+mod response;
+mod schema;
+mod stream;
+mod template;
+mod transport;
+pub mod vertexai;
 
-impl FirebaseAi {
-    pub async fn generate_content(&self, _model: &str, _prompt: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
-    }
-}
-
-fn unavailable() -> FirebaseError {
-    FirebaseError::from_host_code(
-        "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-        "Firebase AI is not implemented in nsh-firebase yet",
-    )
-}
+pub use crate::{
+    ai::{
+        AI, AIOptions, get_ai, get_generative_model, get_live_generative_model,
+        get_template_generative_model,
+    },
+    backend::Backend,
+    chat::{ChatSession, TemplateChatSession},
+    content::*,
+    enums::*,
+    error::{AIError, CustomErrorData, ai_error_code},
+    live::{
+        LiveGenerativeModel, LiveServerContent, LiveServerMessage, LiveSession,
+        LiveSessionResumptionUpdate, Transcription,
+    },
+    model::GenerativeModel,
+    requests::*,
+    response::*,
+    schema::{JsonSchema, Schema, SchemaParams},
+    stream::GenerateContentStreamResult,
+    template::TemplateGenerativeModel,
+};
