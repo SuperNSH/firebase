@@ -29,7 +29,9 @@ pub fn App() -> impl IntoElement {
 
 async fn run() {
     let app = initialize_app(FirebaseOptions::demo(), "[DEFAULT]").expect("the demo options");
-    let probes = probes::all(&app);
+    let signed_out =
+        initialize_app(FirebaseOptions::demo(), "signed-out").expect("the demo options");
+    let probes = probes::all(&app, &signed_out);
     let count = probes.len();
     for (name, probe) in probes {
         let outcome = match within(LIMIT, probe).await {

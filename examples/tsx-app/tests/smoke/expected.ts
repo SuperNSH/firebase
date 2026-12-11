@@ -2,7 +2,7 @@ const ANSWERED = ["answered"];
 const UNAVAILABLE = ["core/unavailable"];
 
 export const rust: Record<string, string[]> = {
-  ai: UNAVAILABLE,
+  ai: ANSWERED,
   analytics: ANSWERED,
   "app-check": ANSWERED,
   "app-check.attest": ["app-check/needs-attestation"],
@@ -10,7 +10,7 @@ export const rust: Record<string, string[]> = {
   "app-distribution": UNAVAILABLE,
   auth: ANSWERED,
   crashlytics: [...UNAVAILABLE, "crashlytics/unavailable"],
-  "data-connect": UNAVAILABLE,
+  "data-connect": ANSWERED,
   database: ANSWERED,
   "database.listen": ANSWERED,
   firestore: ANSWERED,
@@ -29,7 +29,7 @@ export const tsx: Record<string, string[]> = {
   ...rust,
   "messaging.on": [...UNAVAILABLE, "answered"],
   monitor: ANSWERED,
-  vertexai: UNAVAILABLE,
+  vertexai: ANSWERED,
 };
 
 export function misses(expected: Record<string, string[]>, outcomes: Map<string, string>): string[] {

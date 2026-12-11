@@ -38,7 +38,6 @@ import {
   PhoneMultiFactorGenerator,
   reauthenticateWithCredential,
   RecaptchaVerifier,
-  RecaptchaView,
   reload,
   revokeToken,
   sendEmailVerification,
@@ -83,7 +82,6 @@ const PRODUCTION = {
 };
 
 const line = signal("running");
-const verifier = signal<RecaptchaVerifier | null>(null);
 
 function freshAuth(store: KeyValueStore = new MemoryStore()): Auth {
   return new Auth(initializeApp(demoOptions()), store);
@@ -655,8 +653,7 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     const auth = unemulatedAuth();
     const hidden = await codeOf(new RecaptchaVerifier(auth).verify());
     const shown = new RecaptchaVerifier(auth, { timeoutMs: 5_000 });
-    verifier.set(shown);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    shown.shown();
     const page = async () => {
       while (shown.challenge() === null) await new Promise((resolve) => setTimeout(resolve, 10));
       return shown.challenge();
@@ -718,7 +715,6 @@ const scenarios: Record<string, () => Promise<unknown>> = {
 mount(() => (
   <View class="flex-1">
     <Text testID="line">{line()}</Text>
-    <If when={verifier()}>{(shown) => <RecaptchaView verifier={shown()} />}</If>
   </View>
 ));
 

@@ -10,5 +10,9 @@ export const answers: Record<number, unknown> = {
     fields: { ok: { booleanValue: true } },
   },
   15001: { result: { pong: true } },
+  18743: {
+    candidates: [{ content: { role: "model", parts: [{ text: "pong" }] }, finishReason: "STOP" }],
+  },
+  19399: { data: { pong: true } },
   18742: { token: "smoke-token", ttl: "3600s" },
 };

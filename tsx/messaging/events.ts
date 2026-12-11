@@ -16,6 +16,7 @@ const BACKGROUND_RESULTS: readonly unknown[] = ["newData", "noData", "failed"];
 
 let stopBackground: Unsubscribe = () => {};
 let registeredId: string | null = null;
+let endedId: string | null = null;
 let watchingRegistration = false;
 let watchingSettings = false;
 let settingsOpened = false;
@@ -85,6 +86,7 @@ function watchRegistration(): void {
     registeredId = token ?? null;
   });
   nativeOn("firebase.messaging.unregistered", () => {
+    endedId = registeredId;
     registeredId = null;
   });
 }
@@ -109,7 +111,7 @@ export function onRegistered(nextOrObserver: NextOrObserver<string | null>): Uns
 export function onUnregistered(nextOrObserver: NextOrObserver<string | null>): Unsubscribe {
   const next = nextOf(nextOrObserver);
   watchRegistration();
-  return nativeOn("firebase.messaging.unregistered", () => next(null));
+  return nativeOn("firebase.messaging.unregistered", () => next(endedId));
 }
 
 async function runInBackground(handler: BackgroundMessageHandler, message: RemoteMessage | null): Promise<BackgroundResult> {

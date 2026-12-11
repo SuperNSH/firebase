@@ -4,7 +4,7 @@ use std::{
 };
 
 use nsh_core::{platform::HttpRequest, prelude::*};
-use nsh_firebase_ai::FirebaseAi;
+use nsh_firebase_ai::{AI, ModelParams, RequestOptions, get_generative_model};
 use nsh_firebase_analytics::{Analytics, AnalyticsConfig};
 use nsh_firebase_app_check::{AppCheck, AppCheckOptions, NativeAppCheck};
 use nsh_firebase_app_distribution::AppDistribution;
@@ -16,7 +16,9 @@ use nsh_firebase_core::{
     wire_gen::{MessagingToken, MessagingTokenArgs},
 };
 use nsh_firebase_crashlytics::Crashlytics;
-use nsh_firebase_data_connect::DataConnect;
+use nsh_firebase_data_connect::{
+    ConnectorConfig, DataConnectError, DataConnectSettings, EmulatorSettings, get_data_connect,
+};
 use nsh_firebase_database::{
     Database, EngineReconnect, ListenStatus, Listener, StreamSink, StreamTask, StreamTransport,
 };
@@ -34,11 +36,13 @@ use serde_json::{Value, json};
 use crate::{Probe, answered};
 
 const STUB: &str = "http://127.0.0.1:18742";
+const AI_STUB: &str = "http://127.0.0.1:18743";
+const DATA_CONNECT_PORT: u16 = 19399;
 const FID: &str = "c0123456789abcdefghijk";
 
-pub fn all(app: &Arc<FirebaseApp>) -> Vec<(&'static str, Probe)> {
+pub fn all(app: &Arc<FirebaseApp>, signed_out: &Arc<FirebaseApp>) -> Vec<(&'static str, Probe)> {
     vec![
-        ("ai", Box::pin(ai())),
+        ("ai", Box::pin(ai(Arc::clone(signed_out)))),
         ("analytics", Box::pin(analytics(Arc::clone(app)))),
         ("app-check", Box::pin(app_check(Arc::clone(app)))),
         (
@@ -49,11 +53,14 @@ pub fn all(app: &Arc<FirebaseApp>) -> Vec<(&'static str, Probe)> {
         ("app-distribution", Box::pin(app_distribution())),
         ("auth", Box::pin(auth(Arc::clone(app)))),
         ("crashlytics", Box::pin(crashlytics())),
-        ("data-connect", Box::pin(data_connect())),
-        ("database", Box::pin(database(Arc::clone(app)))),
+        (
+            "data-connect",
+            Box::pin(data_connect(Arc::clone(signed_out))),
+        ),
+        ("database", Box::pin(database(Arc::clone(signed_out)))),
         (
             "database.listen",
-            Box::pin(database_listen(Arc::clone(app))),
+            Box::pin(database_listen(Arc::clone(signed_out))),
         ),
         ("firestore", Box::pin(firestore(Arc::clone(app)))),
         ("functions", Box::pin(functions(Arc::clone(app)))),
@@ -71,8 +78,20 @@ pub fn all(app: &Arc<FirebaseApp>) -> Vec<(&'static str, Probe)> {
     ]
 }
 
-async fn ai() -> Result<(), FirebaseError> {
-    FirebaseAi.generate_content("smoke", "smoke").await
+async fn ai(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
+    let params = ModelParams {
+        model: "smoke".to_owned(),
+        ..ModelParams::default()
+    };
+    let options = RequestOptions {
+        base_url: Some(AI_STUB.to_owned()),
+        ..RequestOptions::default()
+    };
+    let model = get_generative_model(&AI::google_ai(&app), params, options)?;
+    let response = model
+        .generate_content("smoke", RequestOptions::default())
+        .await?;
+    answered(response.text()? == "pong")
 }
 
 async fn analytics(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
@@ -108,7 +127,7 @@ async fn app_check_native() -> Result<(), FirebaseError> {
 }
 
 async fn app_distribution() -> Result<(), FirebaseError> {
-    AppDistribution.check_for_update().await
+    AppDistribution.check_for_update().await.map(drop)
 }
 
 async fn auth(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
@@ -121,8 +140,19 @@ async fn crashlytics() -> Result<(), FirebaseError> {
     Crashlytics::new(Arc::new(PureHost)).log("smoke").await
 }
 
-async fn data_connect() -> Result<(), FirebaseError> {
-    DataConnect.execute_query("smoke").await
+async fn data_connect(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
+    let config = ConnectorConfig::new("smoke", "smoke", "smoke");
+    let connect = get_data_connect(&app, config, DataConnectSettings::default());
+    let settings = EmulatorSettings {
+        automatic_host_mapping: false,
+        ..EmulatorSettings::default()
+    };
+    connect.use_data_connect_emulator("127.0.0.1", DATA_CONNECT_PORT, settings);
+    let failed = |error: DataConnectError| FirebaseError::new(&error.code, error.message);
+    let query = connect.execute_query::<Value>("smoke", &()).await;
+    let mutation = connect.execute_mutation::<Value>("smoke", &()).await;
+    let wanted = json!({ "pong": true });
+    answered(query.map_err(failed)?.data == wanted && mutation.map_err(failed)?.data == wanted)
 }
 
 async fn database(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
@@ -200,7 +230,7 @@ async fn perf() -> Result<(), FirebaseError> {
 }
 
 async fn phone_number_verification() -> Result<(), FirebaseError> {
-    PhoneNumberVerification.verified_number().await
+    PhoneNumberVerification.verified_number().await.map(drop)
 }
 
 async fn remote_config() -> Result<(), FirebaseError> {

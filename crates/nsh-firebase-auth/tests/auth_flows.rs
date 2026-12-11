@@ -347,8 +347,8 @@ fn a_totp_factor_enrolls_with_its_secret() {
                 let auth = fresh_auth();
                 let user = signed_in(&auth).await?;
                 let factors = auth.multi_factor(&user);
-                let secret = TotpMultiFactorGenerator::generate_secret(&factors.get_session());
-                let secret = secret.await?;
+                let session = factors.get_session();
+                let secret = TotpMultiFactorGenerator::generate_secret(&session).await?;
                 let assertion =
                     TotpMultiFactorGenerator::assertion_for_enrollment(&secret, "123456");
                 let user = factors.enroll(&assertion, Some("app")).await?;

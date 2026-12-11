@@ -1,11 +1,11 @@
 import { demoOptions, initializeApp, nativeCall, useNative } from "nsh-firebase";
-import { getAI, getGenerativeModel } from "nsh-firebase/ai";
+import { type AI, getAI, getGenerativeModel } from "nsh-firebase/ai";
 import { CollectorTransport, getAnalytics, QueuedAnalytics } from "nsh-firebase/analytics";
 import { AppCheck, MemoryStore as AppCheckStore } from "nsh-firebase/app-check";
 import { getAppDistribution } from "nsh-firebase/app-distribution";
 import { Auth, MemoryStore as AuthStore } from "nsh-firebase/auth";
 import { getCrashlytics } from "nsh-firebase/crashlytics";
-import { getDataConnect } from "nsh-firebase/data-connect";
+import { connectDataConnectEmulator, getDataConnect } from "nsh-firebase/data-connect";
 import { getDatabase } from "nsh-firebase/database";
 import { firestore } from "nsh-firebase/firestore";
 import { Functions } from "nsh-firebase/functions";
@@ -25,9 +25,12 @@ import { FirebaseStorage } from "nsh-firebase/storage";
 import { getVertexAI } from "nsh-firebase/vertexai";
 
 const STUB = "http://127.0.0.1:18742";
+const AI_STUB = "http://127.0.0.1:18743";
+const DATA_CONNECT_PORT = 19399;
 const FID = "c0123456789abcdefghijk";
 
 const app = initializeApp(demoOptions());
+const signedOut = initializeApp(demoOptions(), "signed-out");
 
 function equal(actual: unknown, wanted: unknown): void {
   if (JSON.stringify(actual) !== JSON.stringify(wanted)) {
@@ -35,8 +38,13 @@ function equal(actual: unknown, wanted: unknown): void {
   }
 }
 
+async function generate(ai: AI): Promise<void> {
+  const model = getGenerativeModel(ai, { model: "smoke" }, { baseUrl: AI_STUB });
+  equal((await model.generateContent("smoke")).response.text(), "pong");
+}
+
 export const probes: Record<string, () => unknown> = {
-  ai: () => getGenerativeModel(getAI(app), { model: "smoke" }).generateContent("smoke"),
+  ai: () => generate(getAI(signedOut)),
   analytics: async () => {
     const analytics = getAnalytics(app, { transport: new CollectorTransport(STUB) });
     analytics.logEvent("smoke");
@@ -54,16 +62,20 @@ export const probes: Record<string, () => unknown> = {
   "app-distribution": () => getAppDistribution(app).checkForUpdate(),
   auth: async () => equal((await new Auth(app, new AuthStore()).signInAnonymously()).uid, "smoke-user"),
   crashlytics: () => getCrashlytics().log("smoke"),
-  "data-connect": () =>
-    getDataConnect({ connector: "smoke", location: "smoke", service: "smoke" }, app).executeQuery("smoke"),
-  database: async () => equal(await getDatabase(app).ref("smoke").get(), { ok: true }),
+  "data-connect": async () => {
+    const connect = getDataConnect({ connector: "smoke", location: "smoke", service: "smoke" }, signedOut);
+    connectDataConnectEmulator(connect, "127.0.0.1", DATA_CONNECT_PORT, { automaticHostMapping: false });
+    equal((await connect.executeQuery("smoke")).data, { pong: true });
+    equal((await connect.executeMutation("smoke")).data, { pong: true });
+  },
+  database: async () => equal(await getDatabase(signedOut).ref("smoke").get(), { ok: true }),
   "database.listen": async () => {
     let dropped = false;
     let settle: (value: unknown) => void = () => {};
     const reconnected = new Promise<unknown>((resolve) => {
       settle = resolve;
     });
-    const handle = getDatabase(app).ref("live").listen((value, status) => {
+    const handle = getDatabase(signedOut).ref("live").listen((value, status) => {
       if (status === "reconnecting") dropped = true;
       if (status === "revoked") settle(status);
       if (status === "live" && dropped) settle(value);
@@ -100,7 +112,7 @@ export const probes: Record<string, () => unknown> = {
     equal(await config.getString("greeting"), "hello");
   },
   storage: async () => equal((await new FirebaseStorage(app).ref("smoke.bin").getMetadata()).name, "smoke.bin"),
-  vertexai: () => getGenerativeModel(getVertexAI(app), { model: "smoke" }).generateContent("smoke"),
+  vertexai: () => generate(getVertexAI(signedOut)),
 };
 
 export async function lateNative(): Promise<void> {

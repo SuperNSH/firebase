@@ -138,15 +138,18 @@ async function offline(): Promise<string> {
   return before;
 }
 
-async function refresh(): Promise<string> {
-  const url = `${HOST}?ns=sandbox-rules`;
-  const rules = { rules: { ".read": "auth != null", ".write": "auth.uid === 'ada'" } };
-  const ruled = await fetch(`${HOST}/.settings/rules.json?ns=sandbox-rules`, {
+async function ruledUrl(namespace: string, rules: object): Promise<string> {
+  const ruled = await fetch(`${HOST}/.settings/rules.json?ns=${namespace}`, {
     method: "PUT",
     headers: { authorization: "Bearer owner" },
-    body: JSON.stringify(rules),
+    body: JSON.stringify({ rules }),
   });
-  if (!ruled.ok) return `rules ${ruled.status}`;
+  if (!ruled.ok) throw new Error(`rules ${ruled.status}`);
+  return `${HOST}?ns=${namespace}`;
+}
+
+async function refresh(): Promise<string> {
+  const url = await ruledUrl("sandbox-rules", { ".read": "auth != null", ".write": "auth.uid === 'ada'" });
   const [a, b, stranger] = [new Client(url), new Client(url), new Client(url)];
   a.db.setAuthToken(mockToken("bob", 1));
   connectDatabaseEmulator(b.db, "127.0.0.1", 19_000, { mockUserToken: { sub: "ada" } });
@@ -176,7 +179,8 @@ async function transactions(): Promise<string> {
 }
 
 async function queries(): Promise<string> {
-  const a = new Client();
+  const indexed = { "sandbox-live": { queries: { ".indexOn": ["n"] } } };
+  const a = new Client(await ruledUrl("sandbox-queries", { ".read": true, ".write": true, ...indexed }));
   const name = await fresh(a, "queries");
   await setWithPriority(a.at(name).child("p"), { n: 1 }, 2);
   await setWithPriority(a.at(name).child("q"), { n: 2 }, 1);

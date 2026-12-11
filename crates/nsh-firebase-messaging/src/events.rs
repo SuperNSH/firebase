@@ -65,6 +65,7 @@ thread_local! {
     static UNTYPED: RefCell<Vec<Untyped>> = const { RefCell::new(Vec::new()) };
     static BACKGROUND: RefCell<Option<Subscription>> = const { RefCell::new(None) };
     static REGISTERED_ID: RefCell<Option<String>> = const { RefCell::new(None) };
+    static ENDED_ID: RefCell<Option<String>> = const { RefCell::new(None) };
     static REGISTRATION: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
     static SETTINGS: RefCell<Settings> = RefCell::default();
 }
@@ -283,7 +284,7 @@ impl Messaging {
             REGISTERED_ID.set(token_of(payload));
         });
         let unregistered = self.listen(events::MESSAGING_UNREGISTERED, |_| {
-            REGISTERED_ID.set(None);
+            ENDED_ID.set(REGISTERED_ID.take());
         });
         REGISTRATION.set(vec![registered, unregistered]);
     }
@@ -309,7 +310,9 @@ impl Messaging {
 
     pub fn on_unregistered(&self, listener: impl Fn(Option<String>) + 'static) -> Subscription {
         self.watch_registration();
-        self.listen(events::MESSAGING_UNREGISTERED, move |_| listener(None))
+        self.listen(events::MESSAGING_UNREGISTERED, move |_| {
+            listener(ENDED_ID.with_borrow(Clone::clone));
+        })
     }
 
     pub fn set_background_message_handler<F>(&self, handler: impl Fn(RemoteMessage) -> F + 'static)
