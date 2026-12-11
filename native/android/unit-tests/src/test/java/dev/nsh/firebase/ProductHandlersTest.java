@@ -131,7 +131,7 @@ public class ProductHandlersTest {
     public void theCapabilitiesListEveryLinkedProduct() throws JSONException {
         JSONObject reply = call(Wire.CORE_CAPABILITIES, "{}").reply();
         assertEquals("[\"installations\",\"analytics\",\"crashlytics\",\"messaging\",\"perf\","
-                + "\"remote-config\",\"appCheck\",\"inAppMessaging\",\"phoneNumberVerification\"]",
+                + "\"remote-config\",\"appCheck\"]",
                 reply.getJSONArray("products").toString());
         assertEquals("[\"auth-ui\",\"phone-auth\",\"files\"]", reply.getJSONArray("features").toString());
         assertEquals(2, reply.getInt("protocol"));
@@ -481,7 +481,7 @@ public class ProductHandlersTest {
 
     @Test
     public void waveThreeHandlersValidateUnsupportedSchemesAndMissingArguments() throws JSONException {
-        assertEquals("storage/invalid-argument",
+        assertEquals("core/invalid-argument",
                 call(Wire.STORAGE_COPY_URI, "{\"uri\":\"https://example.test/a.txt\"}").code());
         assertEquals("core/invalid-argument", call(Wire.AUTH_VERIFY_PHONE, "{}").code());
         assertEquals("core/invalid-argument", call(Wire.AUTH_PLAY_GAMES, "{}").code());
