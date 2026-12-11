@@ -18,6 +18,10 @@ nsh-firebase-messaging = { path = "../../crates/nsh-firebase-messaging" }
 nsh-firebase-analytics = { path = "../../crates/nsh-firebase-analytics" }
 nsh-firebase-perf = { path = "../../crates/nsh-firebase-perf" }
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# why: nsh package refuses a wasm-bindgen that differs from the installed CLI, and CI installs 0.2.129.
+wasm-bindgen = "=0.2.129"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 nsh-platform-linux = { version = "0.9.0", default-features = false }
 

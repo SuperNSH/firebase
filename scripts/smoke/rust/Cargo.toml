@@ -28,3 +28,7 @@ nsh-firebase-perf = { path = "../../../crates/nsh-firebase-perf" }
 nsh-firebase-phone-number-verification = { path = "../../../crates/nsh-firebase-phone-number-verification" }
 nsh-firebase-remote-config = { path = "../../../crates/nsh-firebase-remote-config" }
 nsh-firebase-storage = { path = "../../../crates/nsh-firebase-storage" }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# why: nsh package refuses a wasm-bindgen that differs from the installed CLI, and CI installs 0.2.129.
+wasm-bindgen = "=0.2.129"
