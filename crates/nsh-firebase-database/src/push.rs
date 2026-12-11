@@ -1,5 +1,6 @@
-use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::{Mutex, PoisonError};
+
+use nsh_firebase_core::random_bytes;
 
 const PUSH_CHARS: &[u8; 64] = b"-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
 
@@ -54,11 +55,7 @@ fn push_char(index: u8) -> char {
 
 fn random_72_bits() -> [u8; RAND_CHARS] {
     let mut rand = [0u8; RAND_CHARS];
-    if getrandom::fill(&mut rand).is_err() {
-        for slot in &mut rand {
-            *slot = RandomState::new().build_hasher().finish() as u8;
-        }
-    }
+    random_bytes(&mut rand);
     rand.map(|byte| byte % 64)
 }
 

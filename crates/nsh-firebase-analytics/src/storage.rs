@@ -1,6 +1,7 @@
 use std::collections::HashMap;
-use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::Mutex;
+
+use nsh_firebase_core::random_bytes;
 
 use crate::sync::lock;
 
@@ -43,11 +44,7 @@ pub fn ensure_client_id(storage: &dyn KeyValueStorage) -> String {
 
 pub fn random_client_id() -> String {
     let mut bytes = [0_u8; 16];
-    if getrandom::fill(&mut bytes).is_err() {
-        for byte in &mut bytes {
-            *byte = RandomState::new().build_hasher().finish() as u8;
-        }
-    }
+    random_bytes(&mut bytes);
     let bits = u128::from_be_bytes(bytes);
     let version_4 = (bits & !(0xF << 76)) | (4 << 76);
     let id = (version_4 & !(0b11 << 62)) | (0b10 << 62);

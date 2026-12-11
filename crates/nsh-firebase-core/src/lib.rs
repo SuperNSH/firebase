@@ -5,6 +5,7 @@ pub mod events;
 pub mod host;
 pub mod logging;
 pub mod options;
+mod random;
 pub mod redact;
 pub mod stream;
 pub mod subscription;
@@ -31,6 +32,7 @@ pub use crate::{
         EmulatedService, EmulatorEndpoint, EmulatorOptions, FirebaseOptions, FirebaseService,
         from_config,
     },
+    random::random_bytes,
     subscription::Subscription,
     sync::lock,
     tiered::{call_or, default_host, is_native_supported, set_default_host},

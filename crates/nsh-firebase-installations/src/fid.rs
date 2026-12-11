@@ -1,4 +1,4 @@
-use std::hash::{BuildHasher, Hasher, RandomState};
+use nsh_firebase_core::random_bytes;
 
 pub const VALID_FID_PATTERN: &str = "^[cdef][A-Za-z0-9_-]{21}$";
 
@@ -19,14 +19,6 @@ pub fn is_valid_fid(fid: &str) -> bool {
         && bytes[1..]
             .iter()
             .all(|b| b.is_ascii_alphanumeric() || *b == b'-' || *b == b'_')
-}
-
-fn random_bytes(out: &mut [u8]) {
-    if getrandom::fill(out).is_err() {
-        for slot in out {
-            *slot = RandomState::new().build_hasher().finish() as u8;
-        }
-    }
 }
 
 fn base64url(bytes: &[u8]) -> String {
