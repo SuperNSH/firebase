@@ -11,7 +11,6 @@ const KEY = "?key=demo-nsh-fake-api-key";
 const SIGN_IN = `POST ${V1}/accounts:signInWithPassword${KEY}`;
 const LOOKUP = `POST ${V1}/accounts:lookup${KEY}`;
 const REFRESH = `POST http://127.0.0.1:19099/securetoken.googleapis.com/v1/token${KEY}`;
-const GOOGLE = "https://identitytoolkit.googleapis.com/v1";
 
 type Route = { status?: number; body?: unknown; delay?: number; error?: string };
 type Routes = Record<string, Route | ((request: StubRequest) => Route)>;
@@ -57,13 +56,26 @@ describe("auth flows", () => {
     }
   }, 90_000);
 
-  test("production options reach Google's two hosts", async () => {
-    const result = await run("production", {
-      [`POST ${GOOGLE}/accounts:signUp?key=fake-key`]: { body: session("id-token-1", "uid-1") },
-      [`POST ${GOOGLE}/accounts:lookup?key=fake-key`]: { body: { users: [{ localId: "uid-1" }] } },
-      "POST https://securetoken.googleapis.com/v1/token?key=fake-key": refreshed,
+  test("production options call Google's two hosts, and a refusal there hides the key", async () => {
+    expect(await run("production", {})).toEqual([
+      { url: "https://identitytoolkit.googleapis.com/v1/accounts:signUp", leaks: false },
+      { url: "https://securetoken.googleapis.com/v1/token", leaks: false },
+    ]);
+  });
+
+  test("a sign-up away from the emulator signs in and refreshes", async () => {
+    const result = await run("unemulated", {
+      [`POST ${V1}/accounts:signUp?key=fake-key`]: { body: session("id-token-1", "uid-1") },
+      [`POST ${V1}/accounts:lookup?key=fake-key`]: { body: { users: [{ localId: "uid-1" }] } },
+      "POST http://127.0.0.1:19099/securetoken.googleapis.com/v1/token?key=fake-key": refreshed,
     });
     expect(result).toEqual({ uid: "uid-1", refreshed: "id-token-2", hub: "id-token-2" });
+  });
+
+  test("a store that never answers holds nothing up past ten seconds", async () => {
+    const app = await start("stuckStore", {});
+    for (let step = 0; step < 4; step += 1) await app.clock!.runFor(10_500);
+    expect(await outcome(app)).toBe("core/timeout");
   });
 
   test("a sign-out during a refresh stays signed out", async () => {
@@ -278,7 +290,7 @@ describe("auth flows", () => {
 
   test("a phone sign-in sends the verifier's proof and needs one outside tests", async () => {
     const app = await start("phoneProof", {
-      [`POST ${GOOGLE}/accounts:sendVerificationCode?key=fake-key`]: { body: { sessionInfo: "sms-session" } },
+      [`POST ${V1}/accounts:sendVerificationCode?key=fake-key`]: { body: { sessionInfo: "sms-session" } },
     });
     expect(await outcome(app)).toEqual({
       verificationId: "sms-session",
@@ -370,7 +382,7 @@ describe("auth flows", () => {
   test("a reCAPTCHA resolves, refuses, cancels and times out", async () => {
     const app = await start(
       "recaptcha",
-      { [`GET ${GOOGLE}/recaptchaParams?key=fake-key`]: { body: { recaptchaSiteKey: "site-key" } } },
+      { [`GET ${V1}/recaptchaParams?key=fake-key`]: { body: { recaptchaSiteKey: "site-key" } } },
       {},
     );
     await app.waitUntil(() => app.texts().some((text) => /^(done|failed) /.test(text)), { timeout: 20_000 });

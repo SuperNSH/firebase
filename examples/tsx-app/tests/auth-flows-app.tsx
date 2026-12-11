@@ -74,6 +74,7 @@ import { deleteApp, demoOptions, type FirebaseApp, FirebaseError, initializeApp 
 
 const PASSWORD = "fake-password-1";
 const EMULATOR = "http://127.0.0.1:19099/emulator/v1/projects/demo-nsh";
+const ENDPOINT = "http://127.0.0.1:19099";
 const PRODUCTION = {
   apiKey: "fake-key",
   appId: "1:000000000000:web:demo",
@@ -88,8 +89,8 @@ function freshAuth(store: KeyValueStore = new MemoryStore()): Auth {
   return new Auth(initializeApp(demoOptions()), store);
 }
 
-function productionAuth(): Auth {
-  return new Auth(initializeApp(PRODUCTION, "production"), new MemoryStore());
+function unemulatedAuth(): Auth {
+  return new Auth(initializeApp({ ...PRODUCTION, authURL: ENDPOINT }, "unemulated"), new MemoryStore());
 }
 
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
@@ -126,7 +127,6 @@ async function verifiedUser(auth: Auth, email: string): Promise<User> {
 const googleToken = (sub: string, email: string) =>
   JSON.stringify({ sub, email, email_verified: true, name: "Flow User" });
 
-
 class SlowStore implements KeyValueStore {
   release: () => void = () => {};
   private readonly opened = new Promise<void>((resolve) => {
@@ -149,6 +149,16 @@ class SlowStore implements KeyValueStore {
 
   remove(key: string): Promise<void> {
     return this.inner.remove(key);
+  }
+}
+
+class StuckStore extends MemoryStore {
+  remove(): Promise<void> {
+    return new Promise(() => {});
+  }
+
+  setAccessGroup(): Promise<void> {
+    return new Promise(() => {});
   }
 }
 
@@ -402,9 +412,34 @@ const scenarios: Record<string, () => Promise<unknown>> = {
   },
 
   async production() {
-    const auth = productionAuth();
+    const store = new MemoryStore();
+    store.seed({ [storeKey("production")]: staleRecord("uid-1") });
+    const auth = new Auth(initializeApp(PRODUCTION, "production"), store);
+    await auth.authStateReady();
+    const refusal = async (work: Promise<unknown>) => {
+      const { message } = await work.then(
+        () => new Error("resolved"),
+        (error: Error) => error,
+      );
+      return { url: /https:[^ ?]+/.exec(message)?.[0], leaks: message.includes(PRODUCTION.apiKey) };
+    };
+    return [
+      await refusal(createUserWithEmailAndPassword(auth, "demo@demo-nsh.test", PASSWORD)),
+      await refusal(auth.refreshNow()),
+    ];
+  },
+
+  async unemulated() {
+    const auth = unemulatedAuth();
     const { user } = await createUserWithEmailAndPassword(auth, "demo@demo-nsh.test", PASSWORD);
     return { uid: user.uid, refreshed: await user.getIdToken(true), hub: await auth.app.authToken() };
+  },
+
+  async stuckStore() {
+    const auth = freshAuth(new StuckStore());
+    await setPersistence(auth, new MemoryStore());
+    await setPersistence(auth, new StuckStore());
+    return codeOf(useUserAccessGroup(auth, "group"));
   },
 
   async signOutDuringRefresh() {
@@ -525,7 +560,7 @@ const scenarios: Record<string, () => Promise<unknown>> = {
   },
 
   async phoneProof() {
-    const auth = productionAuth();
+    const auth = unemulatedAuth();
     const appVerifier: ApplicationVerifier = { type: "recaptcha", verify: async () => "proof" };
     const { verificationId } = await signInWithPhoneNumber(auth, "+15555550100", appVerifier);
     const unproven = await codeOf(signInWithPhoneNumber(auth, "+15555550100"));
@@ -617,7 +652,7 @@ const scenarios: Record<string, () => Promise<unknown>> = {
   },
 
   async recaptcha() {
-    const auth = productionAuth();
+    const auth = unemulatedAuth();
     const hidden = await codeOf(new RecaptchaVerifier(auth).verify());
     const shown = new RecaptchaVerifier(auth, { timeoutMs: 5_000 });
     verifier.set(shown);

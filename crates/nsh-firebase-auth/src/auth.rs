@@ -1145,7 +1145,7 @@ impl Auth {
                     .collect()
             })
             .unwrap_or_default();
-        let mut passed = Vec::new();
+        let mut passed: Vec<Option<Undo>> = Vec::new();
         for (callback, on_abort) in blockers {
             if callback(next).is_err() {
                 for undo in passed.into_iter().rev().flatten() {

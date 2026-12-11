@@ -251,18 +251,23 @@ export class Auth implements UserActions {
     this.store = store;
     await this.save();
     if (previous === store) return;
-    await previous.remove(storeKey(this.app.name)).catch(() => {
+    try {
+      await withDeadline("the auth store", STORE_TIMEOUT_MS, undefined, async () =>
+        previous.remove(storeKey(this.app.name)),
+      );
+    } catch {
       log("warn", "auth", "the previous store still holds a session");
-    });
+    }
   }
 
   async useUserAccessGroup(group: string | null): Promise<void> {
-    if (!this.store.setAccessGroup) {
+    const { store } = this;
+    if (!store.setAccessGroup) {
       throw new FirebaseError(CODES.unavailable, "this persistence has no access groups");
     }
     await this.ready;
     await this.saving;
-    await this.store.setAccessGroup(group);
+    await withDeadline("the auth store", STORE_TIMEOUT_MS, undefined, async () => store.setAccessGroup?.(group));
     await this.restore();
   }
 
