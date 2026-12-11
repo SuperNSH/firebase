@@ -16,6 +16,10 @@ for file in tests/*.test.tsx tests/contract/*.test.tsx; do
   echo "== $file"
   nsh test "$file" || failed+=("$file")
 done
+for app in tests/*/nsh.json; do
+  echo "== $(dirname "$app")"
+  (cd "$(dirname "$app")" && nsh test) || failed+=("$(dirname "$app")")
+done
 if [ ${#failed[@]} -gt 0 ]; then
   printf 'FAILED %s\n' "${failed[@]}" >&2
   exit 1

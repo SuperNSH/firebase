@@ -7,8 +7,6 @@ on:
         description: "Also launch on macOS, the iOS simulator and Android"
         type: boolean
         required: true
-  push:
-    branches: ["fb/ci"]
 
 permissions:
   contents: read
@@ -48,8 +46,8 @@ jobs:
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The smoke test in a window
-        working-directory: examples/tsx-app
-        run: dbus-run-session -- xvfb-run -a nsh test tests/smoke.test.tsx --target linux
+        working-directory: examples/tsx-app/tests/smoke
+        run: dbus-run-session -- xvfb-run -a nsh test smoke.test.tsx --target linux
       - name: Package the TSX app
         if: ${{ !cancelled() }}
         working-directory: examples/tsx-app/tests/smoke
@@ -91,8 +89,8 @@ jobs:
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: The smoke test in a window
         shell: bash
-        working-directory: examples/tsx-app
-        run: nsh test tests/smoke.test.tsx --target windows
+        working-directory: examples/tsx-app/tests/smoke
+        run: nsh test smoke.test.tsx --target windows
       - name: Package the TSX app
         if: ${{ !cancelled() }}
         shell: bash
@@ -143,8 +141,8 @@ jobs:
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The smoke test in Chrome
-        working-directory: examples/tsx-app
-        run: nsh test tests/smoke.test.tsx --target web
+        working-directory: examples/tsx-app/tests/smoke
+        run: nsh test smoke.test.tsx --target web
       - name: Package the TSX app
         if: ${{ !cancelled() }}
         working-directory: examples/tsx-app/tests/smoke
@@ -168,7 +166,7 @@ jobs:
         run: bun scripts/smoke/launch.ts web "$RUNNER_TEMP/example" dev.supernsh.firebase.rust "shows:Realtime Database"
 
   apple:
-    if: inputs.all-targets || github.event_name == 'push'
+    if: inputs.all-targets
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -182,8 +180,8 @@ jobs:
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The smoke test in a window
-        working-directory: examples/tsx-app
-        run: nsh test tests/smoke.test.tsx --target macos
+        working-directory: examples/tsx-app/tests/smoke
+        run: nsh test smoke.test.tsx --target macos
       - name: Package the macOS app
         if: ${{ !cancelled() }}
         working-directory: examples/tsx-app/tests/smoke
@@ -200,7 +198,7 @@ jobs:
         run: bun scripts/smoke/launch.ts ios-simulator "$RUNNER_TEMP/ios" dev.nsh.firebase.smoke tsx
 
   android:
-    if: inputs.all-targets || github.event_name == 'push'
+    if: inputs.all-targets
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
