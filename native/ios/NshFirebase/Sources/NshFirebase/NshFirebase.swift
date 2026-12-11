@@ -36,6 +36,7 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         "firebase.analytics.setUserProperty",
         "firebase.analytics.logScreenView",
         "firebase.analytics.setConsent",
+        "firebase.analytics.setDebugViewEnabled",
         "firebase.perf.startTrace",
         "firebase.perf.stopTrace",
         "firebase.perf.recordHttpMetric",
@@ -60,6 +61,20 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         "firebase.functions.call",
     ]
 
+    private static let handlersWithoutFirebase: Set<String> = [
+        "firebase.messaging.permission",
+        "firebase.messaging.requestPermission",
+        "firebase.messaging.show",
+        "firebase.messaging.close",
+        "firebase.messaging.setBadge",
+    ]
+
+    public var appCheckProviderFactory: AppCheckProviderFactory = DefaultAttestationFactory()
+
+    private var appCheck: AppCheckFactory?
+
+    var isConfigured: () -> Bool = { FirebaseApp.app() != nil }
+
     private nonisolated(unsafe) var previousCenterDelegate: UNUserNotificationCenterDelegate?
     private nonisolated(unsafe) var previousMessagingDelegate: MessagingDelegate?
 
@@ -76,7 +91,9 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
                 NSLocalizedDescriptionKey: "not a readable GoogleService-Info.plist: \(plist.path)",
             ])
         }
-        FirebaseApp.configure(options: options)
+        start(
+            installAppCheck: { AppCheck.setAppCheckProviderFactory($0) },
+            configure: { FirebaseApp.configure(options: options) })
 
         #if os(iOS)
             Performance.sharedInstance().isInstrumentationEnabled = true
@@ -89,6 +106,13 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         previousCenterDelegate = center.delegate
         center.delegate = self
         log("configured")
+    }
+
+    func start(installAppCheck: (AppCheckProviderFactory) -> Void, configure: () -> Void) {
+        let factory = AppCheckFactory(attestation: appCheckProviderFactory)
+        appCheck = factory
+        installAppCheck(factory)
+        configure()
     }
 
     public func setAPNSToken(_ deviceToken: Data) {
@@ -120,6 +144,12 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         reply: @escaping (_ value: Any?, _ error: String?) -> Void
     ) {
         log(name)
+        if Self.handlerNames.contains(name), !Self.handlersWithoutFirebase.contains(name),
+            !isConfigured()
+        {
+            reply(nil, "\(name): Firebase is not configured; call configure(from:) first")
+            return
+        }
         switch name {
         case "firebase.messaging.token":
             guard let senderId = FirebaseApp.app()?.options.gcmSenderID else {
@@ -159,18 +189,22 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             Analytics.setUserID(userId)
             reply(nil, nil)
         case "firebase.analytics.setUserProperty":
-            guard let propertyName = string(data, "name") else {
-                reply(nil, "firebase.analytics.setUserProperty needs a name"); return
+            parsed(reply) {
+                let (propertyName, value) = try HandlerArguments.userProperty(data)
+                Analytics.setUserProperty(value, forName: propertyName)
+                reply(nil, nil)
             }
-            let value = (data as? [String: Any])?["value"] as? String
-            Analytics.setUserProperty(value, forName: propertyName)
-            reply(nil, nil)
         case "firebase.analytics.logScreenView":
-            var params: [String: Any] = [:]
-            if let screenName = string(data, "name") { params[AnalyticsParameterScreenName] = screenName }
-            if let screenClass = string(data, "class") { params[AnalyticsParameterScreenClass] = screenClass }
-            Analytics.logEvent(AnalyticsEventScreenView, parameters: params)
-            reply(["logged": true], nil)
+            parsed(reply) {
+                Analytics.logEvent(
+                    AnalyticsEventScreenView, parameters: try HandlerArguments.screenView(data))
+                reply(["logged": true], nil)
+            }
+        case "firebase.analytics.setDebugViewEnabled":
+            reply(
+                nil,
+                "firebase.analytics.setDebugViewEnabled: an app cannot switch DebugView; "
+                    + "launch it with -FIRDebugEnabled or -FIRDebugDisabled")
         case "firebase.analytics.setConsent":
             setConsent(data, reply)
         case "firebase.perf.startTrace":
@@ -347,49 +381,53 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
     }
 
     private func setConsent(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
-        let args = data as? [String: Any] ?? [:]
-        var consent: [ConsentType: ConsentStatus] = [:]
-        for (key, type) in ["adStorage": ConsentType.adStorage,
-            "analyticsStorage": ConsentType.analyticsStorage,
-            "adUserData": ConsentType.adUserData,
-            "adPersonalization": ConsentType.adPersonalization] {
-            guard let granted = args[key] as? Bool else { continue }
-            consent[type] = granted ? .granted : .denied
+        parsed(reply) {
+            let consent = try HandlerArguments.consent(data)
+            Analytics.setConsent(consent)
+            reply(["set": consent.count], nil)
         }
-        Analytics.setConsent(consent)
-        reply(["set": consent.count], nil)
+    }
+
+    private func parsed(_ reply: (Any?, String?) -> Void, _ run: () throws -> Void) {
+        do {
+            try run()
+        } catch {
+            reply(nil, error.localizedDescription)
+        }
     }
 
     #if os(iOS)
         private func recordHttpMetric(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
-            let args = data as? [String: Any] ?? [:]
-            guard let urlString = args["url"] as? String, let url = URL(string: urlString),
-                let methodRaw = args["method"] as? String
-            else {
-                reply(nil, "firebase.perf.recordHttpMetric needs a url and a method"); return
+            parsed(reply) {
+                let args = try HandlerArguments.httpMetric(data)
+                let methods: [String: HTTPMethod] = [
+                    "GET": .get, "POST": .post, "PUT": .put, "DELETE": .delete,
+                    "HEAD": .head, "PATCH": .patch, "OPTIONS": .options, "TRACE": .trace,
+                    "CONNECT": .connect,
+                ]
+                guard let method = methods[args.method] else {
+                    throw HandlerError(message: "unknown http method \(args.method)")
+                }
+                guard let metric = HTTPMetric(url: args.url, httpMethod: method) else {
+                    throw HandlerError(message: "Firebase Performance could not create the metric")
+                }
+                metric.responseCode = args.status
+                if let sent = args.requestBytes { metric.requestPayloadSize = sent }
+                if let received = args.responseBytes { metric.responsePayloadSize = received }
+                let started = Date()
+                metric.start()
+                // why: the SDK takes no duration, it only times start to stop.
+                DispatchQueue.main.asyncAfter(deadline: .now() + args.duration) {
+                    guard args.matches(elapsed: Date().timeIntervalSince(started)) else {
+                        reply(nil, "firebase.perf.recordHttpMetric: the app was too busy to time the metric")
+                        return
+                    }
+                    metric.stop()
+                    reply(["recorded": true], nil)
+                }
             }
-            let methods: [String: HTTPMethod] = [
-                "GET": .get, "POST": .post, "PUT": .put, "DELETE": .delete,
-                "HEAD": .head, "PATCH": .patch, "OPTIONS": .options, "TRACE": .trace,
-                "CONNECT": .connect,
-            ]
-            guard let method = methods[methodRaw.uppercased()] else {
-                reply(nil, "unknown http method \(methodRaw)"); return
-            }
-            guard let metric = HTTPMetric(url: url, httpMethod: method) else {
-                reply(nil, "Firebase Performance could not create a metric for \(urlString)")
-                return
-            }
-            if let status = args["status"] as? Int { metric.responseCode = status }
-            if let sent = args["requestBytes"] as? Int { metric.requestPayloadSize = sent }
-            if let received = args["responseBytes"] as? Int { metric.responsePayloadSize = received }
-            metric.start()
-            metric.stop()
-            reply(["recorded": true], nil)
         }
     #endif
-
-    private static var appCheckFactorySet = false
 
     private func firestore(_ name: String, _ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
         let args = data as? [String: Any] ?? [:]
@@ -522,16 +560,15 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
             }
             reply(["map": map], nil)
         case "firebase.remote-config.fetchAndActivate":
-            config.fetchAndActivate { status, error in
-                if let error {
-                    reply(nil, "firebase/remote-config: fetchAndActivate failed: \(error.localizedDescription)")
-                    return
-                }
-                reply([
-                    "activated": status != .error,
-                    "lastFetchStatus": self.fetchStatusName(config.lastFetchStatus),
-                ], nil)
-            }
+            Self.fetchAndActivate(
+                fetch: { done in
+                    config.fetch { status, error in
+                        done(error ?? (status == .success ? nil : HandlerError(message: "the fetch did not succeed")))
+                    }
+                },
+                activate: { done in config.activate { changed, error in done(changed, error) } },
+                lastFetchStatus: { config.lastFetchStatus },
+                reply)
         case "firebase.remote-config.get":
             guard let key = string(data, "key") else {
                 reply(nil, "firebase.remote-config.get needs a key"); return
@@ -543,12 +580,33 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
         }
     }
 
-    nonisolated private func fetchStatusName(_ status: RemoteConfigFetchStatus) -> String {
+    nonisolated static func fetchAndActivate(
+        fetch: (@escaping (Error?) -> Void) -> Void,
+        activate: @escaping (@escaping (Bool, Error?) -> Void) -> Void,
+        lastFetchStatus: @escaping () -> RemoteConfigFetchStatus,
+        _ reply: @escaping (Any?, String?) -> Void
+    ) {
+        let failed = { (error: Error) in
+            reply(nil, "firebase/remote-config: fetchAndActivate failed: \(error.localizedDescription)")
+        }
+        fetch { error in
+            if let error { return failed(error) }
+            activate { changed, error in
+                if let error { return failed(error) }
+                reply([
+                    "activated": changed,
+                    "lastFetchStatus": fetchStatusName(lastFetchStatus()),
+                ], nil)
+            }
+        }
+    }
+
+    nonisolated static func fetchStatusName(_ status: RemoteConfigFetchStatus) -> String {
         switch status {
         case .success: return "success"
         case .failure: return "failure"
         case .throttled: return "throttled"
-        case .noFetchYet: return "no-fetch-yet"
+        case .noFetchYet: return "no_fetch_yet"
         @unknown default: return "unknown"
         }
     }
@@ -595,10 +653,15 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
     }
 
     private func appCheckGetToken(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
-        if (data as? [String: Any])?["debug"] as? Bool == true, !Self.appCheckFactorySet {
-            AppCheck.setAppCheckProviderFactory(AppCheckDebugProviderFactory())
-            Self.appCheckFactorySet = true
+        let debug = (data as? [String: Any])?["debug"] as? Bool == true
+        if debug, appCheck?.provider == nil {
+            reply(
+                nil,
+                "firebase/app-check: the debug provider must be installed before Firebase is configured; "
+                    + "call configure(from:) instead of FirebaseApp.configure")
+            return
         }
+        appCheck?.provider?.useDebug(debug)
         AppCheck.appCheck().token(forcingRefresh: false) { token, error in
             if let token {
                 reply(["token": token.token], nil)

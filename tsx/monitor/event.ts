@@ -33,6 +33,10 @@ export function isNetworkError(event: NetworkEvent): boolean {
   return event.error !== null || (event.status !== null && !(event.status >= 200 && event.status < 300));
 }
 
+const session = Date.now().toString(36);
+let eventCount = 0;
+
 export function nextEventId(): string {
-  return crypto.randomUUID();
+  eventCount += 1;
+  return `net-${session}-${eventCount}`;
 }

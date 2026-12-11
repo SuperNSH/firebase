@@ -2,6 +2,7 @@ pub mod app_check;
 pub mod clock;
 pub mod error;
 pub mod store;
+mod sync;
 pub mod transport;
 pub mod wire;
 

@@ -11,12 +11,19 @@ keywords = ["nshm", "nsh", "firebase", "analytics", "ga4"]
 include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
+getrandom = "0.4.4"
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
 serde_json = { workspace = true }
 
-[dev-dependencies]
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 nsh-core = { workspace = true }
 nsh-engine = { workspace = true }
 nsh-testing = { workspace = true }
 tokio = { version = "1", features = ["rt", "macros"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"

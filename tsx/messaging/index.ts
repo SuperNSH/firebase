@@ -153,7 +153,6 @@ export class Messaging {
         `messaging.on takes "press", "message" or "token", not \`${String(event)}\``,
       );
     }
-    if (this.tier.kind === "pure") throw unavailable();
     return this.tier.on(wire, listener as (payload: unknown) => void);
   }
 }

@@ -11,6 +11,7 @@ use serde_json::Value as JsonValue;
 use crate::error::{REGISTER_IN_PROGRESS, reply_error};
 use crate::fid::generate_fid;
 use crate::store::{KeyValueStore, StoredInstallation, store_key};
+use crate::sync::lock;
 use crate::wire::{self};
 
 pub const TOKEN_EXPIRATION_BUFFER_MS: u64 = 60 * 60 * 1000;
@@ -86,21 +87,15 @@ impl Installations {
             .get(&store_key(&self.app.name))
             .as_deref()
             .and_then(StoredInstallation::decode);
-        *self.stored.lock().expect("stored lock") = stored;
+        *lock(&self.stored) = stored;
     }
 
     pub fn id(&self) -> Option<String> {
-        self.stored
-            .lock()
-            .expect("stored lock")
-            .as_ref()
-            .map(|stored| stored.fid.clone())
+        lock(&self.stored).as_ref().map(|stored| stored.fid.clone())
     }
 
     pub fn refresh_token(&self) -> Option<String> {
-        self.stored
-            .lock()
-            .expect("stored lock")
+        lock(&self.stored)
             .as_ref()
             .map(|stored| stored.refresh_token.clone())
     }
@@ -127,12 +122,12 @@ impl Installations {
             self.register().await?;
         }
         if !force_refresh
-            && let Some(cached) = self.cached.lock().expect("cached lock").as_ref()
+            && let Some(cached) = lock(&self.cached).as_ref()
             && now_ms() + TOKEN_EXPIRATION_BUFFER_MS < cached.expires_at_ms
         {
             return Ok(cached.token.clone());
         }
-        let stored = self.stored.lock().expect("stored lock").clone();
+        let stored = lock(&self.stored).clone();
         let stored = stored.ok_or_else(|| {
             FirebaseError::new(
                 crate::error::INVALID_RESPONSE,
@@ -148,7 +143,7 @@ impl Installations {
         )?;
         let body = self.send_body("Generate Auth Token", request).await?;
         let auth = wire::parse_token_reply(&body)?;
-        *self.cached.lock().expect("cached lock") = Some(CachedToken {
+        *lock(&self.cached) = Some(CachedToken {
             token: auth.token.clone(),
             expires_at_ms: now_ms().saturating_add(auth.expires_in_ms),
         });
@@ -156,16 +151,14 @@ impl Installations {
     }
 
     pub fn token_due(&self) -> bool {
-        match self.cached.lock().expect("cached lock").as_ref() {
+        match lock(&self.cached).as_ref() {
             Some(cached) => now_ms() + TOKEN_EXPIRATION_BUFFER_MS >= cached.expires_at_ms,
             None => true,
         }
     }
 
     pub fn token_expires_at_ms(&self) -> Option<u64> {
-        self.cached
-            .lock()
-            .expect("cached lock")
+        lock(&self.cached)
             .as_ref()
             .map(|cached| cached.expires_at_ms)
     }
@@ -182,8 +175,8 @@ impl Installations {
         let body = self.send_body("Create Installation", request).await?;
         let (stored, auth) = wire::parse_register_reply(&body, &fid)?;
         self.store.set(&store_key(&self.app.name), stored.encode());
-        *self.stored.lock().expect("stored lock") = Some(stored.clone());
-        *self.cached.lock().expect("cached lock") = Some(CachedToken {
+        *lock(&self.stored) = Some(stored.clone());
+        *lock(&self.cached) = Some(CachedToken {
             token: auth.token,
             expires_at_ms: now_ms().saturating_add(auth.expires_in_ms),
         });

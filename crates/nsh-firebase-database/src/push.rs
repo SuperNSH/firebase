@@ -1,9 +1,11 @@
 use std::hash::{BuildHasher, Hasher, RandomState};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 const PUSH_CHARS: &[u8; 64] = b"-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz";
 
 const RAND_CHARS: usize = 12;
+
+const MAX_TIMESTAMP_MS: i64 = (1 << 48) - 1;
 
 struct Generator {
     last_ms: i64,
@@ -16,19 +18,20 @@ static GENERATOR: Mutex<Generator> = Mutex::new(Generator {
 });
 
 pub fn push_id(now_ms: i64) -> String {
-    let mut maker = GENERATOR.lock().expect("push id generator");
+    let mut maker = GENERATOR.lock().unwrap_or_else(PoisonError::into_inner);
+    next_id(&mut maker, now_ms)
+}
+
+fn next_id(maker: &mut Generator, now_ms: i64) -> String {
+    let now_ms = now_ms.clamp(0, MAX_TIMESTAMP_MS);
     let duplicate = now_ms == maker.last_ms;
     maker.last_ms = now_ms;
     let mut now = now_ms;
-    let mut chars = [0u8; 8 + RAND_CHARS];
-    for slot in chars[..8].iter_mut().rev() {
-        *slot = PUSH_CHARS[(now % 64) as usize];
+    let mut id = ['-'; 8 + RAND_CHARS];
+    for slot in id[..8].iter_mut().rev() {
+        *slot = push_char((now % 64) as u8);
         now /= 64;
     }
-    assert!(
-        now == 0,
-        "cannot push at a time past the 8 timestamp characters"
-    );
     if duplicate {
         let mut i = RAND_CHARS - 1;
         while i > 0 && maker.rand[i] == 63 {
@@ -39,21 +42,24 @@ pub fn push_id(now_ms: i64) -> String {
     } else {
         maker.rand = random_72_bits();
     }
-    for (slot, index) in chars[8..].iter_mut().zip(maker.rand.iter()) {
-        *slot = PUSH_CHARS[*index as usize];
+    for (slot, index) in id[8..].iter_mut().zip(maker.rand.iter()) {
+        *slot = push_char(*index);
     }
-    String::from_utf8(chars.to_vec()).expect("push id characters are ASCII")
+    id.iter().collect()
+}
+
+fn push_char(index: u8) -> char {
+    char::from(PUSH_CHARS[usize::from(index % 64)])
 }
 
 fn random_72_bits() -> [u8; RAND_CHARS] {
-    let state = RandomState::new();
     let mut rand = [0u8; RAND_CHARS];
-    for (i, slot) in rand.iter_mut().enumerate() {
-        let mut hasher = state.build_hasher();
-        hasher.write_u8(i as u8);
-        *slot = (hasher.finish() % 64) as u8;
+    if getrandom::fill(&mut rand).is_err() {
+        for slot in &mut rand {
+            *slot = RandomState::new().build_hasher().finish() as u8;
+        }
     }
-    rand
+    rand.map(|byte| byte % 64)
 }
 
 #[cfg(test)]
@@ -83,9 +89,13 @@ mod tests {
     #[test]
     fn ids_within_one_millisecond_keep_increasing() {
         let now = 1_767_258_000_500_i64;
-        let first = push_id(now);
-        let second = push_id(now);
-        let third = push_id(now);
+        let mut maker = Generator {
+            last_ms: 0,
+            rand: [0; RAND_CHARS],
+        };
+        let first = next_id(&mut maker, now);
+        let second = next_id(&mut maker, now);
+        let third = next_id(&mut maker, now);
         assert!(first < second, "{first} !< {second}");
         assert!(second < third, "{second} !< {third}");
     }
@@ -96,5 +106,15 @@ mod tests {
         let last = push_id(now);
         let next_ms = push_id(now + 1);
         assert!(last < next_ms, "{last} !< {next_ms}");
+    }
+
+    #[test]
+    fn a_time_out_of_range_still_gives_an_id_and_the_next_push_works() {
+        for now in [-1, i64::MIN, i64::MAX] {
+            assert_eq!(push_id(now).len(), 20, "{now}");
+        }
+        assert!(push_id(-1).starts_with("--------"));
+        assert!(push_id(i64::MAX).starts_with("zzzzzzzz"));
+        assert_eq!(push_id(1_767_258_001_000).len(), 20);
     }
 }

@@ -3,6 +3,8 @@ use std::sync::Mutex;
 
 use serde_json::json;
 
+use crate::sync::lock;
+
 pub trait KeyValueStore: Send + Sync {
     fn get(&self, key: &str) -> Option<String>;
     fn set(&self, key: &str, value: String);
@@ -28,22 +30,15 @@ impl MemoryStore {
 
 impl KeyValueStore for MemoryStore {
     fn get(&self, key: &str) -> Option<String> {
-        self.entries
-            .lock()
-            .expect("memory store lock")
-            .get(key)
-            .cloned()
+        lock(&self.entries).get(key).cloned()
     }
 
     fn set(&self, key: &str, value: String) {
-        self.entries
-            .lock()
-            .expect("memory store lock")
-            .insert(key.to_owned(), value);
+        lock(&self.entries).insert(key.to_owned(), value);
     }
 
     fn remove(&self, key: &str) {
-        self.entries.lock().expect("memory store lock").remove(key);
+        lock(&self.entries).remove(key);
     }
 }
 

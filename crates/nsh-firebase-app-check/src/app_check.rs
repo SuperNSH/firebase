@@ -6,6 +6,7 @@ use serde_json::{Value as JsonValue, json};
 use crate::clock::{Clock, SystemClock};
 use crate::error::{INVALID_ARGUMENT, invalid_response, needs_attestation, reply_error};
 use crate::store::{CachedToken, KeyValueStore, store_key};
+use crate::sync::lock;
 use crate::transport::{Exchange, FetchExchange};
 use crate::wire::{exchange_debug_token_request, parse_token_reply};
 
@@ -139,7 +140,7 @@ impl AppCheck {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<CachedToken>> {
-        self.cache.lock().expect("app-check cache lock")
+        lock(&self.cache)
     }
 }
 

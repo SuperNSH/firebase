@@ -289,13 +289,18 @@ describe("analytics", () => {
     expect(app.texts()).toContain("pending 0 dropped 0");
   });
 
-  test("without a host the native path refuses to build without a transport", async () => {
+  test("without a host or a transport the client builds and its calls reject as unavailable", async () => {
     const app: App = await open(ENTRY, { clock: {} });
     await app.waitFor("text:ready");
     await app.press("id:init-native");
-    await app.waitFor(
-      "text:init: core/invalid-argument: no analytics transport configured; pass a transport, mp or collector",
-    );
+    await app.waitFor("text:client ready");
+    await app.press("id:log");
+    await app.press("id:deny");
+    await app.waitFor("text:client ready");
+    await app.press("id:log-awaited");
+    await app.waitFor("text:/^awaited: core\\/unavailable/");
+    await app.press("id:log-reserved");
+    await app.waitFor("text:/^logged reserved: core\\/invalid-argument/");
   });
 });
 

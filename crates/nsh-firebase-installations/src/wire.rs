@@ -188,7 +188,7 @@ mod tests {
                 "fid": FID,
                 "authVersion": "FIS_v2",
                 "appId": APP_ID,
-                "sdkVersion": "w:0.1.0",
+                "sdkVersion": concat!("w:", env!("CARGO_PKG_VERSION")),
             })
         );
     }
@@ -205,7 +205,7 @@ mod tests {
         let body: JsonValue = serde_json::from_str(&body_text(&request)).unwrap();
         assert_eq!(
             body,
-            json!({ "installation": { "sdkVersion": "w:0.1.0", "appId": APP_ID } })
+            json!({ "installation": { "sdkVersion": concat!("w:", env!("CARGO_PKG_VERSION")), "appId": APP_ID } })
         );
     }
 
