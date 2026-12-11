@@ -161,7 +161,7 @@ impl InAppMessage {
     }
 
     async fn end(&self, action: Report, detail: &str) -> Result<(), FirebaseError> {
-        if self.ended.replace(true) {
+        if self.ended.get() {
             return Ok(());
         }
         InAppMessaging

@@ -45,9 +45,9 @@ const PERMISSION_OPTIONS = [
   "sound",
   "providesAppNotificationSettings",
 ] as const;
-const TOPIC = /^[a-zA-Z0-9\-_.~%]{1,900}$/;
+const TOPIC = /^[a-zA-Z0-9\-_.~%/]+$/;
 const HEX_BYTES = /^([0-9a-f]{2})+$/i;
-const IMPORTANCE_DEFAULT = 3;
+const IMPORTANCE_DEFAULT = 4;
 const IMPORTANCE_MAX = 5;
 
 const STATUS_OF_PERMISSION: Record<Exclude<MessagingPermission, "unavailable">, AuthorizationStatus> = {
@@ -114,7 +114,7 @@ function senderArgs(options: TokenOptions): { senderId?: string } {
 }
 
 function isListed(): Promise<boolean> {
-  return isNativeSupported("firebase.messaging.token");
+  return isNativeSupported("firebase.messaging.token").then(() => true);
 }
 
 export class Messaging {
@@ -285,7 +285,7 @@ export class Messaging {
 
   async unsubscribe(topic: string): Promise<void> {
     checkTopic("unsubscribe", topic);
-    await call("firebase.messaging.unsubscribe", { topic });
+    await call("firebase.messaging.unsubscribe", { topic: `${topic}-` });
   }
 
   async isDeliveryMetricsExportToBigQueryEnabled(): Promise<boolean> {

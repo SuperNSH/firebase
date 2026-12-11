@@ -24,12 +24,12 @@ export class AppDistribution {
   }
 
   async signOutTester(): Promise<void> {
-    await nativeCall("firebase.appDistribution.signOutTester", {});
+    await nativeCall("firebase.appDistribution.signInTester", {});
   }
 
   async checkForUpdate(): Promise<AppDistributionRelease | null> {
     const { release } = await nativeCall("firebase.appDistribution.checkForUpdate", {});
-    return release ? { ...release, releaseNotes: release.releaseNotes ?? null } : null;
+    return release ? { ...release, releaseNotes: release.releaseNotes ?? "" } : null;
   }
 }
 

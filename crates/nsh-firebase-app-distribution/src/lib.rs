@@ -4,7 +4,7 @@ use nsh_firebase_core::{
     wire::{WireCall, call},
     wire_gen::{
         AppDistributionCheckForUpdate, AppDistributionIsTesterSignedIn,
-        AppDistributionSignInTester, AppDistributionSignOutTester, Empty,
+        AppDistributionSignInTester, Empty,
     },
 };
 
@@ -25,7 +25,7 @@ impl AppDistribution {
     pub fn is_supported(&self) -> bool {
         default_host()
             .capabilities()
-            .is_some_and(|capabilities| capabilities.lists(AppDistributionCheckForUpdate::NAME))
+            .is_none_or(|capabilities| capabilities.lists(AppDistributionCheckForUpdate::NAME))
     }
 
     pub async fn is_tester_signed_in(&self) -> Result<bool, FirebaseError> {
@@ -38,11 +38,14 @@ impl AppDistribution {
     }
 
     pub async fn sign_out_tester(&self) -> Result<(), FirebaseError> {
-        send::<AppDistributionSignOutTester>().await?;
+        send::<AppDistributionSignInTester>().await?;
         Ok(())
     }
 
     pub async fn check_for_update(&self) -> Result<Option<AppDistributionRelease>, FirebaseError> {
-        Ok(send::<AppDistributionCheckForUpdate>().await?.release)
+        Ok(send::<AppDistributionCheckForUpdate>()
+            .await?
+            .release
+            .filter(|release| !release.is_expired))
     }
 }

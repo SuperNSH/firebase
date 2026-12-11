@@ -119,7 +119,7 @@ pub enum AuthorizationStatus {
     Denied = 0,
     Authorized = 1,
     Provisional = 2,
-    Ephemeral = 3,
+    Ephemeral = 4,
 }
 
 impl AuthorizationStatus {
@@ -203,7 +203,7 @@ impl NotificationChannel {
             id: id.into(),
             name: name.into(),
             description: None,
-            importance: 3,
+            importance: 4,
         }
     }
 }

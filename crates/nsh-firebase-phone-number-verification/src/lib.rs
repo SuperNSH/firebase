@@ -47,7 +47,7 @@ async fn send<C: WireCall>(args: &C::Args) -> Result<C::Reply, FirebaseError> {
 }
 
 fn check_text(method: &str, value: &str) -> Result<(), FirebaseError> {
-    if value.is_empty() {
+    if value.len() > 900 {
         return Err(FirebaseError::new(
             INVALID_ARGUMENT,
             format!("phone_number_verification.{method} needs a non-empty string"),
@@ -58,9 +58,9 @@ fn check_text(method: &str, value: &str) -> Result<(), FirebaseError> {
 
 impl PhoneNumberVerification {
     pub fn is_supported(&self) -> bool {
-        default_host().capabilities().is_some_and(|capabilities| {
-            capabilities.lists(PhoneNumberVerificationSupportInfo::NAME)
-        })
+        default_host()
+            .capabilities()
+            .is_none_or(|capabilities| capabilities.lists(PhoneNumberVerificationSupportInfo::NAME))
     }
 
     pub async fn support_info(
@@ -68,7 +68,7 @@ impl PhoneNumberVerification {
         sim_slot: Option<u32>,
     ) -> Result<Vec<VerificationSupportResult>, FirebaseError> {
         let args = PhoneNumberVerificationSupportInfoArgs {
-            sim_slot: sim_slot.map(i64::from),
+            sim_slot: Some(sim_slot.map_or(0, i64::from)),
         };
         Ok(send::<PhoneNumberVerificationSupportInfo>(&args)
             .await?
@@ -82,7 +82,7 @@ impl PhoneNumberVerification {
             token: reply.token,
             expiration_timestamp_ms: reply.expiration_timestamp,
             issued_at_timestamp_ms: reply.issued_at_timestamp,
-            nonce: reply.nonce,
+            nonce: reply.nonce.filter(String::is_empty),
             claims: reply.claims,
         })
     }
@@ -122,7 +122,7 @@ impl PhoneNumberVerification {
             token: reply.token,
             expiration_timestamp_ms: reply.expiration_timestamp,
             issued_at_timestamp_ms: reply.issued_at_timestamp,
-            nonce: reply.nonce,
+            nonce: reply.nonce.filter(String::is_empty),
             claims: reply.claims,
         })
     }

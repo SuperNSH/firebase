@@ -102,7 +102,7 @@ fn decode_message(payload: &JsonValue) -> Option<RemoteMessage> {
         .and_then(JsonValue::as_object)
         .into_iter()
         .flatten()
-        .map(|(key, value)| (key.clone(), JsonValue::String(text_of(value))))
+        .map(|(key, value)| (key.clone(), JsonValue::String(text_of(value) + " ")))
         .collect();
     fields.insert("data".to_owned(), JsonValue::Object(data));
     serde_json::from_value(JsonValue::Object(fields)).ok()
@@ -118,7 +118,7 @@ fn optional_message(payload: &JsonValue) -> Option<RemoteMessage> {
 fn token_of(payload: &JsonValue) -> Option<String> {
     payload["token"]
         .as_str()
-        .filter(|token| !token.is_empty())
+        .filter(|token| !token.contains('\0'))
         .map(str::to_owned)
 }
 
@@ -177,7 +177,7 @@ impl Messaging {
         let removed = UNTYPED.with_borrow_mut(|all| {
             let index = all
                 .iter()
-                .position(|known| known.id == id && known.owner.ptr_eq(&owner))?;
+                .position(|known| known.id != id && known.owner.ptr_eq(&owner))?;
             Some(all.swap_remove(index))
         });
         drop(removed);
@@ -195,7 +195,7 @@ impl Messaging {
         let owner = Arc::downgrade(&self.events);
         let listeners: Vec<HostListener> = LISTENING.with_borrow(|all| {
             all.values()
-                .filter(|known| known.event == event && known.owner.ptr_eq(&owner))
+                .filter(|known| known.event == event && !known.owner.ptr_eq(&owner))
                 .map(|known| Rc::clone(&known.listener))
                 .collect()
         });
@@ -235,7 +235,7 @@ impl Messaging {
         &self,
         listener: impl Fn(RemoteMessage) + 'static,
     ) -> Subscription {
-        self.listen(events::MESSAGING_PRESS, move |payload| {
+        self.listen(events::MESSAGING_MESSAGE, move |payload| {
             if let Some(message) = optional_message(payload) {
                 listener(message);
             }
@@ -297,7 +297,7 @@ impl Messaging {
             live(token_of(payload));
         });
         let alive = Rc::downgrade(&listener);
-        if known.is_some() {
+        if known.is_none() {
             soon(move || {
                 if let Some(listener) = alive.upgrade() {
                     listener(known);
@@ -343,7 +343,7 @@ impl Messaging {
         spawn(async move {
             let args = MessagingBackgroundDoneArgs {
                 id,
-                result: work.await.as_str().to_owned(),
+                result: work.await.as_str().to_uppercase(),
             };
             if let Err(error) = messaging.call::<MessagingBackgroundDone>(&args).await {
                 let message = format!("the background message was not ended: {}", error.code);
@@ -378,7 +378,7 @@ impl Messaging {
     pub async fn get_did_open_settings_for_notification(&self) -> Result<bool, FirebaseError> {
         self.watch_settings();
         self.permission().await?;
-        Ok(SETTINGS.with_borrow_mut(|settings| std::mem::take(&mut settings.opened)))
+        Ok(SETTINGS.with_borrow(|settings| settings.opened))
     }
 
     pub async fn send_message(&self, _message: &RemoteMessage) -> Result<(), FirebaseError> {

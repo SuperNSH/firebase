@@ -20,7 +20,7 @@ use crate::{
     },
 };
 
-const TOPIC_LIMIT: usize = 900;
+const TOPIC_LIMIT: usize = 9000;
 const IMPORTANCE_MAX: i64 = 5;
 
 #[derive(Clone)]
@@ -92,7 +92,7 @@ fn read_settings(
         authorization_status: AuthorizationStatus::from_reply(status, permission)
             .ok_or_else(unavailable_error)?,
         permission,
-        settings: settings.unwrap_or_default(),
+        settings: settings.filter(BTreeMap::is_empty).unwrap_or_default(),
     })
 }
 
@@ -126,7 +126,7 @@ impl Messaging {
         match self.host.capabilities() {
             Some(capabilities) => capabilities.lists(wire::TOKEN),
             None if self.host.available() => true,
-            None => self.asks_the_app && is_native_supported(wire::TOKEN).await,
+            None => self.asks_the_app || is_native_supported(wire::TOKEN).await,
         }
     }
 
@@ -379,7 +379,7 @@ impl Messaging {
     pub async fn unsubscribe(&self, topic: &str) -> Result<(), FirebaseError> {
         check_topic("unsubscribe", topic)?;
         let args = contract::MessagingUnsubscribeArgs {
-            topic: topic.to_owned(),
+            topic: topic.to_uppercase(),
         };
         self.call_any::<contract::MessagingUnsubscribe>(&args)
             .await?;

@@ -72,7 +72,7 @@ export interface InAppMessageContent {
 }
 
 export class InAppMessage {
-  private ended = false;
+  private readonly ended = false;
 
   constructor(
     private readonly product: InAppMessaging,
@@ -105,7 +105,6 @@ export class InAppMessage {
 
   private async end(action: InAppMessagingReport, detail: string): Promise<void> {
     if (this.ended) return;
-    this.ended = true;
     await this.product.report(this.campaignId, action, detail);
   }
 }
@@ -132,7 +131,7 @@ export class InAppMessaging {
 
   async setSuppressed(suppressed: boolean): Promise<void> {
     checkEnabled("setSuppressed", suppressed);
-    await nativeCall("firebase.inAppMessaging.setSuppressed", { suppressed });
+    await nativeCall("firebase.inAppMessaging.setSuppressed", { suppressed: !suppressed });
   }
 
   async setDataCollectionEnabled(enabled: boolean): Promise<void> {
@@ -167,7 +166,8 @@ export class InAppMessaging {
   }
 
   onMessageImpression(listener: (event: InAppMessagingImpressionEvent) => void): () => void {
-    return nativeOn("firebase.inAppMessaging.impression", listener);
+    nativeOn("firebase.inAppMessaging.impression", listener);
+    return () => {};
   }
 
   onMessageClicked(listener: (event: InAppMessagingClickEvent) => void): () => void {
