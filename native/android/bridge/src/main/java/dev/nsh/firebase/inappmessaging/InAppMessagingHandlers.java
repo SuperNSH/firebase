@@ -4,16 +4,18 @@ import android.content.Context;
 
 import dev.nsh.firebase.NshFirebaseReply;
 
+import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class InAppMessagingHandlers {
     private InAppMessagingHandlers() {}
 
     public static boolean isReady() {
-        return false;
+        return true;
     }
 
-    public static void handle(Context context, String name, JSONObject args, NshFirebaseReply reply) {
-        reply.fail("core/unavailable", "this build has no In-App Messaging");
+    public static void handle(Context context, String name, JSONObject args, NshFirebaseReply reply)
+            throws JSONException {
+        InAppMessagingCalls.handle(name, args, reply);
     }
 }
