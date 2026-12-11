@@ -235,7 +235,7 @@ scenario!(
 
 scenario!(
     a_429_holds_later_fetches_back_until_the_services_time_passes,
-    Throttled,
+    HeldBack,
     vec![throttled(3), config("hello", 1)],
     "remote-config/throttled remote-config/throttled throttled ok",
     sent_twice,

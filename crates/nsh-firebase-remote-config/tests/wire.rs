@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use nsh_firebase_core::host::HostCallFuture;
 use nsh_firebase_core::{FirebaseError, FirebaseHost, FirebaseOptions, initialize_app};
-use nsh_firebase_remote_config::{NativeRemoteConfig, RemoteConfigSettings};
-use serde_json::Value as JsonValue;
+use nsh_firebase_remote_config::{NativeRemoteConfig, RemoteConfig, RemoteConfigSettings};
+use serde_json::{Value as JsonValue, json};
 
 const CALLS: [&str; 15] = [
     "setDefaults",
@@ -127,5 +127,20 @@ async fn every_call_emits_its_vector_and_maps_its_error() {
             Some(error.code.as_str()),
             vector["errors"][0]["code"].as_str()
         );
+    }
+}
+
+#[test]
+fn values_read_as_booleans_and_numbers() {
+    let text = include_str!("../../../contract/engine-vectors/remote-config/values.json");
+    let vectors: Vec<JsonValue> = serde_json::from_str(text).unwrap();
+    let config = RemoteConfig::new();
+    for vector in vectors {
+        config
+            .set_defaults(&json!({ "key": vector["value"] }))
+            .unwrap();
+        let read = (config.get_boolean("key"), config.get_number("key"));
+        let expected = (vector["boolean"].as_bool(), vector["number"].as_f64());
+        assert_eq!((Some(read.0), Some(read.1)), expected, "{vector}");
     }
 }
