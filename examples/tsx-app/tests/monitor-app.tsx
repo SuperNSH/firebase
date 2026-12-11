@@ -1,12 +1,14 @@
 import { mount, signal, Text, View } from "nsh";
 import { Monitor, instrumentFetch, nextEventId } from "nsh-firebase/monitor";
 
+const LISTENER_FAILED = "a listener failed";
+
 export function MonitorExerciseApp() {
   const line = signal("ready");
   const monitor = new Monitor();
   let heard = 0;
   monitor.subscribe(() => {
-    throw new Error("a listener failed");
+    throw new Error(LISTENER_FAILED);
   });
   monitor.subscribe(() => {
     heard += 1;
@@ -15,7 +17,11 @@ export function MonitorExerciseApp() {
   const fetchOnce = () => {
     instrumentFetch(monitor)("http://127.0.0.1:19000/todos.json")
       .then((response) => `status=${response.status}`)
-      .catch((error: unknown) => `rejected=${error instanceof Error ? error.message : String(error)}`)
+      .catch((error: unknown) =>
+        error instanceof Error && error.message === LISTENER_FAILED
+          ? "rejected=listener"
+          : "rejected=network",
+      )
       .then((outcome) => line.set(`${outcome} recorded=${monitor.length} heard=${heard}`));
   };
 
