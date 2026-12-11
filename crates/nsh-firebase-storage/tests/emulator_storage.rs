@@ -1,10 +1,10 @@
 use std::{
     sync::{Arc, Mutex, OnceLock},
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use nsh_core::prelude::*;
-use nsh_engine::{Clock, EngineConfig, Root};
+use nsh_engine::{EngineConfig, Root};
 use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
 use nsh_firebase_storage::{FirebaseStorage, SettableMetadata, UploadState};
 use nsh_testing::{Headless, UreqNetwork};
@@ -16,10 +16,6 @@ const FIXTURE: &[u8] =
 fn progress_log() -> &'static Mutex<Vec<String>> {
     static LOG: OnceLock<Mutex<Vec<String>>> = OnceLock::new();
     LOG.get_or_init(|| Mutex::new(Vec::new()))
-}
-
-fn clock() -> Clock {
-    Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000))
 }
 
 #[component]
@@ -100,7 +96,6 @@ async fn round_trip(storage: &FirebaseStorage) -> Result<String, FirebaseError> 
 fn upload_download_url_round_trip_and_delete() {
     progress_log().lock().unwrap().clear();
     let mut config = EngineConfig::new(Root::of::<SandboxApp>());
-    config.clock = clock();
     config.network = Some(Arc::new(UreqNetwork::new()));
     let mut app = Headless::start(config).unwrap();
     app.wait_for("text:sandbox running").unwrap();
