@@ -25,6 +25,7 @@ import com.google.firebase.appcheck.AppCheckProviderFactory;
 import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory;
 import com.google.firebase.appcheck.internal.DefaultFirebaseAppCheck;
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -591,23 +592,9 @@ public final class NshFirebase {
             wanted = replacedByDebug;
             replacedByDebug = null;
         } else if (installed == null) {
-            wanted = playIntegrityFactory();
+            wanted = PlayIntegrityAppCheckProviderFactory.getInstance();
         }
         if (wanted != null) appCheck.installAppCheckProviderFactory(wanted);
-    }
-
-    // why: firebase-appcheck-playintegrity is an optional dependency of the app, so nothing here may link to it.
-    private static AppCheckProviderFactory playIntegrityFactory() {
-        try {
-            return (AppCheckProviderFactory) Class
-                    .forName("com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory")
-                    .getMethod("getInstance").invoke(null);
-        } catch (ClassNotFoundException absent) {
-            return null;
-        } catch (ReflectiveOperationException | LinkageError e) {
-            Log.w(TAG, "cannot use Play Integrity", e);
-            return null;
-        }
     }
 
     private static void functionsCall(Map<?, ?> args, Reply reply) {

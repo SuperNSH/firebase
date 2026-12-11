@@ -39,10 +39,10 @@ dependencies {
     implementation 'com.google.firebase:firebase-installations'
     implementation 'com.google.firebase:firebase-appcheck'
     implementation 'com.google.firebase:firebase-appcheck-debug'
+    implementation 'com.google.firebase:firebase-appcheck-playintegrity'
     implementation 'com.google.firebase:firebase-functions'
 
     testImplementation files('../libs/nsh.aar')
-    testImplementation 'com.google.firebase:firebase-appcheck-playintegrity'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.mockito:mockito-core:5.20.0'
     testImplementation 'org.robolectric:robolectric:4.16'

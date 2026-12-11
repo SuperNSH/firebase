@@ -91,11 +91,11 @@ The handlers (`firebase.firestore.*`, `firebase.remote-config.*`,
 `firebase.appCheck.getToken`, `firebase.functions.call`) are registered like
 the messaging and analytics ones: the host's `registerHandlers(on:)` loop
 covers every name in `NshFirebase.handlerNames`. Nothing extra is needed at
-configure time, with one exception: `firebase.appCheck.getToken({debug:true})`
-swaps in `AppCheckDebugProviderFactory()` on the first debug call — App Check
-requires the provider factory to be set before its first token fetch, so the
-first non-debug `getToken` after a debug call still runs on whichever factory
-was in place first. Crashlytics, Installations, Remote Config, Firestore and
+configure time. The library sets its App Check factory before it calls
+`FirebaseApp.configure`: DeviceCheck on a device, the debug provider on the
+simulator. Set `NshFirebase.shared.appCheckProviderFactory` before configuring
+to use another one. `firebase.appCheck.getToken({debug:true})` uses the debug
+provider for that call; a later call without `debug` goes back to yours. Crashlytics, Installations, Remote Config, Firestore and
 Functions need no setup call at all: `FirebaseApp.configure` plus the module
 imports is the whole integration (the SDK's component discovery does the
 rest, the same mechanism RNFB's `RNFBConfig`, `RNFBFirestore` and co. rely

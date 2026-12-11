@@ -28,5 +28,6 @@ dependencies {
     api 'com.google.firebase:firebase-installations'
     api 'com.google.firebase:firebase-appcheck'
     api 'com.google.firebase:firebase-appcheck-debug'
+    api 'com.google.firebase:firebase-appcheck-playintegrity'
     api 'com.google.firebase:firebase-functions'
 }

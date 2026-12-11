@@ -77,10 +77,11 @@ setup visible in one place and works without touching the host's build.
    Crashlytics on a modern BoM needs no manifest entry and no init provider, but it does need a build id: without the Crashlytics Gradle plugin the app crashes at launch with "The Crashlytics build ID is missing" (seen on the emulator). The sandbox host carries a fixed fake `com.google.firebase.crashlytics.mapping_file_id` string in `examples/host-android/app/src/main/res/values/crashlytics.xml`; a real app applies the plugin instead
    (RNFB's `ReactNativeFirebaseCrashlyticsInitProvider` exists only to
    toggle collection off before RNFB's own init — we do not turn collection
-   off). App Check's debug provider needs nothing at build time either: the
-   factory is swapped at runtime from `firebase.appCheck.getToken({debug:true})`
-   (`DebugAppCheckProviderFactory.getInstance()`, the same call FlutterFire's
-   `FirebaseAppCheckPlugin.kt` makes), before the first token fetch.
+   off). App Check needs nothing at build time either:
+   `NshFirebase.init` keeps a provider factory the app installed first, else it
+   installs Play Integrity. `firebase.appCheck.getToken({debug:true})` puts
+   `DebugAppCheckProviderFactory` in its place, and the next call without
+   `debug` puts the previous one back.
 4. **Notification channel.** Created at runtime by `NshFirebase.init` (and
    idempotently before every `show`) as `dev.nsh.firebase.notifications`,
    `IMPORTANCE_HIGH`, badge on — following NSH's `Notifications`
