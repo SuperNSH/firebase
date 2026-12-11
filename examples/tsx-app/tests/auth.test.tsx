@@ -8,8 +8,8 @@ const SIGN_IN_URL =
   "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-nsh-fake-api-key";
 const CUSTOM_URL =
   "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo-nsh-fake-api-key";
-const VERIFY_URL =
-  "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:verifyCustomToken?key=demo-nsh-fake-api-key";
+const IDP_URL =
+  "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-nsh-fake-api-key";
 const REFRESH_URL =
   "http://127.0.0.1:19099/securetoken.googleapis.com/v1/token?key=demo-nsh-fake-api-key";
 const STORE_KEY = "nsh.firebase.auth.[DEFAULT]";
@@ -67,7 +67,8 @@ function jwt(claims: Record<string, unknown>): string {
 }
 
 function sentRequests(app: App): string[] {
-  return app.requests().map((request: StubRequest) => `${request.method} ${request.url} body=${request.body ?? ""}`);
+  const sent = app.requests().filter((request: StubRequest) => !request.url.includes("accounts:lookup"));
+  return sent.map((request: StubRequest) => `${request.method} ${request.url} body=${request.body ?? ""}`);
 }
 
 async function started(
@@ -161,9 +162,9 @@ describe("auth", () => {
     );
   });
 
-  test("a credential from a foreign id token posts verify custom token", async () => {
+  test("a credential from a foreign id token signs in with the provider", async () => {
     const app = await started({
-      [`POST ${VERIFY_URL}`]: () => ({
+      [`POST ${IDP_URL}`]: () => ({
         status: 200,
         body: JSON.stringify({
           idToken: jwt({ sub: "foreign-uid", email: "other@library.test" }),
@@ -176,8 +177,8 @@ describe("auth", () => {
     await app.waitFor("text:credential: ok foreign-uid");
     const sent = sentRequests(app);
     expect(sent.length).toBe(1);
-    expect(sent[0]).toMatch(`POST ${VERIFY_URL} `);
-    expect(sent[0]).toMatch('"token":"foreign-id-token"');
+    expect(sent[0]).toMatch(`POST ${IDP_URL} `);
+    expect(sent[0]).toMatch('"postBody":"id_token=foreign-id-token&providerId=google.com"');
   });
 
   test("the refresh schedule follows the moved clock", async () => {

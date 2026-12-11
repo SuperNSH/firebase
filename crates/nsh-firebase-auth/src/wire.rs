@@ -1,14 +1,9 @@
-use nsh_core::platform::HttpRequest;
-use nsh_firebase_core::{FirebaseError, join_url};
+use nsh_firebase_core::FirebaseError;
 use serde_json::Value as JsonValue;
 
 use crate::error::INVALID_RESPONSE;
 
-const IDENTITY_TOOLKIT: &str = "identitytoolkit.googleapis.com/v1";
-const SECURE_TOKEN_TOKEN: &str = "securetoken.googleapis.com/v1/token";
-
-#[derive(Debug)]
-pub(crate) struct Session {
+pub(crate) struct WireSession {
     pub id_token: String,
     pub refresh_token: String,
     pub expires_in_secs: u64,
@@ -16,37 +11,14 @@ pub(crate) struct Session {
     pub email: Option<String>,
 }
 
-pub(crate) fn identity_request(
-    base: &str,
-    api_key: &str,
-    operation: &str,
-    body: &JsonValue,
-) -> Result<HttpRequest, FirebaseError> {
-    let url = format!(
-        "{}?key={api_key}",
-        join_url(base, &format!("{IDENTITY_TOOLKIT}/{operation}"))
-    );
-    Ok(json_request(&url, body))
-}
-
-pub(crate) fn refresh_request(base: &str, api_key: &str, refresh_token: &str) -> HttpRequest {
-    let url = format!("{}?key={api_key}", join_url(base, SECURE_TOKEN_TOKEN));
-    HttpRequest::post(
-        url,
-        format!(
-            "grant_type=refresh_token&refresh_token={}",
-            form_encode(refresh_token)
-        )
-        .into_bytes(),
+pub(crate) fn refresh_form_body(refresh_token: &str) -> String {
+    format!(
+        "grant_type=refresh_token&refresh_token={}",
+        form_encode(refresh_token)
     )
-    .header("Content-Type", "application/x-www-form-urlencoded")
 }
 
-fn json_request(url: &str, body: &JsonValue) -> HttpRequest {
-    HttpRequest::post(url, body.to_string().into_bytes()).header("Content-Type", "application/json")
-}
-
-fn form_encode(value: &str) -> String {
+pub(crate) fn form_encode(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         match byte {
@@ -59,12 +31,39 @@ fn form_encode(value: &str) -> String {
     out
 }
 
-pub(crate) fn parse_session_reply(
-    body: &str,
+pub(crate) fn parse_reply(body: &str) -> Result<JsonValue, FirebaseError> {
+    serde_json::from_str(body)
+        .map_err(|_| FirebaseError::new(INVALID_RESPONSE, "the reply is not JSON"))
+}
+
+pub(crate) fn text_of(reply: &JsonValue, name: &str) -> Option<String> {
+    reply
+        .get(name)
+        .and_then(JsonValue::as_str)
+        .filter(|text| !text.is_empty())
+        .map(str::to_owned)
+}
+
+pub(crate) fn list_of<'a>(reply: &'a JsonValue, name: &str) -> impl Iterator<Item = &'a JsonValue> {
+    reply
+        .get(name)
+        .and_then(JsonValue::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|item| item.is_object())
+}
+
+pub(crate) fn merged(mut base: JsonValue, over: JsonValue) -> JsonValue {
+    if let (JsonValue::Object(base), JsonValue::Object(over)) = (&mut base, over) {
+        base.extend(over);
+    }
+    base
+}
+
+pub(crate) fn parse_session(
+    reply: &JsonValue,
     accept_access_token: bool,
-) -> Result<Session, FirebaseError> {
-    let reply: JsonValue = serde_json::from_str(body)
-        .map_err(|_| FirebaseError::new(INVALID_RESPONSE, "the reply is not JSON"))?;
+) -> Result<WireSession, FirebaseError> {
     let string = |names: &[&str]| -> Option<&str> {
         names
             .iter()
@@ -79,10 +78,12 @@ pub(crate) fn parse_session_reply(
         })
         .ok_or_else(|| missing("idToken"))?
         .to_owned();
-    let expires_in_secs = string(&["expiresIn", "expires_in"])
-        .and_then(|text| text.parse::<u64>().ok())
-        .ok_or_else(|| missing("expiresIn (a number-as-string)"))?;
-    Ok(Session {
+    let expires_in_secs = match string(&["expiresIn", "expires_in"]) {
+        Some(text) => text.parse::<u64>().ok(),
+        None => lifetime_of(&id_token),
+    }
+    .ok_or_else(|| missing("expiresIn (a number-as-string)"))?;
+    Ok(WireSession {
         id_token,
         refresh_token: string(&["refreshToken", "refresh_token"])
             .unwrap_or_default()
@@ -93,13 +94,28 @@ pub(crate) fn parse_session_reply(
     })
 }
 
-fn missing(field: &str) -> FirebaseError {
+pub(crate) fn missing(field: &str) -> FirebaseError {
     FirebaseError::new(INVALID_RESPONSE, format!("the reply has no usable {field}"))
 }
 
-pub(crate) fn uid_from_id_token(id_token: &str) -> Option<String> {
+fn lifetime_of(id_token: &str) -> Option<u64> {
+    let claims = claims_of(id_token)?;
+    let expires = claims.get("exp")?.as_u64()?;
+    Some(expires.saturating_sub(claims.get("iat")?.as_u64()?))
+}
+
+pub(crate) fn claims_of(id_token: &str) -> Option<JsonValue> {
     let payload = id_token.split('.').nth(1)?;
     let claims: JsonValue = serde_json::from_slice(&base64url_decode(payload)?).ok()?;
+    claims.is_object().then_some(claims)
+}
+
+pub(crate) fn firebase_claim(id_token: &str, name: &str) -> Option<String> {
+    text_of(claims_of(id_token)?.get("firebase")?, name)
+}
+
+pub(crate) fn uid_from_id_token(id_token: &str) -> Option<String> {
+    let claims = claims_of(id_token)?;
     claims
         .get("sub")
         .or_else(|| claims.get("user_id"))
@@ -134,45 +150,23 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
-    const BASE: &str = "http://127.0.0.1:19099";
+    fn parse_session_reply(body: &str, accept: bool) -> Result<WireSession, FirebaseError> {
+        parse_session(&parse_reply(body)?, accept)
+    }
 
-    #[test]
-    fn identity_requests_sit_under_the_base_with_the_api_key() {
-        let request = identity_request(BASE, "demo-key", "accounts:signUp", &json!({})).unwrap();
-        assert_eq!(
-            request.url,
-            "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key"
-        );
-        assert_eq!(request.method, "POST");
-        assert!(
-            request
-                .headers
-                .iter()
-                .any(|(name, value)| name == "Content-Type" && value == "application/json")
-        );
+    fn refused(body: &str) -> String {
+        parse_session_reply(body, false)
+            .err()
+            .expect("a reply no session can be read from")
+            .code
     }
 
     #[test]
     fn refresh_requests_are_form_encoded() {
-        let request = refresh_request(BASE, "demo-key", "abc123");
         assert_eq!(
-            request.url,
-            "http://127.0.0.1:19099/securetoken.googleapis.com/v1/token?key=demo-key"
-        );
-        assert_eq!(
-            request.body,
-            nsh_core::platform::HttpBody::Bytes(
-                b"grant_type=refresh_token&refresh_token=abc123".to_vec()
-            )
-        );
-        assert!(
-            request
-                .headers
-                .iter()
-                .any(|(name, value)| name == "Content-Type"
-                    && value == "application/x-www-form-urlencoded")
+            refresh_form_body("abc+123"),
+            "grant_type=refresh_token&refresh_token=abc%2B123"
         );
     }
 
@@ -188,7 +182,8 @@ mod tests {
             r#"{"idToken":"t.token","refreshToken":"r","expiresIn":"3600","localId":"u1","email":"e@x.test"}"#,
             false,
         )
-        .unwrap();
+        .ok()
+        .expect("a session");
         assert_eq!(session.id_token, "t.token");
         assert_eq!(session.refresh_token, "r");
         assert_eq!(session.expires_in_secs, 3600);
@@ -202,7 +197,8 @@ mod tests {
             r#"{"access_token":"at","expires_in":"3600","refresh_token":"r2","user_id":"u2"}"#,
             true,
         )
-        .unwrap();
+        .ok()
+        .expect("a session");
         assert_eq!(session.id_token, "at");
         assert_eq!(session.refresh_token, "r2");
         assert_eq!(session.expires_in_secs, 3600);
@@ -211,13 +207,20 @@ mod tests {
 
     #[test]
     fn a_reply_without_a_token_or_expiry_is_an_invalid_response() {
-        let no_token = parse_session_reply(r#"{"expiresIn":"3600"}"#, false).unwrap_err();
-        assert_eq!(no_token.code, INVALID_RESPONSE);
-        let bad_expiry =
-            parse_session_reply(r#"{"idToken":"t","expiresIn":3600}"#, false).unwrap_err();
-        assert_eq!(bad_expiry.code, INVALID_RESPONSE);
-        let not_json = parse_session_reply("<html>", false).unwrap_err();
-        assert_eq!(not_json.code, INVALID_RESPONSE);
+        assert_eq!(refused(r#"{"expiresIn":"3600"}"#), INVALID_RESPONSE);
+        assert_eq!(
+            refused(r#"{"idToken":"t","expiresIn":3600}"#),
+            INVALID_RESPONSE
+        );
+        assert_eq!(refused("<html>"), INVALID_RESPONSE);
+    }
+
+    #[test]
+    fn a_reply_without_an_expiry_lasts_as_long_as_its_token() {
+        let claims = base64url_no_pad(br#"{"sub":"u1","iat":1000,"exp":4600}"#);
+        let body = format!(r#"{{"idToken":"header.{claims}.signature"}}"#);
+        let session = parse_session_reply(&body, false).ok().expect("a session");
+        assert_eq!(session.expires_in_secs, 3600);
     }
 
     #[test]

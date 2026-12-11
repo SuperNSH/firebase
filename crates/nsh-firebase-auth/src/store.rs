@@ -1,14 +1,26 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
-use serde_json::json;
+use nsh_firebase_core::{FirebaseError, error::UNAVAILABLE, lock};
+use serde_json::{Value as JsonValue, json};
 
-use crate::auth::AuthUser;
+use crate::{
+    mfa::stored_factors,
+    user::{AuthUser, UserInfo, UserMetadata},
+    wire::{list_of, text_of},
+};
 
 pub trait KeyValueStore: Send + Sync {
     fn get(&self, key: &str) -> Option<String>;
     fn set(&self, key: &str, value: String);
     fn remove(&self, key: &str);
+
+    fn set_access_group(&self, _group: Option<&str>) -> Result<(), FirebaseError> {
+        Err(FirebaseError::new(
+            UNAVAILABLE,
+            "this persistence has no access groups",
+        ))
+    }
 }
 
 #[derive(Default)]
@@ -30,22 +42,15 @@ impl MemoryStore {
 
 impl KeyValueStore for MemoryStore {
     fn get(&self, key: &str) -> Option<String> {
-        self.entries
-            .lock()
-            .expect("memory store lock")
-            .get(key)
-            .cloned()
+        lock(&self.entries).get(key).cloned()
     }
 
     fn set(&self, key: &str, value: String) {
-        self.entries
-            .lock()
-            .expect("memory store lock")
-            .insert(key.to_owned(), value);
+        lock(&self.entries).insert(key.to_owned(), value);
     }
 
     fn remove(&self, key: &str) {
-        self.entries.lock().expect("memory store lock").remove(key);
+        lock(&self.entries).remove(key);
     }
 }
 
@@ -69,109 +74,161 @@ pub(crate) fn store_key(app_name: &str) -> String {
     format!("nsh.firebase.auth.{app_name}")
 }
 
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct StoredSession {
-    pub uid: String,
-    pub email: Option<String>,
-    pub is_anonymous: bool,
-    pub id_token: String,
-    pub refresh_token: String,
-    pub expires_at_ms: u64,
-    pub next_refresh_at_ms: u64,
+pub(crate) fn record_of(user: &AuthUser) -> JsonValue {
+    let providers: Vec<JsonValue> = user
+        .provider_data
+        .iter()
+        .map(|info| {
+            json!({
+                "providerId": info.provider_id,
+                "uid": info.uid,
+                "displayName": info.display_name,
+                "email": info.email,
+                "phoneNumber": info.phone_number,
+                "photoURL": info.photo_url,
+            })
+        })
+        .collect();
+    let factors: Vec<JsonValue> = user
+        .enrolled_factors
+        .iter()
+        .map(|factor| {
+            json!({
+                "uid": factor.uid,
+                "displayName": factor.display_name,
+                "enrollmentTime": factor.enrollment_time,
+                "factorId": factor.factor_id.as_str(),
+                "phoneNumber": factor.phone_number,
+            })
+        })
+        .collect();
+    json!({
+        "v": 1,
+        "uid": user.uid,
+        "email": user.email,
+        "isAnonymous": user.is_anonymous,
+        "idToken": user.id_token,
+        "refreshToken": user.refresh_token,
+        "expiresAtMs": user.expires_at_ms,
+        "nextRefreshAtMs": user.next_refresh_at_ms,
+        "displayName": user.display_name,
+        "photoURL": user.photo_url,
+        "phoneNumber": user.phone_number,
+        "emailVerified": user.email_verified,
+        "tenantId": user.tenant_id,
+        "providerData": providers,
+        "metadata": {
+            "creationTime": user.metadata.creation_time,
+            "lastSignInTime": user.metadata.last_sign_in_time,
+        },
+        "enrolledFactors": factors,
+    })
 }
 
-impl StoredSession {
-    pub(crate) fn of(user: &AuthUser) -> Self {
-        Self {
-            uid: user.uid.clone(),
-            email: user.email.clone(),
-            is_anonymous: user.is_anonymous,
-            id_token: user.id_token.clone(),
-            refresh_token: user.refresh_token.clone(),
-            expires_at_ms: user.expires_at_ms,
-            next_refresh_at_ms: user.next_refresh_at_ms,
-        }
-    }
+pub(crate) fn encode(user: &AuthUser) -> String {
+    record_of(user).to_string()
+}
 
-    pub(crate) fn encode(&self) -> String {
-        json!({
-            "v": 1,
-            "uid": self.uid,
-            "email": self.email,
-            "isAnonymous": self.is_anonymous,
-            "idToken": self.id_token,
-            "refreshToken": self.refresh_token,
-            "expiresAtMs": self.expires_at_ms,
-            "nextRefreshAtMs": self.next_refresh_at_ms,
-        })
-        .to_string()
+pub(crate) fn decode(text: &str) -> Option<AuthUser> {
+    let record: JsonValue = serde_json::from_str(text).ok()?;
+    if record.get("v").and_then(JsonValue::as_u64) != Some(1) {
+        return None;
     }
+    let string = |name: &str| {
+        record
+            .get(name)
+            .and_then(JsonValue::as_str)
+            .map(str::to_owned)
+    };
+    let number = |name: &str| record.get(name).and_then(JsonValue::as_u64);
+    let metadata = record.get("metadata").cloned().unwrap_or_default();
+    Some(AuthUser {
+        uid: string("uid")?,
+        email: string("email"),
+        is_anonymous: record.get("isAnonymous").and_then(JsonValue::as_bool)?,
+        id_token: string("idToken")?,
+        refresh_token: string("refreshToken")?,
+        expires_at_ms: number("expiresAtMs")?,
+        next_refresh_at_ms: number("nextRefreshAtMs")?,
+        display_name: string("displayName"),
+        photo_url: string("photoURL"),
+        phone_number: string("phoneNumber"),
+        email_verified: record.get("emailVerified") == Some(&JsonValue::Bool(true)),
+        tenant_id: string("tenantId"),
+        provider_data: list_of(&record, "providerData")
+            .filter_map(stored_provider)
+            .collect(),
+        metadata: UserMetadata {
+            creation_time: text_of(&metadata, "creationTime"),
+            last_sign_in_time: text_of(&metadata, "lastSignInTime"),
+        },
+        enrolled_factors: stored_factors(&record),
+    })
+}
 
-    pub(crate) fn decode(text: &str) -> Option<Self> {
-        let record: serde_json::Value = serde_json::from_str(text).ok()?;
-        let record = record.as_object()?;
-        if record.get("v").and_then(serde_json::Value::as_u64) != Some(1) {
-            return None;
-        }
-        let string = |name: &str| -> Option<String> {
-            record
-                .get(name)
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        };
-        Some(Self {
-            uid: string("uid")?,
-            email: record
-                .get("email")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned),
-            is_anonymous: record
-                .get("isAnonymous")
-                .and_then(serde_json::Value::as_bool)?,
-            id_token: string("idToken")?,
-            refresh_token: string("refreshToken")?,
-            expires_at_ms: record
-                .get("expiresAtMs")
-                .and_then(serde_json::Value::as_u64)?,
-            next_refresh_at_ms: record
-                .get("nextRefreshAtMs")
-                .and_then(serde_json::Value::as_u64)?,
-        })
-    }
+fn stored_provider(info: &JsonValue) -> Option<UserInfo> {
+    Some(UserInfo {
+        provider_id: text_of(info, "providerId")?,
+        uid: text_of(info, "uid").unwrap_or_default(),
+        display_name: text_of(info, "displayName"),
+        email: text_of(info, "email"),
+        phone_number: text_of(info, "phoneNumber"),
+        photo_url: text_of(info, "photoURL"),
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{constants::FactorId, mfa::MultiFactorInfo};
 
-    fn record() -> StoredSession {
-        StoredSession {
+    fn user() -> AuthUser {
+        AuthUser {
             uid: "u1".to_owned(),
             email: Some("e@x.test".to_owned()),
-            is_anonymous: false,
             id_token: "it".to_owned(),
             refresh_token: "rt".to_owned(),
             expires_at_ms: 1_000_000,
             next_refresh_at_ms: 990_000,
+            display_name: Some("Ada".to_owned()),
+            provider_data: vec![UserInfo {
+                provider_id: "password".to_owned(),
+                uid: "e@x.test".to_owned(),
+                ..UserInfo::default()
+            }],
+            enrolled_factors: vec![MultiFactorInfo {
+                uid: "factor".to_owned(),
+                display_name: None,
+                enrollment_time: "2026-01-01T09:00:00Z".to_owned(),
+                factor_id: FactorId::Phone,
+                phone_number: Some("+15555550100".to_owned()),
+            }],
+            ..AuthUser::default()
         }
     }
 
     #[test]
     fn the_record_round_trips_through_camel_case_json() {
-        let text = record().encode();
+        let text = encode(&user());
         assert!(text.contains("\"isAnonymous\""));
         assert!(text.contains("\"refreshToken\""));
-        let back = StoredSession::decode(&text).unwrap();
-        assert_eq!(back.uid, "u1");
-        assert_eq!(back.email.as_deref(), Some("e@x.test"));
-        assert_eq!(back.next_refresh_at_ms, 990_000);
+        assert_eq!(decode(&text), Some(user()));
+    }
+
+    #[test]
+    fn a_record_of_an_older_version_still_decodes() {
+        let old = r#"{"v":1,"uid":"u1","email":null,"isAnonymous":true,"idToken":"it",
+            "refreshToken":"rt","expiresAtMs":1000000,"nextRefreshAtMs":990000}"#;
+        let user = decode(old).unwrap();
+        assert_eq!((user.uid.as_str(), user.is_anonymous), ("u1", true));
+        assert!(user.provider_data.is_empty());
     }
 
     #[test]
     fn a_corrupt_or_wrong_version_record_is_absent() {
-        assert_eq!(StoredSession::decode("not json"), None);
-        assert_eq!(StoredSession::decode(r#"{"v":2}"#), None);
-        assert_eq!(StoredSession::decode(r#"{"v":1,"uid":"u1"}"#), None);
+        assert_eq!(decode("not json"), None);
+        assert_eq!(decode(r#"{"v":2}"#), None);
+        assert_eq!(decode(r#"{"v":1,"uid":"u1"}"#), None);
     }
 
     #[test]

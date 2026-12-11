@@ -40,7 +40,9 @@ export function refreshFormBody(refreshToken: string): string {
   return `grant_type=refresh_token&refresh_token=${formEncode(refreshToken)}`;
 }
 
-export function parseSessionReply(body: string, acceptAccessToken: boolean): WireSession {
+export type Reply = Record<string, unknown>;
+
+export function parseReply(body: string): Reply {
   let parsed: unknown;
   try {
     parsed = JSON.parse(body);
@@ -50,7 +52,20 @@ export function parseSessionReply(body: string, acceptAccessToken: boolean): Wir
   if (parsed === null || typeof parsed !== "object") {
     throw missing("idToken");
   }
-  const reply = parsed as Record<string, unknown>;
+  return parsed as Reply;
+}
+
+export function textOf(reply: Reply, name: string): string | null {
+  const value = reply[name];
+  return typeof value === "string" && value !== "" ? value : null;
+}
+
+export function listOf(reply: Reply, name: string): Reply[] {
+  const value = reply[name];
+  return Array.isArray(value) ? value.filter((item) => typeof item === "object" && item !== null) : [];
+}
+
+export function parseSession(reply: Reply, acceptAccessToken = false): WireSession {
   const string = (names: string[]): string | undefined => {
     for (const name of names) {
       const value = reply[name];
@@ -65,7 +80,7 @@ export function parseSessionReply(body: string, acceptAccessToken: boolean): Wir
     throw missing("idToken");
   }
   const expiresIn = string(["expiresIn", "expires_in"]);
-  const expiresInSecs = expiresIn === undefined ? NaN : (u64FromStr(expiresIn) ?? NaN);
+  const expiresInSecs = expiresIn === undefined ? lifetimeOf(idToken) : (u64FromStr(expiresIn) ?? NaN);
   if (Number.isNaN(expiresInSecs)) {
     throw missing("expiresIn (a number-as-string)");
   }
@@ -96,15 +111,25 @@ function u64FromStr(text: string): number | null {
   return Number(text);
 }
 
+function lifetimeOf(idToken: string): number {
+  const { exp, iat } = claimsOf(idToken) ?? {};
+  return typeof exp === "number" && typeof iat === "number" ? Math.max(0, exp - iat) : NaN;
+}
+
 export function uidFromIdToken(idToken: string): string | null {
+  const claims = claimsOf(idToken);
+  const uid = claims?.sub ?? claims?.user_id;
+  return typeof uid === "string" ? uid : null;
+}
+
+export function claimsOf(idToken: string): Record<string, unknown> | null {
   const payload = idToken.split(".")[1];
   if (payload === undefined) return null;
   const bytes = base64UrlDecode(payload);
   if (bytes === null) return null;
   try {
-    const claims = JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
-    const uid = claims.sub ?? claims.user_id;
-    return typeof uid === "string" ? uid : null;
+    const claims: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return typeof claims === "object" && claims !== null ? (claims as Record<string, unknown>) : null;
   } catch {
     return null;
   }
