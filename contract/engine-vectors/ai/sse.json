@@ -1,0 +1,157 @@
+[
+  {
+    "name": "two chunks",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Hel\"}]}}]}\r\n\r\n",
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"lo\"}]}}],\"usageMetadata\":{\"totalTokenCount\":7}}\r\n\r\n"
+    ],
+    "texts": [
+      "Hel",
+      "lo"
+    ],
+    "whole": {
+      "text": "Hello",
+      "totalTokenCount": 7
+    }
+  },
+  {
+    "name": "an event split over chunks, with comments",
+    "backend": "agentPlatform",
+    "chunks": [
+      ": ping\n\nevent: x\nid: 1\nretry: 5\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[",
+      "{\"text\":\"one\"}]}}]}\n",
+      "\ndata:{\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"two\"}]}}]}\r\r"
+    ],
+    "texts": [
+      "one",
+      "two"
+    ],
+    "whole": {
+      "text": "onetwo",
+      "totalTokenCount": null
+    }
+  },
+  {
+    "name": "a last event without its end",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"end\"}]}}]}"
+    ],
+    "texts": [
+      "end"
+    ],
+    "whole": {
+      "text": "end",
+      "totalTokenCount": null
+    }
+  },
+  {
+    "name": "an empty text and a usage report alone",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\r\n\r\n",
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"\"}]}}]}\r\n\r\n",
+      "data: {\"usageMetadata\":{\"totalTokenCount\":3}}\r\n\r\n"
+    ],
+    "texts": [
+      "a",
+      ""
+    ],
+    "whole": {
+      "text": "a",
+      "totalTokenCount": 3
+    }
+  },
+  {
+    "name": "two candidates",
+    "backend": "agentPlatform",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":1,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"z\"}]}},{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"y\"}]}}]}\r\n\r\n",
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"x\"}]}}]}\r\n\r\n"
+    ],
+    "texts": [
+      "z",
+      "x"
+    ],
+    "whole": {
+      "text": "yx",
+      "totalTokenCount": null
+    }
+  },
+  {
+    "name": "nothing",
+    "backend": "googleAI",
+    "chunks": [],
+    "texts": [],
+    "whole": {
+      "text": "",
+      "totalTokenCount": null
+    }
+  },
+  {
+    "name": "an error after a chunk",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\r\n\r\n",
+      "data: {\"error\":{\"code\":503,\"message\":\"late\",\"status\":\"UNAVAILABLE\"}}\r\n\r\n"
+    ],
+    "texts": [
+      "a"
+    ],
+    "code": "ai/fetch-error"
+  },
+  {
+    "name": "an event that is not JSON",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\r\n\r\n",
+      "data: {oops\n\n"
+    ],
+    "texts": [
+      "a"
+    ],
+    "code": "ai/parse-failed"
+  },
+  {
+    "name": "a part that holds nothing",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{}]}}]}\r\n\r\n"
+    ],
+    "texts": [
+      ""
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "a blocked prompt",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"promptFeedback\":{\"blockReason\":\"SAFETY\"}}\r\n\r\n"
+    ],
+    "texts": [],
+    "whole": {
+      "code": "ai/response-error"
+    }
+  },
+  {
+    "name": "a signature without text",
+    "backend": "googleAI",
+    "chunks": [
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"a\"}]}}]}\r\n\r\n",
+      "data: {\"candidates\":[{\"index\":0,\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"\",\"thoughtSignature\":\"s\"}]}}]}\r\n\r\n"
+    ],
+    "texts": [
+      "a",
+      ""
+    ],
+    "whole": {
+      "text": "a",
+      "totalTokenCount": null,
+      "signatures": [
+        "s"
+      ]
+    }
+  }
+]

@@ -1,0 +1,22 @@
+{
+  "name": "AI tests",
+  "id": "dev.nsh.firebase.ai",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "firebasevertexai.googleapis.com"
+      ]
+    },
+    "host": [
+      "firebase.*"
+    ]
+  },
+  "dependencies": {
+    "nsh-firebase": {
+      "path": "../../../../tsx"
+    }
+  }
+}

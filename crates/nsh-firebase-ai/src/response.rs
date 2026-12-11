@@ -290,7 +290,7 @@ impl GenerateContentCandidate {
                     "the service sent a part that holds nothing",
                 ));
             }
-            if part.text.as_deref() != Some("") {
+            if part.text.as_deref() != Some("") || part.thought_signature.is_some() {
                 whole.parts.push(part.clone());
             }
         }

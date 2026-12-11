@@ -22,5 +22,5 @@ tokio = { version = "1", default-features = false, features = ["macros", "sync"]
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 nsh-engine = { workspace = true }
 nsh-testing = { workspace = true }
-tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "test-util", "time"] }
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }

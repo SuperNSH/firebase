@@ -1,0 +1,228 @@
+[
+  {
+    "name": "a conversation",
+    "history": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "text": "b"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "c"
+          }
+        ]
+      }
+    ],
+    "code": null
+  },
+  {
+    "name": "a function call answered",
+    "history": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "functionCall": {
+              "name": "f",
+              "args": {}
+            }
+          }
+        ]
+      },
+      {
+        "role": "function",
+        "parts": [
+          {
+            "functionResponse": {
+              "name": "f",
+              "response": {}
+            }
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "text": "b",
+            "thoughtSignature": "s"
+          }
+        ]
+      }
+    ],
+    "code": null
+  },
+  {
+    "name": "an empty history",
+    "history": [],
+    "code": null
+  },
+  {
+    "name": "the model first",
+    "history": [
+      {
+        "role": "model",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      }
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "a system content first",
+    "history": [
+      {
+        "role": "system",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      }
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "two user contents in a row",
+    "history": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      },
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "b"
+          }
+        ]
+      }
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "no parts",
+    "history": [
+      {
+        "role": "user",
+        "parts": []
+      }
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "a role nobody has",
+    "history": [
+      {
+        "role": "robot",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      }
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "a user that calls a function",
+    "history": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "functionCall": {
+              "name": "f",
+              "args": {}
+            }
+          }
+        ]
+      }
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "a function that speaks",
+    "history": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "text": "b"
+          }
+        ]
+      },
+      {
+        "role": "function",
+        "parts": [
+          {
+            "text": "c"
+          }
+        ]
+      }
+    ],
+    "code": "ai/invalid-content"
+  },
+  {
+    "name": "a model that sends a picture",
+    "history": [
+      {
+        "role": "user",
+        "parts": [
+          {
+            "text": "a"
+          }
+        ]
+      },
+      {
+        "role": "model",
+        "parts": [
+          {
+            "inlineData": {
+              "mimeType": "image/png",
+              "data": "AA=="
+            }
+          }
+        ]
+      }
+    ],
+    "code": "ai/invalid-content"
+  }
+]

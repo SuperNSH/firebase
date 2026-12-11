@@ -271,7 +271,7 @@ function mergeCandidate(
   const merged = { ...into, ...known } as GenerateContentCandidate;
   if (urlContextMetadata && !isEmpty(urlContextMetadata)) merged.urlContextMetadata = urlContextMetadata;
   if (content?.parts) {
-    const parts = content.parts.map(typedPart).filter((part) => part.type !== "text" || part.text !== "");
+    const parts = content.parts.map(heldPart).filter((part) => part.type !== "text" || part.text || part.thoughtSignature);
     merged.content = {
       role: into?.content?.role ?? content.role ?? "model",
       parts: [...(into?.content?.parts ?? []), ...parts],
@@ -280,10 +280,9 @@ function mergeCandidate(
   return merged;
 }
 
-function typedPart(part: PartInput): Part {
-  const typed = assignPartType(part);
-  if (!typed.type) throw new AIError(AIErrorCode.INVALID_CONTENT, "the service sent a part that holds nothing");
-  return typed;
+function heldPart(part: PartInput): Part {
+  if (isEmpty(part)) throw new AIError(AIErrorCode.INVALID_CONTENT, "the service sent a part that holds nothing");
+  return assignPartType(part);
 }
 
 export function aggregateResponses(responses: GenerateContentResponse[]): GenerateContentResponse {

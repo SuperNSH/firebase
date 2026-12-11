@@ -1,0 +1,86 @@
+{
+  "openApi": {
+    "type": "object",
+    "nullable": false,
+    "properties": {
+      "name": {
+        "type": "string",
+        "nullable": false,
+        "description": "d"
+      },
+      "kind": {
+        "type": "string",
+        "nullable": true,
+        "enum": [
+          "a",
+          "b"
+        ]
+      },
+      "many": {
+        "type": "array",
+        "nullable": false,
+        "items": {
+          "type": "integer",
+          "nullable": false
+        }
+      },
+      "size": {
+        "nullable": false,
+        "anyOf": [
+          {
+            "type": "number",
+            "nullable": false
+          },
+          {
+            "type": "boolean",
+            "nullable": false
+          }
+        ]
+      }
+    },
+    "required": [
+      "kind",
+      "many",
+      "name"
+    ]
+  },
+  "json": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "kind": {
+        "type": "string",
+        "format": "enum",
+        "enum": [
+          "a"
+        ]
+      },
+      "many": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/x"
+        }
+      },
+      "size": {
+        "anyOf": [
+          {
+            "type": "number"
+          },
+          {
+            "type": "boolean"
+          }
+        ]
+      }
+    },
+    "required": [
+      "kind",
+      "many",
+      "name"
+    ]
+  }
+}
