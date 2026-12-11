@@ -1,21 +1,23 @@
-use nsh_firebase_core::error::FirebaseError;
+pub mod cache;
+mod connector;
+pub mod data_connect;
+pub mod error;
+mod stream;
+pub mod values;
+pub mod wire;
 
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DataConnect;
-
-impl DataConnect {
-    pub async fn execute_query(&self, _operation: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
-    }
-
-    pub async fn execute_mutation(&self, _operation: &str) -> Result<(), FirebaseError> {
-        Err(unavailable())
-    }
-}
-
-fn unavailable() -> FirebaseError {
-    FirebaseError::from_host_code(
-        "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-        "Firebase Data Connect is not implemented in nsh-firebase yet",
-    )
-}
+pub use crate::{
+    cache::{CacheSettings, CacheStorage, QueryFetchPolicy},
+    connector::{CallerSdkType, ConnectorConfig, EmulatorSettings},
+    data_connect::{
+        DataConnectSettings, DataSource, FirebaseDataConnect, MutationRef, OperationResult,
+        QueryOptions, QueryRef, QueryResult, get_data_connect,
+    },
+    error::{
+        CACHE_MISS, CODEC_FAILED, DataConnectError, DataConnectFieldPathSegment,
+        DataConnectListIndexPathSegment, DataConnectOperationFailureResponse,
+        DataConnectOperationFailureResponseErrorInfo, INVALID_ARGUMENT, OTHER, PARTIAL_ERROR,
+        PathSegment, UNAUTHORIZED,
+    },
+    values::{AnyValue, Optional, OptionalState, Timestamp},
+};

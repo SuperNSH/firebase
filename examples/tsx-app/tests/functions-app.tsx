@@ -98,7 +98,7 @@ export function FunctionsExerciseApp() {
     const late = await functions.call("slow", null, { timeout: 1500 }).then(String, code);
     const counted = await drain(await httpsCallable(functions, "count").stream({ to: 3 }));
     const refused = await drain(await httpsCallable(functions, "count").stream({ to: -1 })).then(String, code);
-    const whole = await drain(functions.stream("add", { a: 2, b: 3 }));
+    const whole = await drain(functions.stream("sum", { a: 2, b: 3 }));
     return { failed, late, counted, refused, whole };
   };
 

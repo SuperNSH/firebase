@@ -24,3 +24,5 @@ exports.count = onCall(async (request, response) => {
   for (let n = 1; n <= to; n += 1) await response.sendChunk({ n });
   return { total: to };
 });
+
+exports.sum = onCall((request) => ({ sum: request.data.a + request.data.b }));

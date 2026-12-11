@@ -1,0 +1,12 @@
+specVersion: v1alpha
+serviceId: nsh
+location: us-west2
+schema:
+  source: ./schema
+  datasource:
+    postgresql:
+      database: nsh
+      cloudSql:
+        instanceId: nsh
+connectorDirs:
+  - ./connector

@@ -1,0 +1,19 @@
+{
+  "dataconnect": {
+    "source": "."
+  },
+  "emulators": {
+    "dataconnect": {
+      "port": 19399
+    },
+    "hub": {
+      "port": 14410
+    },
+    "logging": {
+      "port": 14510
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}

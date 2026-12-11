@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-data-connect"
-description = "Firebase Data Connect for Native Shell Rust apps"
+description = "Firebase Data Connect for Native Shell Rust apps: queries, mutations, live queries and a normalized cache"
 publish = false
 version.workspace = true
 edition.workspace = true
@@ -9,7 +9,13 @@ repository.workspace = true
 authors.workspace = true
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["macros", "sync"] }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt", "macros"] }
+nsh-engine = { workspace = true, features = ["net"] }
+nsh-testing = { workspace = true }

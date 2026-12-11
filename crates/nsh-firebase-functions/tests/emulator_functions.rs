@@ -114,7 +114,7 @@ async fn more(functions: &Functions) -> Result<String, FunctionsError> {
     let counted = count.data().await?;
     let refused = functions.stream("count", serde_json::json!({ "to": -1 }));
     let refused = refused.await?.data().await;
-    let whole = functions.stream("add", serde_json::json!({ "a": 2, "b": 3 }));
+    let whole = functions.stream("sum", serde_json::json!({ "a": 2, "b": 3 }));
     let whole = whole.await?.data().await;
     Ok(format!(
         "sandbox more fail={} slow={} count={} {counted} refused={} whole={}",
