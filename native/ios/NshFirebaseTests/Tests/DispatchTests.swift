@@ -114,6 +114,22 @@ final class DispatchTests: XCTestCase {
         XCTAssertEqual(order, ["factory", "configure"])
     }
 
+    func testAnHttpMetricThatCannotBeRecordedSaysSo() {
+        let wasConfigured = NshFirebase.shared.isConfigured
+        NshFirebase.shared.isConfigured = { true }
+        defer { NshFirebase.shared.isConfigured = wasConfigured }
+        let event: [String: Any] = [
+            "url": "https://demo-nsh.firebaseio.com/.json", "method": "GET",
+            "status": 200, "durationMs": 120,
+        ]
+        for missing in ["durationMs", "status"] {
+            let answer = dispatch(
+                "firebase.perf.recordHttpMetric", event.merging([missing: NSNull()]) { $1 })
+            XCTAssertNil(answer?.error, missing)
+            XCTAssertEqual(answer?.value as? [String: Bool], ["recorded": false], missing)
+        }
+    }
+
     func testFetchStatusesUseTheContractsSpelling() {
         XCTAssertEqual(NshFirebase.fetchStatusName(.noFetchYet), "no_fetch_yet")
         XCTAssertEqual(NshFirebase.fetchStatusName(.success), "success")

@@ -9,7 +9,9 @@ use std::{
 use nsh_core::{JsonValue, platform::HttpRequest, prelude::*};
 use nsh_engine::{Clock, EngineConfig, Network, Root};
 use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
-use nsh_firebase_database::{Database, StreamSink, StreamTask, StreamTransport};
+use nsh_firebase_database::{
+    Database, EngineReconnect, ListenHandle, StreamSink, StreamTask, StreamTransport,
+};
 use nsh_testing::{Headless, StubHandler, StubNetwork, StubReply, StubResponse, StubRoute};
 use serde_json::json;
 
@@ -644,4 +646,88 @@ fn ThreadedListenerApp() -> impl IntoElement {
 fn a_stream_read_on_another_thread_reaches_the_signals_on_the_engine() {
     let mut app = start_with_network(Root::of::<ThreadedListenerApp>(), routes_of(vec![]));
     app.wait_for(r#"text:live: live {"a":1}"#).unwrap();
+}
+
+static LEFT_SINKS: Mutex<Vec<Arc<dyn StreamSink>>> = Mutex::new(Vec::new());
+static LEFT_HANDLE: Mutex<Option<ListenHandle>> = Mutex::new(None);
+static LEFT_SEEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct KeptSinks;
+
+impl StreamTransport for KeptSinks {
+    fn open(&self, _request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
+        LEFT_SINKS.lock().unwrap().push(sink);
+        Box::new(NoTask)
+    }
+}
+
+#[component]
+fn LeftPageApp() -> impl IntoElement {
+    let shown = signal(true);
+    view()
+        .child(
+            view()
+                .test_id("leave")
+                .on_press(move || shown.set(false))
+                .child(text("leave")),
+        )
+        .child(text(move || {
+            if shown.get() {
+                "on the page"
+            } else {
+                "left the page"
+            }
+            .to_owned()
+        }))
+        .child(when(
+            move || shown.get(),
+            || {
+                let handle = listener_db(Arc::new(KeptSinks))
+                    .r#ref("ui-live")
+                    .listen(
+                        Arc::new(EngineReconnect),
+                        Arc::new(|value, status| {
+                            LEFT_SEEN.lock().unwrap().push(format!(
+                                "{} {}",
+                                status.label(),
+                                show(value)
+                            ));
+                        }),
+                    )
+                    .unwrap();
+                *LEFT_HANDLE.lock().unwrap() = Some(handle);
+                text("page")
+            },
+        ))
+}
+
+#[test]
+fn a_listener_outlives_the_component_that_started_it() {
+    let mut app = start_with_network(Root::of::<LeftPageApp>(), routes_of(vec![]));
+    app.wait_for("text:page").unwrap();
+    app.press("id:leave").unwrap();
+    app.wait_for("text:left the page").unwrap();
+
+    let sink = LEFT_SINKS.lock().unwrap()[0].clone();
+    let reader = Arc::clone(&sink);
+    std::thread::spawn(move || {
+        reader.head(200);
+        reader.data(frames(&[
+            "event: put\ndata: {\"path\":\"/\",\"data\":{\"a\":1}}\n\n",
+        ]));
+    })
+    .join()
+    .unwrap();
+    app.run_for(Duration::from_millis(50)).unwrap();
+    assert_eq!(
+        LEFT_SEEN.lock().unwrap().last().map(String::as_str),
+        Some(r#"live {"a":1}"#)
+    );
+
+    std::thread::spawn(move || sink.end()).join().unwrap();
+    app.run_for(Duration::from_millis(50)).unwrap();
+    app.run_for(Duration::from_millis(1_500)).unwrap();
+    assert_eq!(LEFT_SINKS.lock().unwrap().len(), 2);
+
+    LEFT_HANDLE.lock().unwrap().take().unwrap().off();
 }

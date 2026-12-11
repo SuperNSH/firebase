@@ -53,13 +53,14 @@ fn push_char(index: u8) -> char {
 }
 
 fn random_72_bits() -> [u8; RAND_CHARS] {
+    let state = RandomState::new();
     let mut rand = [0u8; RAND_CHARS];
-    if getrandom::fill(&mut rand).is_err() {
-        for slot in &mut rand {
-            *slot = RandomState::new().build_hasher().finish() as u8;
-        }
+    for (i, slot) in rand.iter_mut().enumerate() {
+        let mut hasher = state.build_hasher();
+        hasher.write_u8(i as u8);
+        *slot = (hasher.finish() % 64) as u8;
     }
-    rand.map(|byte| byte % 64)
+    rand
 }
 
 #[cfg(test)]

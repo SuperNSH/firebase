@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -27,8 +28,11 @@ import com.google.android.gms.tasks.Tasks;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.analytics.FirebaseAnalytics;
+import com.google.firebase.appcheck.AppCheckProviderFactory;
+import com.google.firebase.appcheck.AppCheckToken;
 import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory;
+import com.google.firebase.appcheck.internal.DefaultFirebaseAppCheck;
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory;
 import com.google.firebase.perf.FirebasePerformance;
 import com.google.firebase.perf.metrics.HttpMetric;
@@ -46,6 +50,7 @@ import org.robolectric.annotation.Config;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 34)
@@ -183,10 +188,68 @@ public class NshFirebaseTest {
     }
 
     @Test
+    public void anHttpMetricWithNoDurationIsReportedAsNotRecorded() {
+        configure();
+        Answer answer = dispatch("firebase.perf.recordHttpMetric", args(
+                "url", "https://demo-nsh.firebaseio.com/.json", "method", "GET", "status", 200));
+        assertNull(answer.error, answer.error);
+        assertEquals(Boolean.FALSE, answer.value);
+    }
+
+    private static DefaultFirebaseAppCheck appCheckHolding(AppCheckProviderFactory factory) {
+        DefaultFirebaseAppCheck appCheck = mock(DefaultFirebaseAppCheck.class);
+        AtomicReference<AppCheckProviderFactory> installed = new AtomicReference<>(factory);
+        when(appCheck.getInstalledAppCheckProviderFactory()).thenAnswer(call -> installed.get());
+        doAnswer(call -> {
+            installed.set(call.getArgument(0));
+            return null;
+        }).when(appCheck).installAppCheckProviderFactory(any());
+        AppCheckToken token = mock(AppCheckToken.class);
+        when(token.getToken()).thenReturn("fake-app-check-token");
+        when(appCheck.getAppCheckToken(false)).thenReturn(Tasks.forResult(token));
+        return appCheck;
+    }
+
+    private static void getsAnAppCheckToken(boolean debug) {
+        Answer answer = dispatch("firebase.appCheck.getToken", args("debug", debug));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNull(answer.error, answer.error);
+        assertEquals(Map.of("token", "fake-app-check-token"), answer.value);
+    }
+
+    @Test
+    public void theHostsAppCheckFactoryIsLeftInPlace() {
+        configure();
+        AppCheckProviderFactory hosts = mock(AppCheckProviderFactory.class);
+        DefaultFirebaseAppCheck appCheck = appCheckHolding(hosts);
+        try (MockedStatic<FirebaseAppCheck> sdk = mockStatic(FirebaseAppCheck.class)) {
+            sdk.when(FirebaseAppCheck::getInstance).thenReturn(appCheck);
+            assertTrue(NshFirebase.init(context));
+            getsAnAppCheckToken(false);
+            verify(appCheck, never()).installAppCheckProviderFactory(any());
+            getsAnAppCheckToken(true);
+            assertTrue(appCheck.getInstalledAppCheckProviderFactory() instanceof DebugAppCheckProviderFactory);
+            getsAnAppCheckToken(false);
+            assertEquals(hosts, appCheck.getInstalledAppCheckProviderFactory());
+        }
+    }
+
+    @Test
+    public void aTokenAfterADebugTokenStillComesWhenNothingElseIsInstalled() {
+        configure();
+        DefaultFirebaseAppCheck appCheck = appCheckHolding(null);
+        try (MockedStatic<FirebaseAppCheck> sdk = mockStatic(FirebaseAppCheck.class)) {
+            sdk.when(FirebaseAppCheck::getInstance).thenReturn(appCheck);
+            getsAnAppCheckToken(true);
+            getsAnAppCheckToken(false);
+            assertTrue(appCheck.getInstalledAppCheckProviderFactory() instanceof DebugAppCheckProviderFactory);
+        }
+    }
+
+    @Test
     public void appCheckUsesPlayIntegrityUntilDebugIsAsked() {
         configure();
-        FirebaseAppCheck appCheck = mock(FirebaseAppCheck.class);
-        when(appCheck.getAppCheckToken(false)).thenReturn(Tasks.forException(new Exception("offline")));
+        DefaultFirebaseAppCheck appCheck = appCheckHolding(null);
         try (MockedStatic<FirebaseAppCheck> sdk = mockStatic(FirebaseAppCheck.class)) {
             sdk.when(FirebaseAppCheck::getInstance).thenReturn(appCheck);
             assertTrue(NshFirebase.init(context));

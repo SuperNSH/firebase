@@ -22,6 +22,7 @@ type RequestFactory = Arc<dyn Fn() -> HttpRequest + Send + Sync>;
 pub type Listener = Arc<dyn Fn(Option<&JsonValue>, ListenStatus) + Send + Sync>;
 
 pub trait StreamSink: Send + Sync {
+    fn retry_after(&self, _wait: Duration) {}
     fn head(&self, status: u16);
     fn data(&self, chunk: Vec<u8>);
     fn end(&self);
@@ -836,6 +837,45 @@ mod tests {
                 Some(ListenStatus::Live),
                 "{status}"
             );
+            handle.off();
+        }
+    }
+
+    #[derive(Default)]
+    struct Waits(Mutex<Vec<u64>>);
+
+    impl ReconnectClock for Waits {
+        fn after(&self, delay_ms: u64, _fire: Box<dyn FnOnce() + Send>) {
+            self.0.lock().unwrap().push(delay_ms);
+        }
+    }
+
+    struct Busy(Duration);
+
+    impl StreamTransport for Busy {
+        fn open(&self, _request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
+            sink.retry_after(self.0);
+            sink.head(503);
+            Box::new(NoTask)
+        }
+    }
+
+    #[test]
+    fn the_wait_is_at_least_what_the_server_asked_for_up_to_an_hour() {
+        for (asked, waited) in [
+            (Duration::from_millis(10), 1_000),
+            (Duration::from_secs(7), 7_000),
+            (Duration::from_secs(86_400), 3_600_000),
+        ] {
+            let clock = Arc::new(Waits::default());
+            let handle = start_listen(
+                || HttpRequest::get("http://127.0.0.1:19000/live.json"),
+                Arc::new(Busy(asked)),
+                clock.clone(),
+                ReconnectPolicy::default(),
+                Seen::default().listener(),
+            );
+            assert_eq!(clock.0.lock().unwrap().last(), Some(&waited));
             handle.off();
         }
     }
