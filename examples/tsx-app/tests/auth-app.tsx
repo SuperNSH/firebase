@@ -54,7 +54,7 @@ export function AuthExerciseApp() {
   const custom = () => run("custom", (a) => a.signInWithCustomToken("custom-token-abc"));
   const credential = () =>
     run("credential", (a) =>
-      a.signInWithCredential({ kind: "id-token", idToken: "foreign-id-token" } satisfies Credential),
+      a.signInWithCredential({ kind: "id-token", idToken: "foreign-id-token", providerId: "google.com" } satisfies Credential),
     );
 
   const due = () => line.set(`due: ${auth.refreshDue()}`);
