@@ -12,6 +12,11 @@ use serde_json::json;
 
 use crate::bridge::{NativeError, Reply, arguments};
 
+#[cfg(target_os = "android")]
+use android::claimed;
+#[cfg(target_os = "macos")]
+use apple::claimed;
+
 static LATEST: AtomicU64 = AtomicU64::new(0);
 
 struct CloseOnDrop(u64);
@@ -37,6 +42,7 @@ pub(crate) async fn open(json: String) -> Reply {
     request
         .check()
         .map_err(|error| NativeError::invalid(&error.message))?;
+    claim(claimed(&request.callback_scheme))?;
     let _session = CloseOnDrop::begin();
     match open_auth_session(request).await {
         Ok(AuthSessionOutcome::Completed(url)) => Ok(json!({ "url": url }).to_string()),
@@ -51,6 +57,135 @@ pub(crate) async fn open(json: String) -> Reply {
 pub(crate) async fn close() -> Reply {
     close_auth_session();
     Ok("{}".to_owned())
+}
+
+fn claim(claimed: Option<bool>) -> Result<(), NativeError> {
+    match claimed {
+        Some(false) => Err(NativeError::new(
+            "auth/missing-url-scheme",
+            "the app does not claim the callback scheme (nsh.json schemes)",
+        )),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "macos")))]
+fn claimed(_scheme: &str) -> Option<bool> {
+    None
+}
+
+#[cfg(target_os = "android")]
+mod android {
+    use jni::{
+        JavaVM,
+        errors::Result,
+        objects::{JObject, JValue},
+    };
+
+    pub(super) fn claimed(scheme: &str) -> Option<bool> {
+        let android = ndk_context::android_context();
+        let vm = unsafe { JavaVM::from_raw(android.vm().cast()) }.ok()?;
+        let mut env = vm.attach_current_thread().ok()?;
+        let context = unsafe { JObject::from_raw(android.context().cast()) };
+        let found = env.with_local_frame(16, |env| -> Result<bool> {
+            let link = env.new_string(format!("{scheme}://callback"))?;
+            let uri = env
+                .call_static_method(
+                    "android/net/Uri",
+                    "parse",
+                    "(Ljava/lang/String;)Landroid/net/Uri;",
+                    &[JValue::Object(&link)],
+                )?
+                .l()?;
+            let action = env.new_string("android.intent.action.VIEW")?;
+            let intent = env.new_object(
+                "android/content/Intent",
+                "(Ljava/lang/String;Landroid/net/Uri;)V",
+                &[JValue::Object(&action), JValue::Object(&uri)],
+            )?;
+            let package = env
+                .call_method(&context, "getPackageName", "()Ljava/lang/String;", &[])?
+                .l()?;
+            env.call_method(
+                &intent,
+                "setPackage",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+                &[JValue::Object(&package)],
+            )?;
+            let packages = env
+                .call_method(
+                    &context,
+                    "getPackageManager",
+                    "()Landroid/content/pm/PackageManager;",
+                    &[],
+                )?
+                .l()?;
+            let handlers = env
+                .call_method(
+                    &packages,
+                    "queryIntentActivities",
+                    "(Landroid/content/Intent;I)Ljava/util/List;",
+                    &[JValue::Object(&intent), JValue::Int(0)],
+                )?
+                .l()?;
+            Ok(!env.call_method(&handlers, "isEmpty", "()Z", &[])?.z()?)
+        });
+        if found.is_err() {
+            let _ = env.exception_clear();
+        }
+        found.ok()
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod apple {
+    use objc2::{
+        class, msg_send,
+        rc::Retained,
+        runtime::{AnyClass, AnyObject},
+    };
+    use objc2_foundation::{NSBundle, NSString};
+
+    pub(super) fn claimed(scheme: &str) -> Option<bool> {
+        let bundle = NSBundle::mainBundle();
+        let key = NSString::from_str("CFBundleURLTypes");
+        let identifier: Option<Retained<NSString>> =
+            unsafe { msg_send![&*bundle, bundleIdentifier] };
+        identifier?;
+        let types: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*bundle, objectForInfoDictionaryKey: &*key] };
+        let schemes = NSString::from_str("CFBundleURLSchemes");
+        let claims = items(types.as_deref())
+            .iter()
+            .filter(|entry| is_kind(entry, class!(NSDictionary)))
+            .flat_map(|entry| {
+                let listed: Option<Retained<AnyObject>> =
+                    unsafe { msg_send![&**entry, objectForKey: &*schemes] };
+                items(listed.as_deref())
+            })
+            .filter(|name| is_kind(name, class!(NSString)))
+            .any(|name| {
+                let name = unsafe { Retained::cast_unchecked::<NSString>(name) };
+                name.to_string().eq_ignore_ascii_case(scheme)
+            });
+        Some(claims)
+    }
+
+    fn items(list: Option<&AnyObject>) -> Vec<Retained<AnyObject>> {
+        let Some(list) = list.filter(|list| is_kind(list, class!(NSArray))) else {
+            return Vec::new();
+        };
+        let count: usize = unsafe { msg_send![list, count] };
+        (0..count)
+            .filter_map(|index| -> Option<Retained<AnyObject>> {
+                unsafe { msg_send![list, objectAtIndex: index] }
+            })
+            .collect()
+    }
+
+    fn is_kind(object: &AnyObject, class: &AnyClass) -> bool {
+        unsafe { msg_send![object, isKindOfClass: class] }
+    }
 }
 
 fn failure(error: &AuthSessionError) -> NativeError {
@@ -191,6 +326,14 @@ mod tests {
         ));
         assert_eq!(error.code, "core/host-error");
         assert!(!error.message.contains("secret"));
+    }
+
+    #[test]
+    fn a_scheme_the_app_does_not_claim_is_a_missing_url_scheme() {
+        let error = claim(Some(false)).unwrap_err();
+        assert_eq!(error.code, "auth/missing-url-scheme");
+        assert_eq!(claim(Some(true)), Ok(()));
+        assert_eq!(claim(None), Ok(()));
     }
 
     #[tokio::test]

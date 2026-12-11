@@ -1,10 +1,15 @@
-import { type CallOptions, CODES, FirebaseError, nativeCall, type WireCalls } from "../../core";
-import type { AuthCredential } from "../credentials";
-import type { AuthProvider } from "../providers";
+import { type CallOptions, CODES, FirebaseError, log, nativeCall, type WireCalls } from "../../core";
+import { type AuthCredential, GameCenterAuthCredential, OAuthCredential } from "../credentials";
+import { authError } from "../error";
+import { type AuthProvider, FederatedAuthProvider } from "../providers";
 import type { KeyValueStore } from "../store";
 
 type Args<Name extends keyof WireCalls> = WireCalls[Name]["args"];
 type Answer<Name extends keyof WireCalls> = Promise<WireCalls[Name]["reply"]>;
+
+export const SESSION_DEADLINE_MS = 300_000;
+
+let runningSession: AbortController | null = null;
 
 export function verifyPhone(
   args: Args<"firebase.auth.verifyPhone">,
@@ -38,27 +43,113 @@ export function playGamesSignIn(
   return nativeCall("firebase.auth.playGames", args, options);
 }
 
-export function openSession(
+export async function openSession(
   args: Args<"firebase.auth.openSession">,
-  options?: CallOptions,
+  options: CallOptions = {},
 ): Answer<"firebase.auth.openSession"> {
-  return nativeCall("firebase.auth.openSession", args, options);
+  runningSession?.abort();
+  const session = new AbortController();
+  runningSession = session;
+  const abort = () => session.abort();
+  if (options.signal?.aborted) abort();
+  options.signal?.addEventListener("abort", abort);
+  const asked = options.timeoutMs;
+  const timeoutMs = asked !== undefined && asked > 0 ? asked : SESSION_DEADLINE_MS;
+  try {
+    return await nativeCall("firebase.auth.openSession", args, { timeoutMs, signal: session.signal });
+  } finally {
+    options.signal?.removeEventListener("abort", abort);
+    if (runningSession === session) runningSession = null;
+  }
 }
 
 export class SecureStore implements KeyValueStore {
+  private memory: Map<string, string> | null = null;
+
+  get memoryOnly(): boolean {
+    return this.memory !== null;
+  }
+
   async get(key: string): Promise<string | null> {
-    return (await nativeCall("firebase.auth.secureGet", { key })).value;
+    return this.kept(
+      async () => (await nativeCall("firebase.auth.secureGet", { key })).value ?? null,
+      (memory) => memory.get(key) ?? null,
+    );
   }
 
   async set(key: string, value: string): Promise<void> {
-    await nativeCall("firebase.auth.secureSet", { key, value });
+    await this.kept(
+      async () => {
+        await nativeCall("firebase.auth.secureSet", { key, value });
+      },
+      (memory) => {
+        memory.set(key, value);
+      },
+    );
   }
 
   async remove(key: string): Promise<void> {
-    await nativeCall("firebase.auth.secureDelete", { key });
+    await this.kept(
+      async () => {
+        await nativeCall("firebase.auth.secureDelete", { key });
+      },
+      (memory) => {
+        memory.delete(key);
+      },
+    );
+  }
+
+  private async kept<T>(secure: () => Promise<T>, inMemory: (memory: Map<string, string>) => T): Promise<T> {
+    if (this.memory !== null) return inMemory(this.memory);
+    try {
+      return await secure();
+    } catch (error) {
+      if (!(error instanceof FirebaseError) || error.code !== CODES.unavailable) throw error;
+      this.memory = new Map();
+      log("warn", "auth", "no secure store here; the session is kept in memory only");
+      return inMemory(this.memory);
+    }
   }
 }
 
+function serverClientId(provider: AuthProvider): string {
+  const id = provider instanceof FederatedAuthProvider ? provider.getCustomParameters().client_id : undefined;
+  if (typeof id !== "string" || id === "") {
+    throw authError("invalidArgument", `the ${provider.providerId} sign-in needs the client_id custom parameter`);
+  }
+  return id;
+}
+
 export async function nativeProviderCredential(provider: AuthProvider): Promise<AuthCredential> {
-  throw new FirebaseError(CODES.unavailable, `this build cannot show the ${provider.providerId} sign-in`);
+  const scopes = provider instanceof FederatedAuthProvider ? provider.getScopes() : [];
+  switch (provider.providerId) {
+    case "apple.com": {
+      const reply = await appleSignIn(scopes.length > 0 ? { scopes } : {});
+      const fullName = reply.fullName ? { givenName: reply.fullName } : undefined;
+      return new OAuthCredential("apple.com", { idToken: reply.idToken, fullName });
+    }
+    case "gc.apple.com": {
+      const reply = await gameCenterSignIn();
+      return new GameCenterAuthCredential({
+        playerId: reply.playerId,
+        teamPlayerId: reply.teamPlayerId,
+        gamePlayerId: reply.gamePlayerId,
+        publicKeyUrl: reply.publicKeyUrl,
+        signature: reply.signature,
+        salt: reply.salt,
+        timestamp: reply.timestamp,
+        displayName: reply.displayName,
+      });
+    }
+    case "google.com": {
+      const reply = await googleSignIn({ serverClientId: serverClientId(provider) });
+      return new OAuthCredential("google.com", { idToken: reply.idToken });
+    }
+    case "playgames.google.com": {
+      const reply = await playGamesSignIn({ serverClientId: serverClientId(provider) });
+      return new OAuthCredential("playgames.google.com", { serverAuthCode: reply.serverAuthCode });
+    }
+    default:
+      throw new FirebaseError(CODES.unavailable, `this build cannot show the ${provider.providerId} sign-in`);
+  }
 }
