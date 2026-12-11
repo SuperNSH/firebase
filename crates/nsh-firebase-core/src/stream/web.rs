@@ -7,7 +7,7 @@ use web_sys::{
     ReadableStreamDefaultReader, RequestInit, Response, WebSocket,
 };
 
-use super::{ConnectionDriver, SocketMessage, StreamEvent, StreamRequest};
+use super::{ConnectionDriver, SocketMessage, StreamEvent, StreamRequest, relay};
 use crate::error::NETWORK;
 
 const NORMAL_CLOSURE: u16 = 1000;
@@ -84,12 +84,14 @@ pub(super) fn socket(request: StreamRequest, mut driver: ConnectionDriver) {
     };
     socket.set_binary_type(BinaryType::Arraybuffer);
     spawn_local(async move {
+        let (opened, mut open) = unbounded_channel::<()>();
         let (ended, mut end) = unbounded_channel::<()>();
         let events = driver.events.clone();
         let on_open = Closure::<dyn FnMut(Event)>::new(move |_| {
             let _ = events.send(StreamEvent::Opened {
                 status: SWITCHING_PROTOCOLS,
             });
+            let _ = opened.send(());
         });
         let events = driver.events.clone();
         let on_message = Closure::<dyn FnMut(MessageEvent)>::new(move |message: MessageEvent| {
@@ -111,21 +113,20 @@ pub(super) fn socket(request: StreamRequest, mut driver: ConnectionDriver) {
         socket.set_onopen(Some(on_open.as_ref().unchecked_ref()));
         socket.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
         socket.set_onclose(Some(on_close.as_ref().unchecked_ref()));
-        loop {
-            let message = tokio::select! {
-                message = driver.outgoing.recv() => message,
-                _ = end.recv() => None,
-            };
+        let opened = async {
+            let _ = open.recv().await;
+        };
+        let ended = async {
+            let _ = end.recv().await;
+        };
+        relay(&mut driver, opened, ended, |message| {
             let sent = match message {
-                Some(SocketMessage::Text(text)) => socket.send_with_str(&text),
-                Some(SocketMessage::Binary(bytes)) => socket.send_with_u8_array(&bytes),
-                None => break,
+                SocketMessage::Text(text) => socket.send_with_str(&text),
+                SocketMessage::Binary(bytes) => socket.send_with_u8_array(&bytes),
             };
-            if sent.is_err() {
-                driver.fail(NETWORK, "the socket could not send");
-                break;
-            }
-        }
+            sent.is_ok()
+        })
+        .await;
         socket.set_onopen(None);
         socket.set_onmessage(None);
         socket.set_onclose(None);

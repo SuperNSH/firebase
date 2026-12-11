@@ -155,9 +155,8 @@ async fn relay(
     mut send: impl FnMut(SocketMessage) -> bool,
 ) {
     let mut ended = std::pin::pin!(ended);
-    let _opened = opened;
     let connected = tokio::select! {
-        () = std::future::ready(()) => true,
+        () = opened => true,
         () = &mut ended => false,
         () = driver.events.closed() => false,
     };
