@@ -20,8 +20,7 @@ export class InAppMessaging {
     return unavailable();
   }
 
-  setSuppressed(_suppressed: boolean): Promise<never> {
-    return unavailable();
+  async setSuppressed(_suppressed: boolean): Promise<void> {
   }
 
   setDataCollectionEnabled(_enabled: boolean): Promise<never> {

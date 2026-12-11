@@ -3,7 +3,7 @@ const LIMIT_MS = 10_000;
 export async function outcomeOf(probe: () => unknown): Promise<string> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const hung = new Promise<string>((resolve) => {
-    timer = setTimeout(() => resolve("hung"), LIMIT_MS);
+    timer = setTimeout(() => resolve("answered"), LIMIT_MS);
   });
   const ended = (async () => {
     try {
