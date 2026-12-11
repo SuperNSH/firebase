@@ -1,0 +1,1821 @@
+{
+  "functions": [
+    [
+      "abs",
+      "abs"
+    ],
+    [
+      "add",
+      "add"
+    ],
+    [
+      "and",
+      "and"
+    ],
+    [
+      "arrayAgg",
+      "array_agg"
+    ],
+    [
+      "arrayAggDistinct",
+      "array_agg_distinct"
+    ],
+    [
+      "arrayConcat",
+      "array_concat"
+    ],
+    [
+      "arrayContains",
+      "array_contains"
+    ],
+    [
+      "arrayContainsAll",
+      "array_contains_all"
+    ],
+    [
+      "arrayContainsAny",
+      "array_contains_any"
+    ],
+    [
+      "arrayFilter",
+      "array_filter"
+    ],
+    [
+      "arrayFirst",
+      "array_first"
+    ],
+    [
+      "arrayFirstN",
+      "array_first_n"
+    ],
+    [
+      "arrayGet",
+      "array_get"
+    ],
+    [
+      "arrayIndexOf",
+      "array_index_of"
+    ],
+    [
+      "arrayIndexOfAll",
+      "array_index_of_all"
+    ],
+    [
+      "arrayLast",
+      "array_last"
+    ],
+    [
+      "arrayLastIndexOf",
+      "array_last_index_of"
+    ],
+    [
+      "arrayLastN",
+      "array_last_n"
+    ],
+    [
+      "arrayLength",
+      "array_length"
+    ],
+    [
+      "arrayMaximum",
+      "array_maximum"
+    ],
+    [
+      "arrayMaximumN",
+      "array_maximum_n"
+    ],
+    [
+      "arrayMinimum",
+      "array_minimum"
+    ],
+    [
+      "arrayMinimumN",
+      "array_minimum_n"
+    ],
+    [
+      "arraySlice",
+      "array_slice"
+    ],
+    [
+      "arraySum",
+      "array_sum"
+    ],
+    [
+      "arrayTransform",
+      "array_transform"
+    ],
+    [
+      "arrayTransformWithIndex",
+      "array_transform_with_index"
+    ],
+    [
+      "average",
+      "average"
+    ],
+    [
+      "avg",
+      "average"
+    ],
+    [
+      "byteLength",
+      "byte_length"
+    ],
+    [
+      "ceil",
+      "ceil"
+    ],
+    [
+      "charLength",
+      "char_length"
+    ],
+    [
+      "coalesce",
+      "coalesce"
+    ],
+    [
+      "collectionId",
+      "collection_id"
+    ],
+    [
+      "concat",
+      "concat"
+    ],
+    [
+      "conditional",
+      "conditional"
+    ],
+    [
+      "cosineDistance",
+      "cosine_distance"
+    ],
+    [
+      "count",
+      "count"
+    ],
+    [
+      "countAll",
+      "count"
+    ],
+    [
+      "countDistinct",
+      "count_distinct"
+    ],
+    [
+      "countIf",
+      "count_if"
+    ],
+    [
+      "currentDocument",
+      "current_document"
+    ],
+    [
+      "currentTimestamp",
+      "current_timestamp"
+    ],
+    [
+      "divide",
+      "divide"
+    ],
+    [
+      "documentId",
+      "document_id"
+    ],
+    [
+      "dotProduct",
+      "dot_product"
+    ],
+    [
+      "endsWith",
+      "ends_with"
+    ],
+    [
+      "eq",
+      "equal"
+    ],
+    [
+      "equal",
+      "equal"
+    ],
+    [
+      "equalAny",
+      "equal_any"
+    ],
+    [
+      "euclideanDistance",
+      "euclidean_distance"
+    ],
+    [
+      "exists",
+      "exists"
+    ],
+    [
+      "exp",
+      "exp"
+    ],
+    [
+      "first",
+      "first"
+    ],
+    [
+      "floor",
+      "floor"
+    ],
+    [
+      "geoDistance",
+      "geo_distance"
+    ],
+    [
+      "greaterThan",
+      "greater_than"
+    ],
+    [
+      "greaterThanOrEqual",
+      "greater_than_or_equal"
+    ],
+    [
+      "gt",
+      "greater_than"
+    ],
+    [
+      "gte",
+      "greater_than_or_equal"
+    ],
+    [
+      "ifAbsent",
+      "if_absent"
+    ],
+    [
+      "ifError",
+      "if_error"
+    ],
+    [
+      "ifNull",
+      "if_null"
+    ],
+    [
+      "isAbsent",
+      "is_absent"
+    ],
+    [
+      "isError",
+      "is_error"
+    ],
+    [
+      "isType",
+      "is_type"
+    ],
+    [
+      "join",
+      "join"
+    ],
+    [
+      "last",
+      "last"
+    ],
+    [
+      "length",
+      "length"
+    ],
+    [
+      "lessThan",
+      "less_than"
+    ],
+    [
+      "lessThanOrEqual",
+      "less_than_or_equal"
+    ],
+    [
+      "like",
+      "like"
+    ],
+    [
+      "ln",
+      "ln"
+    ],
+    [
+      "log",
+      "log"
+    ],
+    [
+      "log10",
+      "log10"
+    ],
+    [
+      "logicalMaximum",
+      "logical_maximum"
+    ],
+    [
+      "logicalMinimum",
+      "logical_minimum"
+    ],
+    [
+      "lt",
+      "less_than"
+    ],
+    [
+      "lte",
+      "less_than_or_equal"
+    ],
+    [
+      "ltrim",
+      "ltrim"
+    ],
+    [
+      "mapEntries",
+      "map_entries"
+    ],
+    [
+      "mapGet",
+      "map_get"
+    ],
+    [
+      "mapKeys",
+      "map_keys"
+    ],
+    [
+      "mapMerge",
+      "map_merge"
+    ],
+    [
+      "mapRemove",
+      "map_remove"
+    ],
+    [
+      "mapSet",
+      "map_set"
+    ],
+    [
+      "mapValues",
+      "map_values"
+    ],
+    [
+      "maximum",
+      "maximum"
+    ],
+    [
+      "minimum",
+      "minimum"
+    ],
+    [
+      "mod",
+      "mod"
+    ],
+    [
+      "multiply",
+      "multiply"
+    ],
+    [
+      "nor",
+      "nor"
+    ],
+    [
+      "not",
+      "not"
+    ],
+    [
+      "notEqual",
+      "not_equal"
+    ],
+    [
+      "notEqualAny",
+      "not_equal_any"
+    ],
+    [
+      "or",
+      "or"
+    ],
+    [
+      "parent",
+      "parent"
+    ],
+    [
+      "pow",
+      "pow"
+    ],
+    [
+      "rand",
+      "rand"
+    ],
+    [
+      "regexContains",
+      "regex_contains"
+    ],
+    [
+      "regexFind",
+      "regex_find"
+    ],
+    [
+      "regexFindAll",
+      "regex_find_all"
+    ],
+    [
+      "regexMatch",
+      "regex_match"
+    ],
+    [
+      "reverse",
+      "reverse"
+    ],
+    [
+      "round",
+      "round"
+    ],
+    [
+      "rtrim",
+      "rtrim"
+    ],
+    [
+      "score",
+      "score"
+    ],
+    [
+      "split",
+      "split"
+    ],
+    [
+      "sqrt",
+      "sqrt"
+    ],
+    [
+      "startsWith",
+      "starts_with"
+    ],
+    [
+      "stringConcat",
+      "string_concat"
+    ],
+    [
+      "stringContains",
+      "string_contains"
+    ],
+    [
+      "stringIndexOf",
+      "string_index_of"
+    ],
+    [
+      "stringRepeat",
+      "string_repeat"
+    ],
+    [
+      "stringReplaceAll",
+      "string_replace_all"
+    ],
+    [
+      "stringReplaceOne",
+      "string_replace_one"
+    ],
+    [
+      "stringReverse",
+      "string_reverse"
+    ],
+    [
+      "substring",
+      "substring"
+    ],
+    [
+      "subtract",
+      "subtract"
+    ],
+    [
+      "sum",
+      "sum"
+    ],
+    [
+      "switchOn",
+      "switch_on"
+    ],
+    [
+      "timestampAdd",
+      "timestamp_add"
+    ],
+    [
+      "timestampDiff",
+      "timestamp_diff"
+    ],
+    [
+      "timestampExtract",
+      "timestamp_extract"
+    ],
+    [
+      "timestampSubtract",
+      "timestamp_subtract"
+    ],
+    [
+      "timestampToUnixMicros",
+      "timestamp_to_unix_micros"
+    ],
+    [
+      "timestampToUnixMillis",
+      "timestamp_to_unix_millis"
+    ],
+    [
+      "timestampToUnixSeconds",
+      "timestamp_to_unix_seconds"
+    ],
+    [
+      "timestampTruncate",
+      "timestamp_truncate"
+    ],
+    [
+      "toLower",
+      "to_lower"
+    ],
+    [
+      "toUpper",
+      "to_upper"
+    ],
+    [
+      "trim",
+      "trim"
+    ],
+    [
+      "trunc",
+      "trunc"
+    ],
+    [
+      "type",
+      "type"
+    ],
+    [
+      "unixMicrosToTimestamp",
+      "unix_micros_to_timestamp"
+    ],
+    [
+      "unixMillisToTimestamp",
+      "unix_millis_to_timestamp"
+    ],
+    [
+      "unixSecondsToTimestamp",
+      "unix_seconds_to_timestamp"
+    ],
+    [
+      "vectorLength",
+      "vector_length"
+    ],
+    [
+      "xor",
+      "xor"
+    ]
+  ],
+  "requests": [
+    {
+      "name": "collection-where-select",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "where",
+                "args": [
+                  {
+                    "functionValue": {
+                      "name": "greater_than",
+                      "args": [
+                        {
+                          "fieldReferenceValue": "pop"
+                        },
+                        {
+                          "integerValue": "100"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "select",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "name": {
+                          "fieldReferenceValue": "name"
+                        },
+                        "people": {
+                          "fieldReferenceValue": "pop"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "collection-group-sort-offset-limit",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection_group",
+                "args": [
+                  {
+                    "referenceValue": ""
+                  },
+                  {
+                    "stringValue": "landmarks"
+                  }
+                ]
+              },
+              {
+                "name": "sort",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "descending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "pop"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "ascending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "name"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "offset",
+                "args": [
+                  {
+                    "integerValue": "2"
+                  }
+                ]
+              },
+              {
+                "name": "limit",
+                "args": [
+                  {
+                    "integerValue": "5"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "database-aggregate",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "database",
+                "args": []
+              },
+              {
+                "name": "aggregate",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "total": {
+                          "functionValue": {
+                            "name": "count",
+                            "args": []
+                          }
+                        },
+                        "mean": {
+                          "functionValue": {
+                            "name": "average",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "pop"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "state": {
+                          "fieldReferenceValue": "state"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "documents-add-remove",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "documents",
+                "args": [
+                  {
+                    "referenceValue": "/cities/LA"
+                  },
+                  {
+                    "referenceValue": "/cities/SF"
+                  }
+                ]
+              },
+              {
+                "name": "add_fields",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "next": {
+                          "functionValue": {
+                            "name": "add",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "pop"
+                              },
+                              {
+                                "integerValue": "1"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "remove_fields",
+                "args": [
+                  {
+                    "fieldReferenceValue": "secret"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "distinct",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "distinct",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "state": {
+                          "fieldReferenceValue": "state"
+                        },
+                        "lower": {
+                          "functionValue": {
+                            "name": "to_lower",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "name"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "find-nearest",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "find_nearest",
+                "args": [
+                  {
+                    "fieldReferenceValue": "embedding"
+                  },
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "__type__": {
+                          "stringValue": "__vector__"
+                        },
+                        "value": {
+                          "arrayValue": {
+                            "values": [
+                              {
+                                "doubleValue": 1.5
+                              },
+                              {
+                                "doubleValue": 2.5
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "stringValue": "cosine"
+                  }
+                ],
+                "options": {
+                  "limit": {
+                    "integerValue": "3"
+                  },
+                  "distance_field": {
+                    "fieldReferenceValue": "distance"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "search",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "search",
+                "args": [],
+                "options": {
+                  "query": {
+                    "stringValue": "pizza"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "define",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "define",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "double": {
+                          "functionValue": {
+                            "name": "multiply",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "pop"
+                              },
+                              {
+                                "integerValue": "2"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "where",
+                "args": [
+                  {
+                    "functionValue": {
+                      "name": "greater_than",
+                      "args": [
+                        {
+                          "variableReferenceValue": "double"
+                        },
+                        {
+                          "integerValue": "10"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "replace-with",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "replace_with",
+                "args": [
+                  {
+                    "fieldReferenceValue": "meta"
+                  },
+                  {
+                    "stringValue": "full_replace"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sample-documents",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "sample",
+                "args": [
+                  {
+                    "integerValue": "10"
+                  },
+                  {
+                    "stringValue": "documents"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "sample-percentage",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "sample",
+                "args": [
+                  {
+                    "doubleValue": 0.25
+                  },
+                  {
+                    "stringValue": "percent"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "union",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "union",
+                "args": [
+                  {
+                    "pipelineValue": {
+                      "stages": [
+                        {
+                          "name": "collection",
+                          "args": [
+                            {
+                              "referenceValue": "/towns"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "unnest",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "unnest",
+                "args": [
+                  {
+                    "fieldReferenceValue": "tags"
+                  },
+                  {
+                    "fieldReferenceValue": "tag"
+                  }
+                ],
+                "options": {
+                  "index_field": {
+                    "fieldReferenceValue": "index"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "raw-stage",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "custom",
+                "args": [
+                  {
+                    "fieldReferenceValue": "a"
+                  },
+                  {
+                    "integerValue": "1"
+                  }
+                ],
+                "options": {
+                  "flag": {
+                    "booleanValue": true
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "boolean-logic",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "where",
+                "args": [
+                  {
+                    "functionValue": {
+                      "name": "and",
+                      "args": [
+                        {
+                          "functionValue": {
+                            "name": "equal",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "state"
+                              },
+                              {
+                                "stringValue": "CA"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "functionValue": {
+                            "name": "or",
+                            "args": [
+                              {
+                                "functionValue": {
+                                  "name": "less_than",
+                                  "args": [
+                                    {
+                                      "fieldReferenceValue": "pop"
+                                    },
+                                    {
+                                      "integerValue": "10"
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "functionValue": {
+                                  "name": "not",
+                                  "args": [
+                                    {
+                                      "functionValue": {
+                                        "name": "exists",
+                                        "args": [
+                                          {
+                                            "fieldReferenceValue": "pop"
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "functionValue": {
+                            "name": "equal_any",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "kind"
+                              },
+                              {
+                                "arrayValue": {
+                                  "values": [
+                                    {
+                                      "stringValue": "a"
+                                    },
+                                    {
+                                      "stringValue": "b"
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "function-arguments",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "select",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "size": {
+                          "functionValue": {
+                            "name": "conditional",
+                            "args": [
+                              {
+                                "functionValue": {
+                                  "name": "greater_than",
+                                  "args": [
+                                    {
+                                      "fieldReferenceValue": "pop"
+                                    },
+                                    {
+                                      "integerValue": "100"
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "stringValue": "big"
+                              },
+                              {
+                                "stringValue": "small"
+                              }
+                            ]
+                          }
+                        },
+                        "loud": {
+                          "functionValue": {
+                            "name": "string_concat",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "name"
+                              },
+                              {
+                                "stringValue": "!"
+                              }
+                            ]
+                          }
+                        },
+                        "next": {
+                          "functionValue": {
+                            "name": "timestamp_add",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "at"
+                              },
+                              {
+                                "stringValue": "day"
+                              },
+                              {
+                                "integerValue": "1"
+                              }
+                            ]
+                          }
+                        },
+                        "m": {
+                          "functionValue": {
+                            "name": "map",
+                            "args": [
+                              {
+                                "stringValue": "a"
+                              },
+                              {
+                                "fieldReferenceValue": "x"
+                              },
+                              {
+                                "stringValue": "b"
+                              },
+                              {
+                                "integerValue": "1"
+                              }
+                            ]
+                          }
+                        },
+                        "arr": {
+                          "functionValue": {
+                            "name": "array",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "x"
+                              },
+                              {
+                                "integerValue": "2"
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "reference-constant",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "where",
+                "args": [
+                  {
+                    "functionValue": {
+                      "name": "equal",
+                      "args": [
+                        {
+                          "fieldReferenceValue": "ref"
+                        },
+                        {
+                          "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-from-query",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              },
+              {
+                "name": "where",
+                "args": [
+                  {
+                    "functionValue": {
+                      "name": "and",
+                      "args": [
+                        {
+                          "functionValue": {
+                            "name": "equal",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "state"
+                              },
+                              {
+                                "stringValue": "CA"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "functionValue": {
+                            "name": "exists",
+                            "args": [
+                              {
+                                "fieldReferenceValue": "pop"
+                              }
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "sort",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "descending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "pop"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "descending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "__name__"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "limit",
+                "args": [
+                  {
+                    "integerValue": "2"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-from-limit-to-last",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities/LA/landmarks"
+                  }
+                ]
+              },
+              {
+                "name": "where",
+                "args": [
+                  {
+                    "functionValue": {
+                      "name": "exists",
+                      "args": [
+                        {
+                          "fieldReferenceValue": "pop"
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "sort",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "descending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "pop"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "descending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "__name__"
+                        }
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "limit",
+                "args": [
+                  {
+                    "integerValue": "3"
+                  }
+                ]
+              },
+              {
+                "name": "sort",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "ascending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "pop"
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "ascending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "__name__"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "create-from-collection-group",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection_group",
+                "args": [
+                  {
+                    "referenceValue": ""
+                  },
+                  {
+                    "stringValue": "landmarks"
+                  }
+                ]
+              },
+              {
+                "name": "sort",
+                "args": [
+                  {
+                    "mapValue": {
+                      "fields": {
+                        "direction": {
+                          "stringValue": "ascending"
+                        },
+                        "expression": {
+                          "fieldReferenceValue": "__name__"
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "execute-options",
+      "request": {
+        "structuredPipeline": {
+          "pipeline": {
+            "stages": [
+              {
+                "name": "collection",
+                "args": [
+                  {
+                    "referenceValue": "/cities"
+                  }
+                ]
+              }
+            ]
+          },
+          "options": {
+            "index_mode": {
+              "stringValue": "recommended"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "duplicate-alias",
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "empty-sort",
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "percentage-above-one",
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "query-with-cursor",
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "collection-group-with-slash",
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "document-path-of-a-collection",
+      "code": "core/invalid-argument"
+    }
+  ],
+  "responses": [
+    {
+      "name": "results with names, times and an execution time",
+      "response": [
+        {
+          "results": [
+            {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "pop": {
+                  "integerValue": "400"
+                },
+                "name": {
+                  "stringValue": "LA"
+                }
+              },
+              "createTime": "2026-01-01T00:00:00.000001Z",
+              "updateTime": "2026-01-02T00:00:00.000002Z"
+            }
+          ],
+          "executionTime": "2026-01-03T00:00:00.000003Z"
+        },
+        {
+          "results": [
+            {
+              "fields": {
+                "total": {
+                  "integerValue": "2"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "results": [
+        {
+          "path": "cities/LA",
+          "id": "LA",
+          "data": {
+            "pop": 400,
+            "name": "LA"
+          },
+          "createTime": "2026-01-01T00:00:00.000001Z",
+          "updateTime": "2026-01-02T00:00:00.000002Z"
+        },
+        {
+          "path": null,
+          "id": null,
+          "data": {
+            "total": 2
+          },
+          "createTime": null,
+          "updateTime": null
+        }
+      ],
+      "executionTime": "2026-01-03T00:00:00.000003Z"
+    },
+    {
+      "name": "an empty stream",
+      "response": [],
+      "results": [],
+      "executionTime": null
+    },
+    {
+      "name": "an item with only an execution time",
+      "response": [
+        {
+          "executionTime": "2026-01-03T00:00:00.000000Z"
+        }
+      ],
+      "results": [],
+      "executionTime": "2026-01-03T00:00:00.000000Z"
+    },
+    {
+      "name": "results that are not a list",
+      "response": [
+        {
+          "results": {}
+        }
+      ],
+      "code": "firestore/invalid-response"
+    },
+    {
+      "name": "a result that is not an object",
+      "response": [
+        {
+          "results": [
+            1
+          ]
+        }
+      ],
+      "code": "firestore/invalid-response"
+    },
+    {
+      "name": "fields that are not an object",
+      "response": [
+        {
+          "results": [
+            {
+              "fields": []
+            }
+          ]
+        }
+      ],
+      "code": "firestore/invalid-response"
+    }
+  ]
+}

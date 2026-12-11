@@ -1,0 +1,126 @@
+{
+  "cases": [
+    {
+      "name": "indexes with an order and an array config",
+      "config": {
+        "indexes": [
+          {
+            "collectionGroup": "cities",
+            "queryScope": "COLLECTION",
+            "fields": [
+              {
+                "fieldPath": "state",
+                "order": "ASCENDING"
+              },
+              {
+                "fieldPath": "pop",
+                "order": "DESCENDING"
+              }
+            ]
+          },
+          {
+            "collectionGroup": "cities",
+            "fields": [
+              {
+                "fieldPath": "tags",
+                "arrayConfig": "CONTAINS"
+              }
+            ]
+          }
+        ],
+        "fieldOverrides": []
+      },
+      "count": 2
+    },
+    {
+      "name": "the JSON text form",
+      "config": "{\"indexes\":[{\"collectionGroup\":\"towns\",\"fields\":[{\"fieldPath\":\"name\",\"order\":\"ASCENDING\"}]}]}",
+      "count": 1
+    },
+    {
+      "name": "an empty configuration",
+      "config": {},
+      "count": 0
+    },
+    {
+      "name": "text that is not JSON",
+      "config": "{indexes",
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "a configuration that is not an object",
+      "config": [],
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "indexes that are not a list",
+      "config": {
+        "indexes": {}
+      },
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "an index without a collection group",
+      "config": {
+        "indexes": [
+          {
+            "fields": [
+              {
+                "fieldPath": "a",
+                "order": "ASCENDING"
+              }
+            ]
+          }
+        ]
+      },
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "an index without fields",
+      "config": {
+        "indexes": [
+          {
+            "collectionGroup": "c",
+            "fields": []
+          }
+        ]
+      },
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "a field with an order and an array config",
+      "config": {
+        "indexes": [
+          {
+            "collectionGroup": "c",
+            "fields": [
+              {
+                "fieldPath": "a",
+                "order": "ASCENDING",
+                "arrayConfig": "CONTAINS"
+              }
+            ]
+          }
+        ]
+      },
+      "code": "core/invalid-argument"
+    },
+    {
+      "name": "a field with an unknown order",
+      "config": {
+        "indexes": [
+          {
+            "collectionGroup": "c",
+            "fields": [
+              {
+                "fieldPath": "a",
+                "order": "UP"
+              }
+            ]
+          }
+        ]
+      },
+      "code": "core/invalid-argument"
+    }
+  ]
+}

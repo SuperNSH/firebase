@@ -1,0 +1,416 @@
+{
+  "cases": [
+    {
+      "name": "a bundle loads documents, missing documents and named queries",
+      "loads": [
+        {
+          "bundle": "116{\"metadata\":{\"id\":\"b1\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":3,\"totalBytes\":1946}}569{\"namedQuery\":{\"name\":\"big-ca\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"where\":{\"compositeFilter\":{\"op\":\"AND\",\"filters\":[{\"fieldFilter\":{\"field\":{\"fieldPath\":\"state\"},\"op\":\"EQUAL\",\"value\":{\"stringValue\":\"CA\"}}},{\"unaryFilter\":{\"field\":{\"fieldPath\":\"closed\"},\"op\":\"IS_NULL\"}}]}},\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"startAt\":{\"values\":[{\"integerValue\":\"1000\"}],\"before\":true},\"limit\":2},\"limitType\":\"FIRST\"},\"readTime\":\"2026-01-01T00:00:00.000000Z\"}}330{\"namedQuery\":{\"name\":\"smallest\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents/regions/west\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"limit\":{\"value\":1}},\"limitType\":\"LAST\"},\"readTime\":{\"seconds\":\"1767225600\",\"nanos\":0}}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}245{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"name\":{\"stringValue\":\"Los Ángeles\"},\"pop\":{\"integerValue\":\"400\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}147{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/GONE\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":false}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}227{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"fields\":{\"name\":{\"stringValue\":\"Zürich\"}},\"createTime\":{\"seconds\":\"1767225600\",\"nanos\":5000},\"updateTime\":{\"seconds\":\"1767225600\",\"nanos\":6000}}}",
+          "progress": [
+            {
+              "documentsLoaded": 0,
+              "totalDocuments": 3,
+              "bytesLoaded": 0,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 1,
+              "totalDocuments": 3,
+              "bytesLoaded": 1300,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 2,
+              "totalDocuments": 3,
+              "bytesLoaded": 1450,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 3,
+              "totalDocuments": 3,
+              "bytesLoaded": 1827,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 3,
+              "totalDocuments": 3,
+              "bytesLoaded": 1946,
+              "totalBytes": 1946,
+              "taskState": "Success"
+            }
+          ]
+        }
+      ],
+      "lookups": [
+        {
+          "path": "cities/LA",
+          "fields": {
+            "name": {
+              "stringValue": "Los Ángeles"
+            },
+            "pop": {
+              "integerValue": "400"
+            }
+          },
+          "updateTime": "2026-01-01T00:00:00.000002Z"
+        },
+        {
+          "path": "cities/ZU",
+          "fields": {
+            "name": {
+              "stringValue": "Zürich"
+            }
+          },
+          "updateTime": "2026-01-01T00:00:00.000006Z"
+        },
+        {
+          "path": "cities/GONE",
+          "missing": true
+        }
+      ],
+      "namedQueries": [
+        {
+          "name": "big-ca",
+          "parent": [],
+          "structured": {
+            "from": [
+              {
+                "collectionId": "cities"
+              }
+            ],
+            "where": {
+              "compositeFilter": {
+                "op": "AND",
+                "filters": [
+                  {
+                    "fieldFilter": {
+                      "field": {
+                        "fieldPath": "state"
+                      },
+                      "op": "EQUAL",
+                      "value": {
+                        "stringValue": "CA"
+                      }
+                    }
+                  },
+                  {
+                    "unaryFilter": {
+                      "field": {
+                        "fieldPath": "closed"
+                      },
+                      "op": "IS_NULL"
+                    }
+                  }
+                ]
+              }
+            },
+            "orderBy": [
+              {
+                "field": {
+                  "fieldPath": "pop"
+                },
+                "direction": "DESCENDING"
+              }
+            ],
+            "startAt": {
+              "values": [
+                {
+                  "integerValue": "1000"
+                }
+              ],
+              "before": true
+            },
+            "limit": 2
+          }
+        },
+        {
+          "name": "smallest",
+          "parent": [
+            "regions",
+            "west"
+          ],
+          "structured": {
+            "from": [
+              {
+                "collectionId": "cities"
+              }
+            ],
+            "orderBy": [
+              {
+                "field": {
+                  "fieldPath": "pop"
+                },
+                "direction": "ASCENDING"
+              }
+            ],
+            "limit": 1
+          }
+        },
+        {
+          "name": "nothing",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "name": "a bundle loaded again with the same create time changes nothing",
+      "loads": [
+        {
+          "bundle": "116{\"metadata\":{\"id\":\"b1\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":3,\"totalBytes\":1946}}569{\"namedQuery\":{\"name\":\"big-ca\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"where\":{\"compositeFilter\":{\"op\":\"AND\",\"filters\":[{\"fieldFilter\":{\"field\":{\"fieldPath\":\"state\"},\"op\":\"EQUAL\",\"value\":{\"stringValue\":\"CA\"}}},{\"unaryFilter\":{\"field\":{\"fieldPath\":\"closed\"},\"op\":\"IS_NULL\"}}]}},\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"startAt\":{\"values\":[{\"integerValue\":\"1000\"}],\"before\":true},\"limit\":2},\"limitType\":\"FIRST\"},\"readTime\":\"2026-01-01T00:00:00.000000Z\"}}330{\"namedQuery\":{\"name\":\"smallest\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents/regions/west\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"limit\":{\"value\":1}},\"limitType\":\"LAST\"},\"readTime\":{\"seconds\":\"1767225600\",\"nanos\":0}}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}245{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"name\":{\"stringValue\":\"Los Ángeles\"},\"pop\":{\"integerValue\":\"400\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}147{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/GONE\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":false}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}227{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"fields\":{\"name\":{\"stringValue\":\"Zürich\"}},\"createTime\":{\"seconds\":\"1767225600\",\"nanos\":5000},\"updateTime\":{\"seconds\":\"1767225600\",\"nanos\":6000}}}",
+          "progress": [
+            {
+              "documentsLoaded": 0,
+              "totalDocuments": 3,
+              "bytesLoaded": 0,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 1,
+              "totalDocuments": 3,
+              "bytesLoaded": 1300,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 2,
+              "totalDocuments": 3,
+              "bytesLoaded": 1450,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 3,
+              "totalDocuments": 3,
+              "bytesLoaded": 1827,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 3,
+              "totalDocuments": 3,
+              "bytesLoaded": 1946,
+              "totalBytes": 1946,
+              "taskState": "Success"
+            }
+          ]
+        },
+        {
+          "bundle": "115{\"metadata\":{\"id\":\"b1\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":1,\"totalBytes\":473}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}205{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"pop\":{\"integerValue\":\"1\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}",
+          "progress": [
+            {
+              "documentsLoaded": 1,
+              "totalDocuments": 1,
+              "bytesLoaded": 473,
+              "totalBytes": 473,
+              "taskState": "Success"
+            }
+          ]
+        }
+      ],
+      "lookups": [
+        {
+          "path": "cities/LA",
+          "fields": {
+            "name": {
+              "stringValue": "Los Ángeles"
+            },
+            "pop": {
+              "integerValue": "400"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "a newer bundle with the same id loads again",
+      "loads": [
+        {
+          "bundle": "116{\"metadata\":{\"id\":\"b1\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":3,\"totalBytes\":1946}}569{\"namedQuery\":{\"name\":\"big-ca\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"where\":{\"compositeFilter\":{\"op\":\"AND\",\"filters\":[{\"fieldFilter\":{\"field\":{\"fieldPath\":\"state\"},\"op\":\"EQUAL\",\"value\":{\"stringValue\":\"CA\"}}},{\"unaryFilter\":{\"field\":{\"fieldPath\":\"closed\"},\"op\":\"IS_NULL\"}}]}},\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"startAt\":{\"values\":[{\"integerValue\":\"1000\"}],\"before\":true},\"limit\":2},\"limitType\":\"FIRST\"},\"readTime\":\"2026-01-01T00:00:00.000000Z\"}}330{\"namedQuery\":{\"name\":\"smallest\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents/regions/west\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"limit\":{\"value\":1}},\"limitType\":\"LAST\"},\"readTime\":{\"seconds\":\"1767225600\",\"nanos\":0}}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}245{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"name\":{\"stringValue\":\"Los Ángeles\"},\"pop\":{\"integerValue\":\"400\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}147{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/GONE\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":false}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}227{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"fields\":{\"name\":{\"stringValue\":\"Zürich\"}},\"createTime\":{\"seconds\":\"1767225600\",\"nanos\":5000},\"updateTime\":{\"seconds\":\"1767225600\",\"nanos\":6000}}}",
+          "progress": [
+            {
+              "documentsLoaded": 0,
+              "totalDocuments": 3,
+              "bytesLoaded": 0,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 1,
+              "totalDocuments": 3,
+              "bytesLoaded": 1300,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 2,
+              "totalDocuments": 3,
+              "bytesLoaded": 1450,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 3,
+              "totalDocuments": 3,
+              "bytesLoaded": 1827,
+              "totalBytes": 1946,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 3,
+              "totalDocuments": 3,
+              "bytesLoaded": 1946,
+              "totalBytes": 1946,
+              "taskState": "Success"
+            }
+          ]
+        },
+        {
+          "bundle": "115{\"metadata\":{\"id\":\"b1\",\"createTime\":\"2026-02-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":1,\"totalBytes\":473}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}205{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"pop\":{\"integerValue\":\"2\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-02-01T00:00:00.000000Z\"}}",
+          "progress": [
+            {
+              "documentsLoaded": 0,
+              "totalDocuments": 1,
+              "bytesLoaded": 0,
+              "totalBytes": 473,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 1,
+              "totalDocuments": 1,
+              "bytesLoaded": 355,
+              "totalBytes": 473,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 1,
+              "totalDocuments": 1,
+              "bytesLoaded": 473,
+              "totalBytes": 473,
+              "taskState": "Success"
+            }
+          ]
+        }
+      ],
+      "lookups": [
+        {
+          "path": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "2"
+            }
+          },
+          "updateTime": "2026-02-01T00:00:00.000000Z"
+        }
+      ]
+    },
+    {
+      "name": "a bundle that does not start with its metadata fails",
+      "loads": [
+        {
+          "bundle": "144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}245{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"name\":{\"stringValue\":\"Los Ángeles\"},\"pop\":{\"integerValue\":\"400\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}",
+          "code": "core/invalid-argument"
+        }
+      ],
+      "lookups": [
+        {
+          "path": "cities/LA",
+          "unknown": true
+        }
+      ]
+    },
+    {
+      "name": "a length past the end fails",
+      "loads": [
+        {
+          "bundle": "116{\"metadata\":{\"id\":\"b1\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":3,\"totalBytes\":1946}}569{\"namedQuery\":{\"name\":\"big-ca\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"where\":{\"compositeFilter\":{\"op\":\"AND\",\"filters\":[{\"fieldFilter\":{\"field\":{\"fieldPath\":\"state\"},\"op\":\"EQUAL\",\"value\":{\"stringValue\":\"CA\"}}},{\"unaryFilter\":{\"field\":{\"fieldPath\":\"closed\"},\"op\":\"IS_NULL\"}}]}},\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"startAt\":{\"values\":[{\"integerValue\":\"1000\"}],\"before\":true},\"limit\":2},\"limitType\":\"FIRST\"},\"readTime\":\"2026-01-01T00:00:00.000000Z\"}}330{\"namedQuery\":{\"name\":\"smallest\",\"bundledQuery\":{\"parent\":\"projects/demo-nsh/databases/(default)/documents/regions/west\",\"structuredQuery\":{\"from\":[{\"collectionId\":\"cities\"}],\"orderBy\":[{\"field\":{\"fieldPath\":\"pop\"},\"direction\":\"DESCENDING\"}],\"limit\":{\"value\":1}},\"limitType\":\"LAST\"},\"readTime\":{\"seconds\":\"1767225600\",\"nanos\":0}}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}245{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"name\":{\"stringValue\":\"Los Ángeles\"},\"pop\":{\"integerValue\":\"400\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}147{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/GONE\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":false}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}227{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/ZU\",\"fields\":{\"name\":{\"stringValue\":\"Zürich\"}},\"createTime\":{\"seconds\":\"1767225600\",\"nanos\":5000},\"updateTime\":{\"seconds\":\"1767225600\",\"nanos\":6000",
+          "code": "core/invalid-argument"
+        }
+      ],
+      "lookups": [
+        {
+          "path": "cities/LA",
+          "unknown": true
+        }
+      ]
+    },
+    {
+      "name": "an element that is not JSON fails",
+      "loads": [
+        {
+          "bundle": "113{\"metadata\":{\"id\":\"b2\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":0,\"totalBytes\":0}}5{nope",
+          "code": "core/invalid-argument"
+        }
+      ],
+      "lookups": []
+    },
+    {
+      "name": "a document without its metadata fails",
+      "loads": [
+        {
+          "bundle": "115{\"metadata\":{\"id\":\"b3\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":1,\"totalBytes\":366}}245{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"name\":{\"stringValue\":\"Los Ángeles\"},\"pop\":{\"integerValue\":\"400\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}",
+          "code": "core/invalid-argument"
+        }
+      ],
+      "lookups": [
+        {
+          "path": "cities/LA",
+          "unknown": true
+        }
+      ]
+    },
+    {
+      "name": "metadata without its document fails",
+      "loads": [
+        {
+          "bundle": "115{\"metadata\":{\"id\":\"b4\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":1,\"totalBytes\":265}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}",
+          "code": "core/invalid-argument"
+        }
+      ],
+      "lookups": []
+    },
+    {
+      "name": "fewer documents than announced fails and keeps nothing",
+      "loads": [
+        {
+          "bundle": "115{\"metadata\":{\"id\":\"b5\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":2,\"totalBytes\":513}}144{\"documentMetadata\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"readTime\":\"2026-01-01T00:00:00.000000Z\",\"exists\":true}}245{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"name\":{\"stringValue\":\"Los Ángeles\"},\"pop\":{\"integerValue\":\"400\"}},\"createTime\":\"2026-01-01T00:00:00.000001Z\",\"updateTime\":\"2026-01-01T00:00:00.000002Z\"}}",
+          "code": "core/invalid-argument"
+        }
+      ],
+      "lookups": [
+        {
+          "path": "cities/LA",
+          "unknown": true
+        }
+      ]
+    },
+    {
+      "name": "an empty bundle with no documents succeeds",
+      "loads": [
+        {
+          "bundle": "115{\"metadata\":{\"id\":\"b6\",\"createTime\":\"2026-01-01T00:00:00.000000Z\",\"version\":1,\"totalDocuments\":0,\"totalBytes\":118}}",
+          "progress": [
+            {
+              "documentsLoaded": 0,
+              "totalDocuments": 0,
+              "bytesLoaded": 0,
+              "totalBytes": 118,
+              "taskState": "Running"
+            },
+            {
+              "documentsLoaded": 0,
+              "totalDocuments": 0,
+              "bytesLoaded": 118,
+              "totalBytes": 118,
+              "taskState": "Success"
+            }
+          ]
+        }
+      ],
+      "lookups": []
+    }
+  ]
+}

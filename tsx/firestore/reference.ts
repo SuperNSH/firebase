@@ -1,9 +1,11 @@
+import { FirebaseError } from "../core/error";
 import { AggregateField, AggregateQuery, type AggregateQuerySnapshot } from "./aggregate";
 import { encodeArgument } from "./codec";
 import { FieldPath } from "./field-path";
 import type { Firestore } from "./firestore";
 import { QueryCompositeFilterConstraint, QueryFieldFilterConstraint } from "./query";
-import { DocumentSnapshot, QuerySnapshot } from "./snapshot";
+import type { QueryTarget } from "./matcher";
+import { DocumentSnapshot, QuerySnapshot, SnapshotMetadata } from "./snapshot";
 import {
   assertNoConflict,
   assertOp,
@@ -28,7 +30,7 @@ import type {
   WithFieldValue,
 } from "./types";
 import { autoId } from "./auto-id";
-import { invalidArgument, splitCollectionPath, splitDocPath, type WireObject } from "./wire";
+import { invalidArgument, splitCollectionPath, splitDocPath, UNAVAILABLE, type WireObject } from "./wire";
 import { deleteWrite, setWrite, updateWrite } from "./write";
 
 export class DocumentReference<AppModelType = DocumentData, DbModelType extends DocumentData = DocumentData> {
@@ -77,8 +79,18 @@ export class DocumentReference<AppModelType = DocumentData, DbModelType extends 
   }
 
   async get(): Promise<DocumentSnapshot<AppModelType, DbModelType>> {
+    return this.firestore.offline ? this.getFromCache() : this.getFromServer();
+  }
+
+  async getFromServer(): Promise<DocumentSnapshot<AppModelType, DbModelType>> {
     const [found] = await this.firestore.lookup([this.path]);
     return new DocumentSnapshot(this, found ?? null);
+  }
+
+  async getFromCache(): Promise<DocumentSnapshot<AppModelType, DbModelType>> {
+    const cached = await this.firestore.cachedDocument(this.path);
+    if (cached === undefined) throw new FirebaseError(UNAVAILABLE, "the document is not in the cache");
+    return new DocumentSnapshot(this, cached.stored, new SnapshotMetadata(true, cached.pending));
   }
 
   async set(
@@ -185,9 +197,24 @@ export class Query<AppModelType = DocumentData, DbModelType extends DocumentData
   }
 
   async get(): Promise<QuerySnapshot<AppModelType, DbModelType>> {
+    return this.firestore.offline ? this.getFromCache() : this.getFromServer();
+  }
+
+  async getFromServer(): Promise<QuerySnapshot<AppModelType, DbModelType>> {
     const documents = await this.firestore.runStructuredQuery(this.state.parent, this.structured());
     if (this.state.limitToLast) documents.reverse();
     return new QuerySnapshot(this, documents);
+  }
+
+  async getFromCache(): Promise<QuerySnapshot<AppModelType, DbModelType>> {
+    const docs = await this.firestore.cachedQuery(this.liveTarget());
+    const changes = docs.map((doc, newIndex) => ({ type: "added" as const, doc, oldIndex: -1, newIndex }));
+    const metadata = new SnapshotMetadata(true, docs.some((doc) => doc.pending));
+    return new QuerySnapshot(this, [], metadata, { docs, changes, fromCache: true });
+  }
+
+  liveTarget(): QueryTarget {
+    return { parent: this.state.parent.join("/"), query: this.structured(), limitToLast: this.state.limitToLast };
   }
 
   count(): AggregateQuery<{ count: AggregateField<number> }, AppModelType, DbModelType> {

@@ -196,6 +196,7 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
             let settings = FirestoreSettings {
                 host: Some("127.0.0.1:18082".to_owned()),
                 ssl: Some(false),
+                persistence: None,
             };
             let configured = initialize_firestore(&other, &settings, Some("settings"))?;
             Ok(configured.doc("c/d")?.get().await?.exists().to_string())

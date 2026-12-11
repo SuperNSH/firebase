@@ -7,8 +7,9 @@ use crate::{
     field_path::FieldPath,
     firestore::Firestore,
     query::Query,
-    snapshot::DocumentSnapshot,
+    snapshot::{DocumentSnapshot, SnapshotMetadata, StoredDocument},
     value::{Fields, Value},
+    wire::UNAVAILABLE,
     write::{Precondition, SetOptions, delete_write, set_write, update_pairs, update_write},
 };
 
@@ -67,10 +68,39 @@ impl DocumentReference {
     }
 
     pub async fn get(&self) -> Result<DocumentSnapshot, FirebaseError> {
+        if self.firestore.offline() {
+            return self.get_from_cache().await;
+        }
+        self.get_from_server().await
+    }
+
+    pub async fn get_from_server(&self) -> Result<DocumentSnapshot, FirebaseError> {
         let found = self.firestore.lookup(&[self]).await?;
         Ok(DocumentSnapshot::new(
             self.clone(),
             found.into_iter().next().flatten(),
+        ))
+    }
+
+    pub async fn get_from_cache(&self) -> Result<DocumentSnapshot, FirebaseError> {
+        let Some(cached) = self.firestore.cached_document(&self.path())? else {
+            return Err(FirebaseError::new(
+                UNAVAILABLE,
+                "the document is not in the cache",
+            ));
+        };
+        let stored = cached
+            .doc
+            .map(|doc| StoredDocument::from_live(&doc, &self.firestore))
+            .transpose()?;
+        let metadata = SnapshotMetadata {
+            from_cache: true,
+            has_pending_writes: cached.pending,
+        };
+        Ok(DocumentSnapshot::with_metadata(
+            self.clone(),
+            stored,
+            metadata,
         ))
     }
 

@@ -1,3 +1,5 @@
+import * as pipelines from "./pipelines";
+
 export {
   ABORTED,
   ALREADY_EXISTS,
@@ -80,6 +82,41 @@ export {
   sum,
 } from "./aggregate";
 export { Transaction, runTransaction } from "./transaction";
+export { LoadBundleTask, applyBundle, readBundle } from "./bundle";
+export type { BundleData, BundleElement, LoadBundleTaskProgress, TaskState } from "./bundle";
+export { LocalCache } from "./cache";
+export type { NamedQueryRecord, SavedCache } from "./cache";
+export {
+  PersistentCacheIndexManager,
+  deleteAllPersistentCacheIndexes,
+  disablePersistentCacheIndexAutoCreation,
+  enablePersistentCacheIndexAutoCreation,
+  getPersistentCacheIndexManager,
+  parseIndexConfiguration,
+  setIndexConfiguration,
+} from "./index-manager";
+export {
+  AggregateFunction,
+  AliasedAggregate,
+  AliasedExpression,
+  BooleanExpression,
+  Constant,
+  Expression,
+  Field,
+  FunctionExpression,
+  Ordering,
+  Variable,
+} from "./expression";
+export type { Selectable } from "./expression";
+export { Pipeline, PipelineResult, PipelineSnapshot, PipelineSource, execute, pipelineResultEqual } from "./pipeline";
+export type {
+  AggregateOptions,
+  FindNearestOptions,
+  PipelineExecuteOptions,
+  SampleOptions,
+  SearchOptions,
+} from "./pipeline";
+export { pipelines };
 export {
   disableNetwork,
   enableNetwork,
@@ -99,6 +136,8 @@ export { ChunkParser, forwardBody } from "./channel";
 export { WriteBatch } from "./write";
 export {
   addDoc,
+  clearIndexedDbPersistence,
+  clearPersistence,
   collection,
   collectionGroup,
   connectFirestoreEmulator,
@@ -107,9 +146,13 @@ export {
   getAggregateFromServer,
   getCountFromServer,
   getDoc,
+  getDocFromCache,
   getDocFromServer,
   getDocs,
+  getDocsFromCache,
   getDocsFromServer,
+  loadBundle,
+  namedQuery,
   queryEqual,
   refEqual,
   setDoc,

@@ -2,19 +2,31 @@ use std::{
     cell::RefCell,
     fmt,
     sync::{Arc, Mutex},
+    time::Duration,
 };
 
-use nsh_core::{element::HttpResponse, platform::HttpRequest};
+use nsh_core::{
+    element::{HttpResponse, engine_id},
+    platform::HttpRequest,
+    prelude::{Owner, spawn, timer},
+    storage::Storage,
+};
 use nsh_firebase_core::{
     AuthScheme, EmulatedService, EmulatorEndpoint, FirebaseApp, FirebaseError, FirebaseService,
-    RequestHeaderOptions, lock, send,
+    LogLevel, RequestHeaderOptions, lock, logging::log, send,
 };
 use serde_json::{Value as JsonValue, json};
 
 use crate::{
+    bundle::LoadBundleTask,
+    cache::{LocalCache, Overlaid, unchanged, wire_doc},
     codec::{decode_fields, fields_from_json, fields_to_json, value_from_json},
+    engine::ViewDoc,
+    index_manager::{PersistentCacheIndexManager, parse_index_text},
     live::{existing_live, forget_live, live_of},
+    matcher::{LiveDoc, LiveTarget},
     mock_token::MockUserToken,
+    pipeline::PipelineSource,
     query::{Direction, Query, WhereOp},
     reference::{CollectionReference, DocumentReference},
     snapshot::StoredDocument,
@@ -22,7 +34,7 @@ use crate::{
     wire::{
         DEFAULT_DATABASE, FAILED_PRECONDITION, Object, UNAVAILABLE, emulator_base, encode_path,
         encode_segment, ensure_ok, invalid_argument, invalid_response, is_missing_document,
-        parse_body, parse_stream, split_collection_path, split_doc_path,
+        parse_body, parse_stream, path_from_name, split_collection_path, split_doc_path,
     },
     write::{SetOptions, WriteBatch},
 };
@@ -64,19 +76,38 @@ pub struct FirestoreQuery {
 pub struct FirestoreSettings {
     pub host: Option<String>,
     pub ssl: Option<bool>,
+    pub persistence: Option<bool>,
 }
+
+const SAVE_DELAY: Duration = Duration::from_millis(500);
+// why: NSH Storage holds 5 MiB for the whole app.
+const MAX_SAVED_BYTES: usize = 2 * 1024 * 1024;
 
 #[derive(Default)]
 struct State {
     base: Option<String>,
     auth_token: Option<String>,
     terminated: bool,
+    memory_only: bool,
+    index_auto_creation: bool,
+}
+
+#[derive(Default)]
+struct CacheSlot {
+    cache: Option<LocalCache>,
+    save_scheduled: bool,
 }
 
 struct Inner {
     app: Arc<FirebaseApp>,
     database_id: String,
     state: Mutex<State>,
+    cache: Mutex<CacheSlot>,
+}
+
+fn detached(work: impl Future<Output = ()> + 'static) {
+    // why: NSH cancels a task with its component, and the cache outlives every component.
+    Owner::detached().run(|| spawn(work));
 }
 
 #[derive(Clone)]
@@ -139,6 +170,7 @@ impl Firestore {
                 app: Arc::clone(app),
                 database_id: database_id.to_owned(),
                 state: Mutex::new(state),
+                cache: Mutex::new(CacheSlot::default()),
             }),
         }
     }
@@ -147,7 +179,7 @@ impl Firestore {
         let state = State {
             base: Some(rest_base.into()),
             auth_token: lock(&self.inner.state).auth_token.clone(),
-            terminated: false,
+            ..State::default()
         };
         Self::build(&self.inner.app, &self.inner.database_id, state)
     }
@@ -180,6 +212,9 @@ impl Firestore {
     }
 
     pub fn settings(&self, settings: &FirestoreSettings) -> Result<(), FirebaseError> {
+        if let Some(persistence) = settings.persistence {
+            lock(&self.inner.state).memory_only = !persistence;
+        }
         let Some(host) = &settings.host else {
             return Ok(());
         };
@@ -225,6 +260,193 @@ impl Firestore {
         if let Some(live) = forget_live(self) {
             live.terminate();
         }
+        self.save_cache();
+    }
+
+    pub fn persistence_enabled(&self) -> bool {
+        !lock(&self.inner.state).memory_only
+    }
+
+    pub(crate) fn index_auto_creation(&self) -> bool {
+        lock(&self.inner.state).index_auto_creation
+    }
+
+    pub(crate) fn set_index_auto_creation(&self, enabled: bool) {
+        lock(&self.inner.state).index_auto_creation = enabled;
+    }
+
+    pub fn persistent_cache_index_manager(&self) -> Option<PersistentCacheIndexManager> {
+        self.persistence_enabled()
+            .then(|| PersistentCacheIndexManager::new(self.clone()))
+    }
+
+    pub async fn set_index_configuration(&self, configuration: &str) -> Result<(), FirebaseError> {
+        self.assert_running()?;
+        parse_index_text(configuration).map(|_| ())
+    }
+
+    pub fn pipeline(&self) -> PipelineSource {
+        PipelineSource::new(self.clone())
+    }
+
+    pub fn load_bundle(&self, bundle: impl Into<Vec<u8>>) -> LoadBundleTask {
+        LoadBundleTask::new(self.clone(), bundle.into())
+    }
+
+    pub async fn named_query(&self, name: &str) -> Result<Option<Query>, FirebaseError> {
+        self.assert_running()?;
+        let Some(record) = self.with_cache(|cache| cache.named_query(name).cloned()) else {
+            return Ok(None);
+        };
+        let parent: Vec<String> = record
+            .parent
+            .split('/')
+            .skip(5)
+            .map(str::to_owned)
+            .collect();
+        Query::from_wire(self.clone(), parent, &record.query, record.limit_to_last).map(Some)
+    }
+
+    pub async fn clear_persistence(&self) -> Result<(), FirebaseError> {
+        let used = existing_live(self).is_some() || lock(&self.inner.cache).cache.is_some();
+        if !self.is_terminated() && used {
+            return Err(FirebaseError::new(
+                FAILED_PRECONDITION,
+                "clearPersistence needs a Firestore that is terminated or not used yet",
+            ));
+        }
+        lock(&self.inner.cache).cache = None;
+        if let Some(key) = self.storage_key() {
+            Storage::remove_item(&key);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn offline(&self) -> bool {
+        existing_live(self).is_some_and(|live| !live.network_enabled())
+    }
+
+    fn storage_key(&self) -> Option<String> {
+        if !self.persistence_enabled() || engine_id().is_none() {
+            return None;
+        }
+        Some(format!(
+            "nsh.firebase.firestore.{}.{}.{}",
+            self.inner.app.name,
+            self.rest_base(),
+            self.database_name()
+        ))
+    }
+
+    fn load_cache(&self) -> (LocalCache, Vec<Vec<JsonValue>>) {
+        let mut cache = LocalCache::new(&self.database_name());
+        let Some(text) = self.storage_key().and_then(|key| Storage::get_item(&key)) else {
+            return (cache, Vec::new());
+        };
+        match serde_json::from_str::<JsonValue>(&text) {
+            Ok(saved) => cache.restore(&saved),
+            Err(_) => log(
+                LogLevel::Warn,
+                "firestore",
+                "the saved cache could not be read",
+            ),
+        }
+        let writes = cache.take_saved_writes();
+        (cache, writes)
+    }
+
+    pub(crate) fn with_cache<R>(&self, change: impl FnOnce(&mut LocalCache) -> R) -> R {
+        let mut saved_writes = Vec::new();
+        let result = {
+            let mut slot = lock(&self.inner.cache);
+            let cache = slot.cache.get_or_insert_with(|| {
+                let (cache, writes) = self.load_cache();
+                saved_writes = writes;
+                cache
+            });
+            change(cache)
+        };
+        self.resend(saved_writes);
+        result
+    }
+
+    pub(crate) fn update_cache(&self, change: impl FnOnce(&mut LocalCache)) {
+        self.with_cache(change);
+        self.schedule_save();
+    }
+
+    fn resend(&self, writes: Vec<Vec<JsonValue>>) {
+        if writes.is_empty() || engine_id().is_none() || self.is_terminated() {
+            return;
+        }
+        for batch in writes {
+            let firestore = self.clone();
+            detached(async move {
+                let _ = firestore.write(batch).await;
+            });
+        }
+    }
+
+    pub(crate) fn schedule_save(&self) {
+        if self.storage_key().is_none() {
+            return;
+        }
+        if std::mem::replace(&mut lock(&self.inner.cache).save_scheduled, true) {
+            return;
+        }
+        let firestore = self.clone();
+        detached(async move {
+            timer(SAVE_DELAY).await;
+            lock(&firestore.inner.cache).save_scheduled = false;
+            firestore.save_cache();
+        });
+    }
+
+    fn save_cache(&self) {
+        let Some(key) = self.storage_key() else {
+            return;
+        };
+        let text = match &lock(&self.inner.cache).cache {
+            Some(cache) => cache.trimmed(MAX_SAVED_BYTES),
+            None => return,
+        };
+        if Storage::set_item(key, text).is_err() {
+            log(
+                LogLevel::Warn,
+                "firestore",
+                "the cache could not be saved on this device",
+            );
+        }
+    }
+
+    fn overlay(&self, path: &str, doc: Option<LiveDoc>) -> Overlaid {
+        match existing_live(self) {
+            Some(live) => live.overlay(path, doc),
+            None => unchanged(path, doc),
+        }
+    }
+
+    pub(crate) fn cached_document(&self, path: &str) -> Result<Option<Overlaid>, FirebaseError> {
+        self.assert_running()?;
+        Ok(self.with_cache(|cache| cache.read(path, &|path, doc| self.overlay(path, doc))))
+    }
+
+    pub(crate) fn cached_query(&self, target: &LiveTarget) -> Result<Vec<ViewDoc>, FirebaseError> {
+        self.assert_running()?;
+        let written = existing_live(self)
+            .map(|live| live.written_paths())
+            .unwrap_or_default();
+        Ok(self.with_cache(|cache| {
+            cache.query(target, &|path, doc| self.overlay(path, doc), &written)
+        }))
+    }
+
+    pub(crate) async fn execute_pipeline(
+        &self,
+        body: JsonValue,
+    ) -> Result<Vec<JsonValue>, FirebaseError> {
+        let items = self.stream("executePipeline", &[], body).await?;
+        Ok(items.into_iter().map(JsonValue::Object).collect())
     }
 
     pub fn is_terminated(&self) -> bool {
@@ -341,6 +563,17 @@ impl Firestore {
         let results = self
             .stream("batchGet", &[], json!({ "documents": names }))
             .await?;
+        self.update_cache(|cache| {
+            for result in &results {
+                if let Ok(path) = path_from_name(result.get("missing").and_then(JsonValue::as_str))
+                {
+                    cache.remember(&path.join("/"), None);
+                }
+                if let Some(doc) = result.get("found").and_then(wire_doc) {
+                    cache.remember(&doc.path.clone(), Some(doc));
+                }
+            }
+        });
         names
             .iter()
             .map(|name| {
@@ -367,8 +600,16 @@ impl Firestore {
         structured_query: JsonValue,
     ) -> Result<Vec<StoredDocument>, FirebaseError> {
         let body = json!({ "structuredQuery": structured_query });
-        self.stream("runQuery", parent, body)
-            .await?
+        let results = self.stream("runQuery", parent, body).await?;
+        self.update_cache(|cache| {
+            for doc in results
+                .iter()
+                .filter_map(|result| result.get("document").and_then(wire_doc))
+            {
+                cache.remember(&doc.path.clone(), Some(doc));
+            }
+        });
+        results
             .iter()
             .filter_map(|result| result.get("document"))
             .map(|document| StoredDocument::from_wire(document, self))

@@ -188,6 +188,23 @@ export class LiveEngine {
     for (const state of this.targets.values()) state.current = false;
   }
 
+  overlay(path: string, doc: LiveDoc | null): { doc: LiveDoc | null; pending: boolean } {
+    let current = doc;
+    let pending = false;
+    for (const batch of this.batches) {
+      for (const write of batch.writes) {
+        if (write.path !== path) continue;
+        current = applyWrite(current, write.write, path);
+        pending = true;
+      }
+    }
+    return { doc: current, pending };
+  }
+
+  writtenPaths(): string[] {
+    return this.batches.flatMap((batch) => batch.writes.map(({ path }) => path));
+  }
+
   setOnline(online: boolean): Outcome {
     this.online = online;
     if (!online) this.restart();

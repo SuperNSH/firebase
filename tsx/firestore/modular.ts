@@ -1,5 +1,6 @@
 import { setLogLevel as setCoreLogLevel } from "../core/log";
 import type { AggregateQuerySnapshot, AggregateField } from "./aggregate";
+import type { BundleData, LoadBundleTask } from "./bundle";
 import type { FieldPath } from "./field-path";
 import type { Firestore } from "./firestore";
 import type { CollectionReference, DocumentReference, Query } from "./reference";
@@ -62,7 +63,13 @@ export async function getDoc<AppModelType, DbModelType extends DocumentData>(
 export async function getDocFromServer<AppModelType, DbModelType extends DocumentData>(
   reference: DocumentReference<AppModelType, DbModelType>,
 ): Promise<DocumentSnapshot<AppModelType, DbModelType>> {
-  return reference.get();
+  return reference.getFromServer();
+}
+
+export async function getDocFromCache<AppModelType, DbModelType extends DocumentData>(
+  reference: DocumentReference<AppModelType, DbModelType>,
+): Promise<DocumentSnapshot<AppModelType, DbModelType>> {
+  return reference.getFromCache();
 }
 
 export async function getDocs<AppModelType, DbModelType extends DocumentData>(
@@ -74,7 +81,13 @@ export async function getDocs<AppModelType, DbModelType extends DocumentData>(
 export async function getDocsFromServer<AppModelType, DbModelType extends DocumentData>(
   query: Query<AppModelType, DbModelType>,
 ): Promise<QuerySnapshot<AppModelType, DbModelType>> {
-  return query.get();
+  return query.getFromServer();
+}
+
+export async function getDocsFromCache<AppModelType, DbModelType extends DocumentData>(
+  query: Query<AppModelType, DbModelType>,
+): Promise<QuerySnapshot<AppModelType, DbModelType>> {
+  return query.getFromCache();
 }
 
 export function setDoc<AppModelType, DbModelType extends DocumentData>(
@@ -170,6 +183,22 @@ export function connectFirestoreEmulator(
 
 export function terminate(firestore: Firestore): Promise<void> {
   return firestore.terminate();
+}
+
+export function clearPersistence(firestore: Firestore): Promise<void> {
+  return firestore.clearPersistence();
+}
+
+export function clearIndexedDbPersistence(firestore: Firestore): Promise<void> {
+  return firestore.clearPersistence();
+}
+
+export function loadBundle(firestore: Firestore, bundleData: BundleData): LoadBundleTask {
+  return firestore.loadBundle(bundleData);
+}
+
+export function namedQuery(firestore: Firestore, name: string): Promise<Query | null> {
+  return firestore.namedQuery(name);
 }
 
 export function setLogLevel(level: LogLevel): void {

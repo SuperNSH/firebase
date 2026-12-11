@@ -1,12 +1,19 @@
+import { Storage } from "nsh";
 import { getApp, type FirebaseApp } from "../core/app";
 import { FirebaseError } from "../core/error";
 import { requestText, type FirebaseResponse } from "../core/http";
+import { log } from "../core/log";
+import { applyBundle, bundleBytes, LoadBundleTask, type BundleData } from "./bundle";
+import { LocalCache, wireDoc, type Overlay } from "./cache";
 import { decodeFields } from "./codec";
+import type { ViewDoc } from "./engine";
 import { Live, type ListenStats } from "./live";
+import type { QueryTarget } from "./matcher";
 import { mockUserToken } from "./mock-token";
+import { PipelineSource } from "./pipeline";
 import { CollectionReference, DocumentReference, Query } from "./reference";
-import { storedDocument, type StoredDocument } from "./snapshot";
-import { collectionState } from "./structured";
+import { liveStored, storedDocument, type StoredDocument } from "./snapshot";
+import { collectionState, stateFromWire } from "./structured";
 import { runTransaction, type Transaction } from "./transaction";
 import type {
   DocumentData,
@@ -28,6 +35,7 @@ import {
   isObject,
   parseBody,
   parseStream,
+  pathFromName,
   splitCollectionPath,
   splitDocPath,
   UNAVAILABLE,
@@ -38,6 +46,14 @@ import { WriteBatch } from "./write";
 export const CACHE_SIZE_UNLIMITED = -1;
 
 const MIN_CACHE_BYTES = 1_048_576;
+const SAVE_DELAY_MS = 500;
+// why: NSH Storage holds 5 MiB for the whole app.
+const MAX_SAVED_CHARS = 2 * 1024 * 1024;
+
+export interface CachedDocument {
+  stored: StoredDocument | null;
+  pending: boolean;
+}
 
 export interface DocSnapshot {
   exists: boolean;
@@ -70,10 +86,15 @@ export interface FirestoreQuery {
 export class Firestore {
   readonly type = "firestore";
   ignoreUndefinedProperties = false;
+  indexAutoCreation = false;
   private base: string | null;
   private authToken: string | null = null;
   private gone = false;
   private liveState: Live | null = null;
+  private persistence = true;
+  private cacheState: LocalCache | null = null;
+  private cacheLoad: Promise<LocalCache> | null = null;
+  private saving: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     readonly app: FirebaseApp,
@@ -93,6 +114,14 @@ export class Firestore {
 
   get terminated(): boolean {
     return this.gone;
+  }
+
+  get persistenceEnabled(): boolean {
+    return this.persistence;
+  }
+
+  get offline(): boolean {
+    return this.liveState !== null && !this.liveState.networkEnabled;
   }
 
   get live(): Live {
@@ -151,7 +180,7 @@ export class Firestore {
   }
 
   configure(settings: FirestoreSettings): void {
-    const { cacheSizeBytes, host, ssl = true, restBase, ignoreUndefinedProperties } = settings;
+    const { cacheSizeBytes, host, ssl = true, restBase, ignoreUndefinedProperties, persistence, localCache } = settings;
     const unlimited = cacheSizeBytes === undefined || cacheSizeBytes === CACHE_SIZE_UNLIMITED;
     if (!unlimited && !(cacheSizeBytes >= MIN_CACHE_BYTES)) {
       throw invalidArgument(`cacheSizeBytes must be at least ${MIN_CACHE_BYTES}`);
@@ -160,6 +189,122 @@ export class Firestore {
     if (host !== undefined) this.base = `${ssl ? "https" : "http"}://${host}`;
     if (restBase !== undefined) this.base = restBase;
     if (ignoreUndefinedProperties !== undefined) this.ignoreUndefinedProperties = ignoreUndefinedProperties;
+    const kind = isObject(localCache) ? localCache.kind : undefined;
+    if (persistence !== undefined) this.persistence = persistence;
+    if (kind === "memory" || kind === "persistent") this.persistence = kind === "persistent";
+  }
+
+  pipeline(): PipelineSource {
+    return new PipelineSource(this);
+  }
+
+  loadBundle(data: BundleData): LoadBundleTask {
+    return new LoadBundleTask(async (report) => {
+      this.assertRunning();
+      const bytes = await bundleBytes(data);
+      const progress = applyBundle(await this.localCache(), bytes, report);
+      this.scheduleSave();
+      return progress;
+    });
+  }
+
+  async namedQuery(name: string): Promise<Query | null> {
+    this.assertRunning();
+    const record = (await this.localCache()).namedQuery(name);
+    if (!record) return null;
+    const parent = record.parent.split("/").slice(5);
+    return new Query(this, stateFromWire(parent, record.query, record.limitToLast));
+  }
+
+  async clearPersistence(): Promise<void> {
+    if (!this.gone && (this.liveState !== null || this.cacheLoad !== null)) {
+      throw failedPrecondition("clearPersistence needs a Firestore that is terminated or not used yet");
+    }
+    clearTimeout(this.saving);
+    this.saving = undefined;
+    this.cacheState?.clear();
+    this.cacheState = null;
+    this.cacheLoad = null;
+    const key = this.storageKey;
+    if (key === null) return;
+    try {
+      await Storage.removeItem(key);
+    } catch {
+      log("warn", "firestore", "the saved cache could not be removed");
+    }
+  }
+
+  localCache(): Promise<LocalCache> {
+    this.cacheLoad ??= this.loadCache();
+    return this.cacheLoad;
+  }
+
+  async updateCache(change: (cache: LocalCache) => void): Promise<void> {
+    change(await this.localCache());
+    this.scheduleSave();
+  }
+
+  async cachedDocument(path: string): Promise<CachedDocument | undefined> {
+    this.assertRunning();
+    const read = (await this.localCache()).read(path, this.overlay());
+    if (read === undefined) return undefined;
+    return { stored: read.doc ? liveStored({ ...read.doc, pending: read.pending }) : null, pending: read.pending };
+  }
+
+  async cachedQuery(target: QueryTarget): Promise<ViewDoc[]> {
+    this.assertRunning();
+    const written = this.liveState?.engine.writtenPaths() ?? [];
+    return (await this.localCache()).query(target, this.overlay(), written).docs;
+  }
+
+  async executePipeline(body: WireObject): Promise<WireObject[]> {
+    return this.stream("executePipeline", [], body);
+  }
+
+  private overlay(): Overlay {
+    const engine = this.liveState?.engine;
+    return engine ? (path, doc) => engine.overlay(path, doc) : (_, doc) => ({ doc, pending: false });
+  }
+
+  private get storageKey(): string | null {
+    if (!this.persistence) return null;
+    return `nsh.firebase.firestore.${this.app.name}.${this.restBase}.${this.databaseName}`;
+  }
+
+  private async loadCache(): Promise<LocalCache> {
+    const cache = new LocalCache(this.databaseName);
+    this.cacheState = cache;
+    const key = this.storageKey;
+    if (key === null) return cache;
+    try {
+      const text = await Storage.getItem(key);
+      if (text) cache.restore(JSON.parse(text));
+    } catch {
+      log("warn", "firestore", "the saved cache could not be read");
+    }
+    if (!this.gone) {
+      for (const writes of cache.takeSavedWrites()) void this.live.write(writes).catch(() => undefined);
+    }
+    return cache;
+  }
+
+  private scheduleSave(): void {
+    if (this.storageKey === null || this.saving !== undefined) return;
+    this.saving = setTimeout(() => {
+      this.saving = undefined;
+      void this.saveCache();
+    }, SAVE_DELAY_MS);
+  }
+
+  private async saveCache(): Promise<void> {
+    const key = this.storageKey;
+    const cache = this.cacheState;
+    if (key === null || cache === null) return;
+    try {
+      await Storage.setItem(key, cache.trimmed(MAX_SAVED_CHARS));
+    } catch {
+      log("warn", "firestore", "the cache could not be saved on this device");
+    }
   }
 
   useEmulator(
@@ -178,6 +323,11 @@ export class Firestore {
   async terminate(): Promise<void> {
     this.gone = true;
     this.liveState?.terminate();
+    if (this.saving !== undefined) {
+      clearTimeout(this.saving);
+      this.saving = undefined;
+      await this.saveCache();
+    }
     const known = instances.get(this.app);
     if (known?.get(this.databaseId) === this) known.delete(this.databaseId);
   }
@@ -227,6 +377,12 @@ export class Firestore {
       if (typeof result.missing === "string") found.set(result.missing, null);
       if (isObject(result.found)) found.set(String(result.found.name), storedDocument(result.found));
     }
+    void this.updateCache((cache) => {
+      for (const result of results) {
+        if (typeof result.missing === "string") cache.remember(pathFromName(result.missing).join("/"), null);
+        if (isObject(result.found)) cache.remember(pathFromName(result.found.name).join("/"), wireDoc(result.found));
+      }
+    });
     return names.map((name) => {
       const stored = found.get(name);
       if (stored === undefined) throw invalidResponse("the server left out a document it was asked for");
@@ -236,6 +392,11 @@ export class Firestore {
 
   async runStructuredQuery(parent: string[], structuredQuery: WireObject): Promise<StoredDocument[]> {
     const results = await this.stream("runQuery", parent, { structuredQuery });
+    void this.updateCache((cache) => {
+      for (const { document } of results) {
+        if (isObject(document)) cache.remember(pathFromName(document.name).join("/"), wireDoc(document));
+      }
+    });
     return results.filter(({ document }) => document !== undefined).map(({ document }) => storedDocument(document));
   }
 

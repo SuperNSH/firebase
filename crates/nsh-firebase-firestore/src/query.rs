@@ -5,10 +5,13 @@ use crate::{
     aggregate::{AggregateField, AggregateQuery},
     codec::encode_argument,
     converter::WithConverter,
+    engine::{LiveChange, Raised},
+    expression::Expression,
     field_path::{FieldPath, IntoFieldPath},
     firestore::Firestore,
-    matcher::LiveTarget,
-    snapshot::{DocumentSnapshot, QuerySnapshot},
+    matcher::{LiveTarget, split_server_path},
+    pipeline::{Pipeline, PipelineSource, conditions, constant_of, exists},
+    snapshot::{DocumentChangeType, DocumentSnapshot, QuerySnapshot},
     value::Value,
     wire::{Object, invalid_argument},
 };
@@ -40,6 +43,37 @@ impl WhereOp {
             Self::In => "in",
             Self::NotIn => "not-in",
             Self::ArrayContainsAny => "array-contains-any",
+        }
+    }
+
+    fn from_wire(op: &str) -> Option<Self> {
+        Some(match op {
+            "EQUAL" => Self::Equal,
+            "LESS_THAN" => Self::LessThan,
+            "LESS_THAN_OR_EQUAL" => Self::LessThanOrEqual,
+            "GREATER_THAN" => Self::GreaterThan,
+            "GREATER_THAN_OR_EQUAL" => Self::GreaterThanOrEqual,
+            "NOT_EQUAL" => Self::NotEqual,
+            "ARRAY_CONTAINS" => Self::ArrayContains,
+            "IN" => Self::In,
+            "NOT_IN" => Self::NotIn,
+            "ARRAY_CONTAINS_ANY" => Self::ArrayContainsAny,
+            _ => return None,
+        })
+    }
+
+    fn pipeline_function(self) -> &'static str {
+        match self {
+            Self::Equal => "equal",
+            Self::LessThan => "less_than",
+            Self::LessThanOrEqual => "less_than_or_equal",
+            Self::GreaterThan => "greater_than",
+            Self::GreaterThanOrEqual => "greater_than_or_equal",
+            Self::NotEqual => "not_equal",
+            Self::ArrayContains => "array_contains",
+            Self::In => "equal_any",
+            Self::NotIn => "not_equal_any",
+            Self::ArrayContainsAny => "array_contains_any",
         }
     }
 
@@ -376,6 +410,35 @@ impl Query {
     }
 
     pub async fn get(&self) -> Result<QuerySnapshot, FirebaseError> {
+        if self.firestore.offline() {
+            return self.get_from_cache().await;
+        }
+        self.get_from_server().await
+    }
+
+    pub async fn get_from_cache(&self) -> Result<QuerySnapshot, FirebaseError> {
+        let docs = self.firestore.cached_query(&self.live_target()?)?;
+        let changes = docs
+            .iter()
+            .enumerate()
+            .map(|(index, doc)| LiveChange {
+                change_type: DocumentChangeType::Added,
+                doc: doc.clone(),
+                old_index: None,
+                new_index: Some(index),
+            })
+            .collect();
+        let raised = Raised {
+            id: 0,
+            has_pending_writes: docs.iter().any(|doc| doc.pending),
+            docs,
+            changes,
+            from_cache: true,
+        };
+        QuerySnapshot::from_live(self.clone(), &raised)
+    }
+
+    pub async fn get_from_server(&self) -> Result<QuerySnapshot, FirebaseError> {
         let structured = self.structured_query()?;
         let mut documents = self
             .firestore
@@ -625,5 +688,198 @@ impl Query {
             }
         }
         orders
+    }
+}
+
+fn field_from_wire(reference: &JsonValue) -> Result<FieldPath, FirebaseError> {
+    match reference["fieldPath"].as_str() {
+        Some(path) if !path.is_empty() => FieldPath::new(split_server_path(path)),
+        _ => Err(invalid_argument(
+            "the saved query names a field without a path",
+        )),
+    }
+}
+
+fn unknown_filter() -> FirebaseError {
+    invalid_argument("the saved query has a filter this client does not know")
+}
+
+fn filter_from_wire(filter: &JsonValue) -> Result<QueryFilter, FirebaseError> {
+    if let Some(composite) = filter
+        .get("compositeFilter")
+        .filter(|inner| inner.is_object())
+    {
+        let op = if composite["op"] == "OR" { "OR" } else { "AND" };
+        let filters = composite["filters"]
+            .as_array()
+            .map_or(&[][..], Vec::as_slice)
+            .iter()
+            .map(filter_from_wire)
+            .collect::<Result<_, _>>()?;
+        return Ok(QueryFilter::Composite(op, filters));
+    }
+    if let Some(field_filter) = filter.get("fieldFilter").filter(|inner| inner.is_object()) {
+        let op = field_filter["op"].as_str().and_then(WhereOp::from_wire);
+        let value = field_filter.get("value").filter(|value| value.is_object());
+        let (Some(op), Some(value)) = (op, value) else {
+            return Err(unknown_filter());
+        };
+        return Ok(QueryFilter::Field(FieldFilter {
+            field: field_from_wire(&field_filter["field"])?,
+            op,
+            value: value.clone(),
+        }));
+    }
+    if let Some(unary) = filter.get("unaryFilter").filter(|inner| inner.is_object()) {
+        let (op, value) = match unary["op"].as_str() {
+            Some("IS_NULL") => (WhereOp::Equal, json!({ "nullValue": null })),
+            Some("IS_NAN") => (WhereOp::Equal, json!({ "doubleValue": "NaN" })),
+            Some("IS_NOT_NULL") => (WhereOp::NotEqual, json!({ "nullValue": null })),
+            Some("IS_NOT_NAN") => (WhereOp::NotEqual, json!({ "doubleValue": "NaN" })),
+            _ => return Err(unknown_filter()),
+        };
+        return Ok(QueryFilter::Field(FieldFilter {
+            field: field_from_wire(&unary["field"])?,
+            op,
+            value,
+        }));
+    }
+    Err(unknown_filter())
+}
+
+fn bound_from_wire(bound: &JsonValue, start: bool) -> Option<Bound> {
+    let values = bound["values"].as_array()?;
+    let before = bound["before"] == true;
+    Some(Bound {
+        values: values
+            .iter()
+            .filter(|value| value.is_object())
+            .cloned()
+            .collect(),
+        inclusive: if start { before } else { !before },
+    })
+}
+
+fn condition_of(filter: &QueryFilter) -> Expression {
+    match filter {
+        QueryFilter::Field(filter) => Expression::function(
+            filter.op.pipeline_function(),
+            vec![
+                Expression::field(&filter.field),
+                constant_of(filter.value.clone()),
+            ],
+        ),
+        QueryFilter::Composite(op, filters) => {
+            let mut inner: Vec<Expression> = filters.iter().map(condition_of).collect();
+            if inner.len() == 1 {
+                return inner.remove(0);
+            }
+            let name = if *op == "OR" { "or" } else { "and" };
+            Expression::function(name, inner)
+        }
+    }
+}
+
+impl Query {
+    pub(crate) fn from_wire(
+        firestore: Firestore,
+        parent: Vec<String>,
+        query: &JsonValue,
+        limit_to_last: bool,
+    ) -> Result<Self, FirebaseError> {
+        let Some(collection_id) = query["from"][0]["collectionId"]
+            .as_str()
+            .filter(|id| !id.is_empty())
+        else {
+            return Err(invalid_argument("the saved query has no collection"));
+        };
+        let filters = match query.get("where") {
+            None => Vec::new(),
+            Some(filter) => match filter_from_wire(filter)? {
+                QueryFilter::Composite("AND", filters) => filters,
+                other => vec![other],
+            },
+        };
+        let mut orders = Vec::new();
+        for order in query["orderBy"].as_array().map_or(&[][..], Vec::as_slice) {
+            let direction = if order["direction"] == "DESCENDING" {
+                Direction::Desc
+            } else {
+                Direction::Asc
+            };
+            orders.push(Order {
+                field: field_from_wire(&order["field"])?,
+                direction,
+            });
+        }
+        let raw_limit = match &query["limit"] {
+            JsonValue::Object(limit) => limit.get("value").cloned().unwrap_or_default(),
+            other => other.clone(),
+        };
+        let limit = match raw_limit {
+            JsonValue::Null => None,
+            other => Some(
+                other
+                    .as_u64()
+                    .and_then(|limit| u32::try_from(limit).ok())
+                    .filter(|limit| *limit > 0)
+                    .ok_or_else(|| invalid_argument("the saved query has a bad limit"))?,
+            ),
+        };
+        Ok(Self {
+            firestore,
+            parent,
+            collection_id: collection_id.to_owned(),
+            all_descendants: query["from"][0]["allDescendants"] == true,
+            filters,
+            orders,
+            limit,
+            limit_to_last: limit_to_last && limit.is_some(),
+            start_at: bound_from_wire(&query["startAt"], true),
+            end_at: bound_from_wire(&query["endAt"], false),
+        })
+    }
+
+    pub(crate) fn to_pipeline(&self, source: &PipelineSource) -> Result<Pipeline, FirebaseError> {
+        if self.start_at.is_some() || self.end_at.is_some() {
+            return Err(invalid_argument(
+                "a pipeline cannot start from a query with cursors",
+            ));
+        }
+        let mut pipeline = if self.all_descendants {
+            source.collection_group(&self.collection_id)?
+        } else {
+            let mut path = self.parent.clone();
+            path.push(self.collection_id.clone());
+            source.collection(&path.join("/"))?
+        };
+        let mut wanted: Vec<Expression> = self.filters.iter().map(condition_of).collect();
+        for order in &self.orders {
+            if !order.field.is_document_id() {
+                wanted.push(exists(Expression::field(&order.field)));
+            }
+        }
+        if let Some(condition) = conditions(wanted) {
+            pipeline = pipeline.r#where(condition);
+        }
+        let orders = self.normalized_orders();
+        let sorted = |flip: bool| {
+            orders
+                .iter()
+                .map(|order| {
+                    let field = Expression::field(&order.field);
+                    if (order.direction == Direction::Desc) != flip {
+                        field.descending()
+                    } else {
+                        field.ascending()
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        Ok(match self.limit {
+            None => pipeline.sort(sorted(false)),
+            Some(limit) if !self.limit_to_last => pipeline.sort(sorted(false)).limit(limit),
+            Some(limit) => pipeline.sort(sorted(true)).limit(limit).sort(sorted(false)),
+        })
     }
 }

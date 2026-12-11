@@ -10,10 +10,11 @@ use serde_json::{Value as JsonValue, json};
 use tokio::sync::oneshot;
 
 use crate::{
+    cache::Overlaid,
     channel::{ChannelHandler, ListenChannel},
     engine::{LiveEngine, Outcome, Raised},
     firestore::Firestore,
-    matcher::LiveTarget,
+    matcher::{LiveDoc, LiveTarget},
     wire::{CANCELLED, UNAVAILABLE},
 };
 
@@ -138,6 +139,14 @@ impl Live {
         self.enabled.get()
     }
 
+    pub(crate) fn overlay(&self, path: &str, doc: Option<LiveDoc>) -> Overlaid {
+        self.engine.borrow().overlay(path, doc)
+    }
+
+    pub(crate) fn written_paths(&self) -> Vec<String> {
+        self.engine.borrow().written_paths()
+    }
+
     pub(crate) fn listen(
         &self,
         target: LiveTarget,
@@ -204,6 +213,9 @@ impl Live {
         self.outstanding.borrow_mut().insert(id);
         let outcome = self.engine.borrow_mut().write(id, &writes);
         self.deliver(outcome);
+        let queued = writes.clone();
+        self.firestore
+            .update_cache(|cache| cache.add_pending(id, queued.clone()));
         let result = self.commit(writes).await;
         let outcome = match &result {
             Ok(commit_time) => self
@@ -213,6 +225,17 @@ impl Live {
             Err(_) => self.engine.borrow_mut().reject(id),
         };
         self.deliver(outcome);
+        match &result {
+            Ok(commit_time) => self.firestore.update_cache(|cache| {
+                cache.remove_pending(id);
+                cache.acknowledge(&queued, commit_time.as_deref());
+            }),
+            Err(_) if !self.firestore.is_terminated() => {
+                self.firestore
+                    .update_cache(|cache| cache.remove_pending(id));
+            }
+            Err(_) => {}
+        }
         self.settle(id);
         result.map(|_| ())
     }
@@ -352,15 +375,33 @@ impl Live {
         }
     }
 
+    fn remember(&self, target: &LiveTarget, raised: &Raised) {
+        if raised.from_cache {
+            return;
+        }
+        self.firestore.update_cache(|cache| {
+            for view in raised.docs.iter().filter(|view| !view.pending) {
+                cache.remember(&view.doc.path, Some(view.doc.clone()));
+            }
+            if let LiveTarget::Document(path) = target
+                && raised.docs.is_empty()
+                && !raised.has_pending_writes
+            {
+                cache.remember(path, None);
+            }
+        });
+    }
+
     fn deliver(&self, outcome: Outcome) {
         let raised_any = !outcome.raised.is_empty();
         for raised in outcome.raised {
-            let next = self
+            let found = self
                 .listeners
                 .borrow()
                 .get(&raised.id)
-                .map(|listening| Rc::clone(&listening.next));
-            if let Some(next) = next {
+                .map(|listening| (Rc::clone(&listening.next), listening.target.clone()));
+            if let Some((next, target)) = found {
+                self.remember(&target, &raised);
                 next(raised);
             }
         }

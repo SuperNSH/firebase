@@ -96,15 +96,21 @@ export class Live {
     );
     try {
       this.deliver(this.engine.write(id, writes));
+      void this.firestore.updateCache((cache) => cache.addPending(id, writes));
       let commitTime: string | null;
       try {
         if (!this.enabled) await this.hold();
         commitTime = await this.firestore.commit(writes);
       } catch (error) {
         this.deliver(this.engine.reject(id));
+        if (!this.firestore.terminated) void this.firestore.updateCache((cache) => cache.removePending(id));
         throw error;
       }
       this.deliver(this.engine.acknowledge(id, commitTime));
+      void this.firestore.updateCache((cache) => {
+        cache.removePending(id);
+        cache.acknowledge(writes, commitTime);
+      });
     } finally {
       this.outstanding.delete(id);
       settle();
@@ -186,9 +192,18 @@ export class Live {
     this.channel = null;
   }
 
+  private remember({ target }: Listening, raised: Raised): void {
+    if (raised.fromCache) return;
+    void this.firestore.updateCache((cache) => {
+      for (const doc of raised.docs) if (!doc.pending) cache.remember(doc.path, doc);
+      if ("document" in target && raised.docs.length === 0 && !raised.hasPendingWrites) cache.remember(target.document, null);
+    });
+  }
+
   private deliver(outcome: Outcome): void {
     for (const raised of outcome.raised) {
       const listening = this.listeners.get(raised.id);
+      if (listening) this.remember(listening, raised);
       if (listening) safely(() => listening.next(raised));
     }
     for (const { id, code, message } of outcome.errors) {

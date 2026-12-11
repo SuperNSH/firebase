@@ -1,0 +1,730 @@
+{
+  "cases": [
+    {
+      "name": "a remembered document is found and an unknown one is not",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "400"
+              }
+            },
+            "updateTime": "2026-01-01T00:00:01.000000Z"
+          }
+        },
+        {
+          "lookup": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            }
+          },
+          "updateTime": "2026-01-01T00:00:01.000000Z"
+        },
+        {
+          "lookup": "cities/SF",
+          "unknown": true
+        }
+      ]
+    },
+    {
+      "name": "a missing document is remembered as missing",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/SF",
+            "missing": true
+          }
+        },
+        {
+          "lookup": "cities/SF",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "name": "an older read does not replace a newer one",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "2"
+              }
+            },
+            "updateTime": "2026-01-01T00:00:02.000000Z"
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "1"
+              }
+            },
+            "updateTime": "2026-01-01T00:00:01.000000Z"
+          }
+        },
+        {
+          "lookup": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "2"
+            }
+          },
+          "updateTime": "2026-01-01T00:00:02.000000Z"
+        }
+      ]
+    },
+    {
+      "name": "a query reads the matching cached documents in its order",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "state": {
+                "stringValue": "CA"
+              },
+              "pop": {
+                "integerValue": "400"
+              }
+            }
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/SF",
+            "fields": {
+              "state": {
+                "stringValue": "CA"
+              },
+              "pop": {
+                "integerValue": "100"
+              }
+            }
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/NY",
+            "fields": {
+              "state": {
+                "stringValue": "NY"
+              },
+              "pop": {
+                "integerValue": "800"
+              }
+            }
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/SJ",
+            "fields": {
+              "state": {
+                "stringValue": "CA"
+              }
+            }
+          }
+        },
+        {
+          "remember": {
+            "path": "towns/LA",
+            "fields": {
+              "state": {
+                "stringValue": "CA"
+              },
+              "pop": {
+                "integerValue": "5"
+              }
+            }
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/XX",
+            "missing": true
+          }
+        },
+        {
+          "query": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ],
+              "where": {
+                "fieldFilter": {
+                  "field": {
+                    "fieldPath": "state"
+                  },
+                  "op": "EQUAL",
+                  "value": {
+                    "stringValue": "CA"
+                  }
+                }
+              },
+              "orderBy": [
+                {
+                  "field": {
+                    "fieldPath": "pop"
+                  },
+                  "direction": "DESCENDING"
+                }
+              ]
+            },
+            "limitToLast": false
+          },
+          "paths": [
+            "cities/LA",
+            "cities/SF"
+          ]
+        },
+        {
+          "query": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ],
+              "where": {
+                "fieldFilter": {
+                  "field": {
+                    "fieldPath": "state"
+                  },
+                  "op": "EQUAL",
+                  "value": {
+                    "stringValue": "CA"
+                  }
+                }
+              },
+              "orderBy": [
+                {
+                  "field": {
+                    "fieldPath": "pop"
+                  },
+                  "direction": "DESCENDING"
+                }
+              ],
+              "limit": 1
+            },
+            "limitToLast": false
+          },
+          "paths": [
+            "cities/LA"
+          ]
+        },
+        {
+          "query": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ],
+              "orderBy": [
+                {
+                  "field": {
+                    "fieldPath": "pop"
+                  },
+                  "direction": "DESCENDING"
+                }
+              ],
+              "limit": 1
+            },
+            "limitToLast": true
+          },
+          "paths": [
+            "cities/NY"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an acknowledged set replaces the cached document",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "400"
+              }
+            },
+            "updateTime": "2026-01-01T00:00:01.000000Z"
+          }
+        },
+        {
+          "acknowledge": {
+            "writes": [
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+                  "fields": {
+                    "pop": {
+                      "integerValue": "5"
+                    }
+                  }
+                }
+              }
+            ],
+            "commitTime": "2026-01-01T00:00:09.000000Z"
+          }
+        },
+        {
+          "lookup": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "5"
+            }
+          },
+          "updateTime": "2026-01-01T00:00:09.000000Z"
+        }
+      ]
+    },
+    {
+      "name": "an acknowledged set of an unknown document is cached",
+      "steps": [
+        {
+          "acknowledge": {
+            "writes": [
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/NEW",
+                  "fields": {
+                    "pop": {
+                      "integerValue": "1"
+                    }
+                  }
+                },
+                "currentDocument": {
+                  "exists": false
+                }
+              }
+            ],
+            "commitTime": "2026-01-01T00:00:09.000000Z"
+          }
+        },
+        {
+          "lookup": "cities/NEW",
+          "fields": {
+            "pop": {
+              "integerValue": "1"
+            }
+          },
+          "updateTime": "2026-01-01T00:00:09.000000Z"
+        }
+      ]
+    },
+    {
+      "name": "an acknowledged patch merges into a known document only",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "400"
+              },
+              "state": {
+                "stringValue": "CA"
+              }
+            }
+          }
+        },
+        {
+          "acknowledge": {
+            "writes": [
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+                  "fields": {
+                    "pop": {
+                      "integerValue": "401"
+                    }
+                  }
+                },
+                "updateMask": {
+                  "fieldPaths": [
+                    "pop"
+                  ]
+                }
+              },
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/ZZ",
+                  "fields": {
+                    "pop": {
+                      "integerValue": "1"
+                    }
+                  }
+                },
+                "updateMask": {
+                  "fieldPaths": [
+                    "pop"
+                  ]
+                }
+              }
+            ],
+            "commitTime": "2026-01-01T00:00:09.000000Z"
+          }
+        },
+        {
+          "lookup": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "401"
+            },
+            "state": {
+              "stringValue": "CA"
+            }
+          }
+        },
+        {
+          "lookup": "cities/ZZ",
+          "unknown": true
+        }
+      ]
+    },
+    {
+      "name": "an acknowledged delete caches the document as missing",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "400"
+              }
+            }
+          }
+        },
+        {
+          "acknowledge": {
+            "writes": [
+              {
+                "delete": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+              }
+            ],
+            "commitTime": "2026-01-01T00:00:09.000000Z"
+          }
+        },
+        {
+          "lookup": "cities/LA",
+          "missing": true
+        }
+      ]
+    },
+    {
+      "name": "a write with a server transform drops the cached document",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "400"
+              }
+            }
+          }
+        },
+        {
+          "acknowledge": {
+            "writes": [
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+                  "fields": {
+                    "pop": {
+                      "integerValue": "1"
+                    }
+                  }
+                },
+                "updateTransforms": [
+                  {
+                    "fieldPath": "at",
+                    "setToServerValue": "REQUEST_TIME"
+                  }
+                ]
+              }
+            ],
+            "commitTime": "2026-01-01T00:00:09.000000Z"
+          }
+        },
+        {
+          "lookup": "cities/LA",
+          "unknown": true
+        }
+      ]
+    },
+    {
+      "name": "the oldest document leaves a full cache",
+      "limit": 2,
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/A",
+            "fields": {}
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/B",
+            "fields": {}
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/A",
+            "fields": {
+              "n": {
+                "integerValue": "1"
+              }
+            }
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/C",
+            "fields": {}
+          }
+        },
+        {
+          "lookup": "cities/B",
+          "unknown": true
+        },
+        {
+          "lookup": "cities/A",
+          "fields": {
+            "n": {
+              "integerValue": "1"
+            }
+          }
+        },
+        {
+          "lookup": "cities/C",
+          "fields": {}
+        }
+      ]
+    },
+    {
+      "name": "documents, named queries, bundles and waiting writes survive a save",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {
+              "pop": {
+                "integerValue": "400"
+              }
+            },
+            "createTime": "2026-01-01T00:00:00.000000Z",
+            "updateTime": "2026-01-01T00:00:01.000000Z"
+          }
+        },
+        {
+          "remember": {
+            "path": "cities/GONE",
+            "missing": true
+          }
+        },
+        {
+          "addPending": {
+            "id": 1,
+            "writes": [
+              {
+                "delete": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+              }
+            ]
+          }
+        },
+        {
+          "addPending": {
+            "id": 2,
+            "writes": [
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+                  "fields": {}
+                }
+              }
+            ]
+          }
+        },
+        {
+          "removePending": 1
+        },
+        {
+          "pendingWrites": [
+            [
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+                  "fields": {}
+                }
+              }
+            ]
+          ]
+        },
+        {
+          "saveNamedQuery": {
+            "name": "big",
+            "parent": "projects/demo-nsh/databases/(default)/documents",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ],
+              "where": {
+                "fieldFilter": {
+                  "field": {
+                    "fieldPath": "state"
+                  },
+                  "op": "EQUAL",
+                  "value": {
+                    "stringValue": "CA"
+                  }
+                }
+              },
+              "orderBy": [
+                {
+                  "field": {
+                    "fieldPath": "pop"
+                  },
+                  "direction": "DESCENDING"
+                }
+              ]
+            },
+            "limitToLast": false,
+            "readTime": "2026-01-01T00:00:00.000000Z"
+          }
+        },
+        {
+          "saveBundle": {
+            "id": "b1",
+            "createTime": "2026-01-01T00:00:00.000000Z"
+          }
+        },
+        {
+          "restore": true
+        },
+        {
+          "lookup": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            }
+          },
+          "updateTime": "2026-01-01T00:00:01.000000Z"
+        },
+        {
+          "lookup": "cities/GONE",
+          "missing": true
+        },
+        {
+          "namedQuery": "big",
+          "record": {
+            "name": "big",
+            "parent": "projects/demo-nsh/databases/(default)/documents",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ],
+              "where": {
+                "fieldFilter": {
+                  "field": {
+                    "fieldPath": "state"
+                  },
+                  "op": "EQUAL",
+                  "value": {
+                    "stringValue": "CA"
+                  }
+                }
+              },
+              "orderBy": [
+                {
+                  "field": {
+                    "fieldPath": "pop"
+                  },
+                  "direction": "DESCENDING"
+                }
+              ]
+            },
+            "limitToLast": false,
+            "readTime": "2026-01-01T00:00:00.000000Z"
+          }
+        },
+        {
+          "namedQuery": "small",
+          "record": null
+        },
+        {
+          "bundle": "b1",
+          "record": {
+            "id": "b1",
+            "createTime": "2026-01-01T00:00:00.000000Z"
+          }
+        },
+        {
+          "pendingWrites": []
+        },
+        {
+          "savedWrites": [
+            [
+              {
+                "update": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+                  "fields": {}
+                }
+              }
+            ]
+          ]
+        },
+        {
+          "savedWrites": []
+        }
+      ]
+    },
+    {
+      "name": "clearing forgets everything",
+      "steps": [
+        {
+          "remember": {
+            "path": "cities/LA",
+            "fields": {}
+          }
+        },
+        {
+          "saveBundle": {
+            "id": "b1",
+            "createTime": null
+          }
+        },
+        {
+          "clear": true
+        },
+        {
+          "lookup": "cities/LA",
+          "unknown": true
+        },
+        {
+          "bundle": "b1",
+          "record": null
+        }
+      ]
+    }
+  ]
+}

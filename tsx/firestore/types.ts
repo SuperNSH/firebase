@@ -129,7 +129,7 @@ export interface FirestoreSettings {
   persistence?: boolean;
   cacheSizeBytes?: number;
   serverTimestampBehavior?: "estimate" | "previous" | "none";
-  localCache?: unknown;
+  localCache?: { kind: "memory" | "persistent" };
   experimentalForceLongPolling?: boolean;
   experimentalAutoDetectLongPolling?: boolean;
   experimentalLongPollingOptions?: { timeoutSeconds?: number };

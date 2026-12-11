@@ -93,7 +93,7 @@ export function onSnapshot(source: DocumentReference<any, any> | Query<any, any>
     };
     return source.firestore.live.listen({ document: source.path }, includeMetadataChanges, next, failed);
   }
-  const target = { parent: source.state.parent.join("/"), query: source.structured(), limitToLast: source.state.limitToLast };
+  const target = source.liveTarget();
   const next = (raised: Raised) => {
     const metadata = new SnapshotMetadata(raised.fromCache, raised.hasPendingWrites);
     observer.next?.(new QuerySnapshot(source, [], metadata, raised));

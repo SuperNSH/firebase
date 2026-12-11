@@ -1,6 +1,7 @@
-import type { FieldPath } from "./field-path";
+import { FieldPath } from "./field-path";
+import { splitServerPath } from "./matcher";
 import type { WhereFilterOp } from "./types";
-import { invalidArgument, type WireObject } from "./wire";
+import { invalidArgument, isObject, type WireObject } from "./wire";
 
 export interface FieldFilter {
   field: FieldPath;
@@ -142,5 +143,73 @@ export function structuredQuery(state: QueryState): WireObject {
     ...(start ? { startAt: { values: start.values, before: start.inclusive } } : {}),
     ...(end ? { endAt: { values: end.values, before: !end.inclusive } } : {}),
     ...(state.limit === null ? {} : { limit: state.limit }),
+  };
+}
+
+const OPS_BY_WIRE = Object.fromEntries(Object.entries(WIRE_OPS).map(([op, wire]) => [wire, op as WhereFilterOp]));
+
+const UNARY_FILTERS: Record<string, [WhereFilterOp, WireObject]> = {
+  IS_NULL: ["==", { nullValue: null }],
+  IS_NAN: ["==", { doubleValue: "NaN" }],
+  IS_NOT_NULL: ["!=", { nullValue: null }],
+  IS_NOT_NAN: ["!=", { doubleValue: "NaN" }],
+};
+
+function fieldFromWire(reference: unknown): FieldPath {
+  if (!isObject(reference) || typeof reference.fieldPath !== "string" || reference.fieldPath === "") {
+    throw invalidArgument("the saved query names a field without a path");
+  }
+  return new FieldPath(...splitServerPath(reference.fieldPath));
+}
+
+function filterFromWire(filter: unknown): QueryFilter {
+  if (isObject(filter) && isObject(filter.compositeFilter)) {
+    const { op, filters } = filter.compositeFilter;
+    return { composite: op === "OR" ? "OR" : "AND", filters: (Array.isArray(filters) ? filters : []).map(filterFromWire) };
+  }
+  if (isObject(filter) && isObject(filter.fieldFilter)) {
+    const op = OPS_BY_WIRE[String(filter.fieldFilter.op)];
+    const { value } = filter.fieldFilter;
+    if (op === undefined || !isObject(value)) throw invalidArgument("the saved query has a filter this client does not know");
+    return { field: fieldFromWire(filter.fieldFilter.field), op, value };
+  }
+  if (isObject(filter) && isObject(filter.unaryFilter)) {
+    const unary = UNARY_FILTERS[String(filter.unaryFilter.op)];
+    if (unary === undefined) throw invalidArgument("the saved query has a filter this client does not know");
+    return { field: fieldFromWire(filter.unaryFilter.field), op: unary[0], value: unary[1] };
+  }
+  throw invalidArgument("the saved query has a filter this client does not know");
+}
+
+function boundFromWire(bound: unknown, start: boolean): Bound | null {
+  if (!isObject(bound) || !Array.isArray(bound.values)) return null;
+  const before = bound.before === true;
+  return { values: bound.values.filter(isObject), inclusive: start ? before : !before };
+}
+
+export function stateFromWire(parent: string[], query: WireObject, limitToLast: boolean): QueryState {
+  const [from] = Array.isArray(query.from) ? query.from : [];
+  if (!isObject(from) || typeof from.collectionId !== "string" || from.collectionId === "") {
+    throw invalidArgument("the saved query has no collection");
+  }
+  const where = query.where === undefined ? null : filterFromWire(query.where);
+  const filters = where === null ? [] : "composite" in where && where.composite === "AND" ? where.filters : [where];
+  const orders = (Array.isArray(query.orderBy) ? query.orderBy : []).filter(isObject).map((order) => ({
+    field: fieldFromWire(order.field),
+    descending: order.direction === "DESCENDING",
+  }));
+  const rawLimit = isObject(query.limit) ? query.limit.value : query.limit;
+  const limit = rawLimit === undefined ? null : Number(rawLimit);
+  if (limit !== null && (!Number.isInteger(limit) || limit < 1)) throw invalidArgument("the saved query has a bad limit");
+  return {
+    parent,
+    collectionId: from.collectionId,
+    allDescendants: from.allDescendants === true,
+    filters,
+    orders,
+    limit,
+    limitToLast: limitToLast && limit !== null,
+    startAt: boundFromWire(query.startAt, true),
+    endAt: boundFromWire(query.endAt, false),
   };
 }

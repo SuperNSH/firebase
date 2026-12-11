@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value as JsonValue;
 
 use crate::{
+    cache::Overlaid,
     matcher::{DocComparator, LiveDoc, LiveTarget, comparator, limit_of, matches},
     mutation::{apply_write, write_path},
     order::compare_times,
@@ -213,7 +214,11 @@ fn diff(
     changes
 }
 
-fn arrange(target: &LiveTarget, mut docs: Vec<ViewDoc>, database_name: &str) -> Vec<ViewDoc> {
+pub(crate) fn arrange(
+    target: &LiveTarget,
+    mut docs: Vec<ViewDoc>,
+    database_name: &str,
+) -> Vec<ViewDoc> {
     let compare = comparator(target, database_name);
     docs.sort_by(|left, right| compare(&left.doc, &right.doc));
     if let Some((limit, last)) = limit_of(target)
@@ -290,6 +295,25 @@ impl LiveEngine {
         for state in self.targets.values_mut() {
             state.current = false;
         }
+    }
+
+    pub(crate) fn overlay(&self, path: &str, doc: Option<LiveDoc>) -> Overlaid {
+        let mut doc = doc;
+        let mut pending = false;
+        for (written, write) in self.batches.iter().flat_map(|batch| &batch.writes) {
+            if written == path {
+                doc = apply_write(doc, write, path);
+                pending = true;
+            }
+        }
+        Overlaid { doc, pending }
+    }
+
+    pub(crate) fn written_paths(&self) -> Vec<String> {
+        self.batches
+            .iter()
+            .flat_map(|batch| batch.writes.iter().map(|(path, _)| path.clone()))
+            .collect()
     }
 
     pub(crate) fn set_online(&mut self, online: bool) -> Outcome {
