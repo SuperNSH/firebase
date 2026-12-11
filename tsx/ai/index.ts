@@ -12,7 +12,6 @@ export class GenerativeModel {
   ) {}
 
   async generateContent(_prompt: string): Promise<never> {
-    return undefined as never;
     throw new FirebaseError(
       CODES.unavailable,
       "Firebase AI is not implemented in nsh-firebase yet",
