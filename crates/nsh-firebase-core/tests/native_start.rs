@@ -3,8 +3,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
 use nsh_firebase_core::{
-    Capabilities, FirebaseError, FirebaseHost, FirebaseOptions, default_host, host::HostCallFuture,
-    initialize_app, lock, set_default_host,
+    Capabilities, FirebaseError, FirebaseHost, FirebaseOptions, default_host, delete_app, get_apps,
+    host::HostCallFuture, initialize_app, lock, set_default_host,
 };
 use nsh_testing::Headless;
 use serde_json::{Value as JsonValue, json};
@@ -74,6 +74,9 @@ fn StartApp() -> impl IntoElement {
 
 fn start() -> (MutexGuard<'static, ()>, Headless) {
     let turn = lock(&TURN);
+    for app in get_apps() {
+        delete_app(&app);
+    }
     lock(&ASKED).clear();
     set_default_host(Some(Arc::new(Module)));
     let mut app = Headless::start(EngineConfig::new(Root::of::<StartApp>())).unwrap();
