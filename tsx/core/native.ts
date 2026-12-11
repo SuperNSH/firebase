@@ -44,7 +44,7 @@ type Route =
   | { kind: "pure" }
   | { kind: "legacy" }
   | { kind: "host"; capabilities: NativeCapabilities }
-  | { kind: "module"; module: FirebaseNativeModule };
+  | { kind: "module"; module: FirebaseNativeModule; capabilities: NativeCapabilities };
 
 const CAPABILITIES = "firebase.core.capabilities";
 const CONFIGURE = "firebase.core.configure";
@@ -59,7 +59,7 @@ let listApps: () => ConfigurableApp[] = () => [];
 let current: { module: FirebaseNativeModule; capabilities: NativeCapabilities; stop: () => void } | null = null;
 let hostProbe: Promise<HostProbe> | null = null;
 let hostProbed: HostProbe | null = null;
-let configurations = new Map<string, Promise<void>>();
+let configurations = new WeakMap<ConfigurableApp, Promise<void>>();
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
@@ -114,7 +114,7 @@ export function useNative(module: FirebaseNativeModule): void {
     log("warn", "firebase", "the replaced native module did not stop its events");
   }
   current = { module, capabilities: moduleCapabilities(module), stop: listen(module) };
-  configurations = new Map();
+  configurations = new WeakMap();
   configureApps();
 }
 
@@ -123,9 +123,7 @@ export function registerAppSource(source: () => ConfigurableApp[]): void {
 }
 
 export function configureApps(): void {
-  if (current && current.capabilities.products.length > 0) {
-    void configured({ kind: "module", module: current.module });
-  }
+  if (current) void configured({ kind: "module", ...current });
 }
 
 async function configure(route: Route, app: ConfigurableApp): Promise<void> {
@@ -159,17 +157,26 @@ function configureArgs(app: ConfigurableApp): WireCalls["firebase.core.configure
 }
 
 async function configured(route: Route): Promise<void> {
-  if (route.kind !== "module" && (route.kind !== "host" || route.capabilities.configured)) return;
-  for (const app of listApps()) {
-    if (configurations.has(app.name)) continue;
-    const attempt = withDeadline(CONFIGURE, WIRE_DEFAULT_TIMEOUT_MS, undefined, () =>
+  if (!needsConfiguring(route)) return;
+  await Promise.all(listApps().map((app) => configurationOf(route, app)));
+}
+
+function needsConfiguring(route: Route): boolean {
+  if (route.kind === "module") return route.capabilities.products.length > 0;
+  return route.kind === "host" && !route.capabilities.configured;
+}
+
+function configurationOf(route: Route, app: ConfigurableApp): Promise<void> {
+  let attempt = configurations.get(app);
+  if (!attempt) {
+    attempt = withDeadline(CONFIGURE, WIRE_DEFAULT_TIMEOUT_MS, undefined, () =>
       configure(route, app),
     ).catch((error) =>
       log("error", "firebase", `native Firebase was not configured: ${toFirebaseError(error).code}`),
     );
-    configurations.set(app.name, attempt);
+    configurations.set(app, attempt);
   }
-  await Promise.all(configurations.values());
+  return attempt;
 }
 
 export function probeHost(): Promise<HostProbe> {
@@ -200,7 +207,7 @@ function lists(capabilities: NativeCapabilities, name: string): boolean {
 }
 
 async function routeOf(name: string): Promise<Route> {
-  if (current && lists(current.capabilities, name)) return { kind: "module", module: current.module };
+  if (current && lists(current.capabilities, name)) return { kind: "module", ...current };
   const probe = await probeHost();
   if (probe.kind === "legacy") return { kind: "legacy" };
   if (probe.kind === "listed" && lists(probe.capabilities, name)) {
@@ -308,6 +315,11 @@ export function nativeOn<E extends keyof WireEvents>(event: E, listener: (payloa
 
 export async function isNativeSupported(name: WireName): Promise<boolean> {
   return (await routeOf(name)).kind !== "pure";
+}
+
+export async function settledCapabilities(): Promise<NativeCapabilities | null> {
+  if (!knownCapabilities() && platform.os !== "web") await probeHost();
+  return knownCapabilities();
 }
 
 export function knownCapabilities(): NativeCapabilities | null {

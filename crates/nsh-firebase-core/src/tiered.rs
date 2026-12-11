@@ -1,11 +1,12 @@
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     rc::Rc,
     sync::{Arc, Mutex},
     time::Duration,
 };
 
+use futures_util::future::{BoxFuture, FutureExt, Shared, join_all};
 use nsh_core::{
     host_channel::{HostCallOptions, HostError},
     platform::Os,
@@ -21,7 +22,7 @@ use crate::{
     logging::{LogLevel, log},
     subscription::Subscription,
     sync::lock,
-    wire::{Capabilities, WireCall, call},
+    wire::{Capabilities, WireCall, call, within},
     wire_gen::{
         CALLS, ConfigureOptions, CoreCapabilities, CoreConfigure, CoreConfigureArgs,
         CoreSetAutomaticDataCollectionEnabled, CoreSetAutomaticDataCollectionEnabledArgs, PROTOCOL,
@@ -37,7 +38,39 @@ enum Probe {
 
 struct Installed {
     host: Arc<dyn FirebaseHost>,
-    configured: Arc<tokio::sync::Mutex<HashSet<u64>>>,
+    configurations: Configurations,
+}
+
+type Attempt = Shared<BoxFuture<'static, bool>>;
+
+#[derive(Default)]
+struct Configurations(Mutex<HashMap<u64, Attempt>>);
+
+impl Configurations {
+    async fn settle(&self, start: impl Fn(Arc<FirebaseApp>) -> Attempt) {
+        let attempts: Vec<Attempt> = get_apps()
+            .into_iter()
+            .map(|app| self.attempt(app, &start))
+            .collect();
+        join_all(attempts).await;
+    }
+
+    fn attempt(
+        &self,
+        app: Arc<FirebaseApp>,
+        start: impl Fn(Arc<FirebaseApp>) -> Attempt,
+    ) -> Attempt {
+        let id = app.id();
+        let known = lock(&self.0).get(&id).cloned();
+        if let Some(known) = known
+            && known.clone().now_or_never() != Some(false)
+        {
+            return known;
+        }
+        let attempt = start(app);
+        lock(&self.0).insert(id, attempt.clone());
+        attempt
+    }
 }
 
 struct Heard {
@@ -47,6 +80,7 @@ struct Heard {
 }
 
 thread_local! {
+    static EMBEDDED: Rc<Configurations> = Rc::default();
     static PROBE: RefCell<Option<Probe>> = const { RefCell::new(None) };
     static HEARD: RefCell<BTreeMap<u64, Heard>> = const { RefCell::new(BTreeMap::new()) };
     static NEXT_HEARD: Cell<u64> = const { Cell::new(0) };
@@ -59,7 +93,7 @@ pub fn set_default_host(host: Option<Arc<dyn FirebaseHost>>) {
     *lock(&INSTALLED) = host.map(|host| {
         Arc::new(Installed {
             host,
-            configured: Arc::default(),
+            configurations: Configurations::default(),
         })
     });
     listen_again();
@@ -70,13 +104,7 @@ pub(crate) fn configure_installed() {
     if try_os().is_none() {
         return;
     }
-    let listed = |installed: &Arc<Installed>| {
-        installed
-            .host
-            .capabilities()
-            .is_some_and(|capabilities| !capabilities.products.is_empty())
-    };
-    if let Some(installed) = installed().filter(listed) {
+    if let Some(installed) = installed() {
         spawn(async move { configure(&installed).await });
     }
 }
@@ -176,6 +204,10 @@ pub(crate) fn known_capabilities() -> Option<Capabilities> {
 }
 
 pub(crate) async fn settled_capabilities() -> Option<Capabilities> {
+    let has_app_host = try_os().is_some_and(|os| os != Os::Web);
+    if known_capabilities().is_none() && has_app_host {
+        probe().await;
+    }
     known_capabilities()
 }
 
@@ -380,39 +412,59 @@ pub(crate) fn post_data_collection(app: &FirebaseApp) {
 }
 
 async fn configure(installed: &Installed) {
-    let mut configured = installed.configured.lock().await;
-    for app in get_apps() {
-        if !configured.insert(app.id()) {
-            continue;
-        }
-        let result = async {
-            installed
-                .host
-                .call(CoreConfigure::NAME, configure_args(&app)?)
-                .await?;
-            if !app.automatic_data_collection_enabled() {
-                let name = CoreSetAutomaticDataCollectionEnabled::NAME;
-                installed.host.call(name, collection_args(&app)?).await?;
-            }
-            Ok::<(), FirebaseError>(())
-        };
-        report(result.await);
+    let lists_products = installed
+        .host
+        .capabilities()
+        .is_some_and(|capabilities| !capabilities.products.is_empty());
+    if !lists_products {
+        return;
     }
+    let start = |app| {
+        let host = Arc::clone(&installed.host);
+        let work = configure_app(app, move |name, args| host.call(name, args));
+        if try_os().is_some() {
+            on_the_engine(work)
+        } else {
+            async move {
+                report(work.await);
+                true
+            }
+            .boxed()
+            .shared()
+        }
+    };
+    installed.configurations.settle(start).await;
 }
 
 async fn configure_embedding() {
-    for app in get_apps() {
-        let result = async {
-            embedding_call(CoreConfigure::NAME, configure_args(&app)?).await?;
-            Ok::<(), FirebaseError>(())
-        };
-        report(result.await);
+    let configurations = EMBEDDED.with(Rc::clone);
+    let start = |app| on_the_engine(configure_app(app, embedding_call));
+    configurations.settle(start).await;
+}
+
+async fn configure_app<F>(
+    app: Arc<FirebaseApp>,
+    call: impl Fn(&'static str, JsonValue) -> F,
+) -> Result<(), FirebaseError>
+where
+    F: Future<Output = Result<JsonValue, FirebaseError>>,
+{
+    call(CoreConfigure::NAME, configure_args(&app)?).await?;
+    if !app.automatic_data_collection_enabled() {
+        let name = CoreSetAutomaticDataCollectionEnabled::NAME;
+        call(name, collection_args(&app)?).await?;
     }
-    PROBE.with_borrow_mut(|probe| {
-        if let Some(Probe::Listed(capabilities)) = probe {
-            capabilities.configured = true;
-        }
+    Ok(())
+}
+
+fn on_the_engine(work: impl Future<Output = Result<(), FirebaseError>> + 'static) -> Attempt {
+    let (done, finished) = oneshot::channel();
+    spawn(async move {
+        let timeout = Duration::from_millis(CoreConfigure::TIMEOUT_MS);
+        report(within(CoreConfigure::NAME, timeout, work).await);
+        let _ = done.send(());
     });
+    finished.map(|finished| finished.is_ok()).boxed().shared()
 }
 
 fn report(result: Result<(), FirebaseError>) {

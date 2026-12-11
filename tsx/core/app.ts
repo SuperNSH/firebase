@@ -2,9 +2,10 @@ import { platform } from "nsh";
 import { EventBus } from "./bus";
 import { CODES, FirebaseError } from "./error";
 import { log } from "./log";
-import { configureApps, knownCapabilities, nativePost, registerAppSource } from "./native";
+import { configureApps, type NativeCapabilities, nativePost, registerAppSource, settledCapabilities } from "./native";
 import { createTier, type FirebaseTier } from "./tier";
 import {
+  connectEmulator,
   type EmulatedService,
   type EmulatorEndpoint,
   type FirebaseOptions,
@@ -71,7 +72,7 @@ export class FirebaseApp {
   }
 
   connectEmulator(service: EmulatedService, endpoint: EmulatorEndpoint): void {
-    (this.options.emulator ??= {})[service] = endpoint;
+    connectEmulator(this.options, service, endpoint);
   }
 
   serviceUrl(service: FirebaseService, region?: string): string {
@@ -108,7 +109,7 @@ export class FirebaseApp {
 
   async requestHeaders(options: RequestHeaderOptions = {}): Promise<Record<string, string>> {
     this.assertActive();
-    const headers: Record<string, string> = { ...restrictedKeyHeaders() };
+    const headers: Record<string, string> = restrictedKeyHeaders(await settledCapabilities());
     if (platform.os !== "web") headers["X-Goog-Api-Client"] = `gl-nsh/ fire/${SDK_VERSION}`;
     const appCheck = await this.tokens.appCheckToken({ limitedUse: options.limitedUseAppCheck }).catch(() => {
       log("warn", "firebase", "the App Check token provider failed; the request goes without a token");
@@ -145,8 +146,7 @@ export class FirebaseApp {
   }
 }
 
-function restrictedKeyHeaders(): Record<string, string> {
-  const capabilities = knownCapabilities();
+function restrictedKeyHeaders(capabilities: NativeCapabilities | null): Record<string, string> {
   if (!capabilities?.applicationId) return {};
   if (capabilities.platform === "android") {
     return {
