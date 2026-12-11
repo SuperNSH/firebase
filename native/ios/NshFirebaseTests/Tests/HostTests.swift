@@ -5,16 +5,12 @@ import XCTest
 
 @MainActor
 final class HostTests: XCTestCase {
-    private var wasConfigured: () -> Bool = { false }
-
     override func setUp() async throws {
-        wasConfigured = NshFirebase.shared.isConfigured
         NshFirebase.shared.sendEvent = { _, _ in }
         NshFirebase.shared.sendEvent = nil
     }
 
     override func tearDown() async throws {
-        NshFirebase.shared.isConfigured = wasConfigured
         NshFirebase.shared.sendEvent = nil
         Bridge.clientSpeaksProtocol2 = false
     }
@@ -90,8 +86,16 @@ final class HostTests: XCTestCase {
     }
 
     func testAnExceptionFromTheSdkIsAnError() throws {
-        NshFirebase.shared.isConfigured = { true }
-        XCTAssertEqual(
-            try code(answer("firebase.crashlytics.log", ["message": "a"]).error), "core/host-error")
+        let error = answer(
+            "firebase.core.configure",
+            [
+                "app": "malformed",
+                "options": [
+                    "apiKey": "AIzaSyFAKE-nsh-firebase-demo-0000000000", "appId": "not-an-app-id",
+                    "projectId": "demo-nsh",
+                ],
+            ]
+        ).error
+        XCTAssertEqual(try code(error), "core/host-error")
     }
 }

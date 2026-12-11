@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -33,6 +34,7 @@ import com.google.firebase.appcheck.AppCheckToken;
 import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.appcheck.debug.internal.DebugAppCheckProvider;
 import com.google.firebase.appcheck.internal.DefaultFirebaseAppCheck;
+import com.google.firebase.appcheck.internal.NetworkClient;
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.google.firebase.crashlytics.NshFirebaseFatalError;
@@ -59,6 +61,7 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
@@ -358,13 +361,14 @@ public class ProductHandlersTest {
                 ArgumentCaptor.forClass(com.google.firebase.appcheck.AppCheckProviderFactory.class);
         ArgumentCaptor<FirebaseAppCheck.AppCheckListener> listener =
                 ArgumentCaptor.forClass(FirebaseAppCheck.AppCheckListener.class);
-        try (MockedStatic<FirebaseAppCheck> sdk = mockStatic(FirebaseAppCheck.class)) {
+        try (MockedStatic<FirebaseAppCheck> sdk = mockStatic(FirebaseAppCheck.class);
+                MockedConstruction<NetworkClient> network = mockConstruction(NetworkClient.class)) {
             sdk.when(FirebaseAppCheck::getInstance).thenReturn(appCheck);
             call(Wire.APP_CHECK_ACTIVATE,
                     "{\"provider\":\"debug\",\"debugToken\":\"fake-debug\",\"autoRefresh\":true}").reply();
             verify(appCheck).installAppCheckProviderFactory(factory.capture(), eq(true));
-            sdk.when(() -> FirebaseAppCheck.getInstance(any())).thenReturn(appCheck);
             assertTrue(factory.getValue().create(FirebaseApp.getInstance()) instanceof DebugAppCheckProvider);
+            assertEquals(1, network.constructed().size());
         }
         verify(appCheck).addAppCheckListener(listener.capture());
         AppCheckToken token = mock(AppCheckToken.class);
