@@ -53,7 +53,7 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     ),
   registered: async () => {
     const heard: unknown[] = [];
-    messaging.onUnregistered(() => heard.push("gone"));
+    messaging.onUnregistered((id) => heard.push(["gone", id]));
     messaging.onRegistered((id) => heard.push(["first", id]));
     native.emit(`${NAME}registered`, { token: "fake-token" });
     const off = messaging.onRegistered({ next: (id) => heard.push(["late", id]) });

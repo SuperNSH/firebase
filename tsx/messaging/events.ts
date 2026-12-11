@@ -106,9 +106,10 @@ export function onRegistered(nextOrObserver: NextOrObserver<string | null>): Uns
   };
 }
 
-export function onUnregistered(nextOrObserver: NextOrObserver<void>): Unsubscribe {
+export function onUnregistered(nextOrObserver: NextOrObserver<string | null>): Unsubscribe {
   const next = nextOf(nextOrObserver);
-  return nativeOn("firebase.messaging.unregistered", () => next());
+  watchRegistration();
+  return nativeOn("firebase.messaging.unregistered", () => next(null));
 }
 
 async function runInBackground(handler: BackgroundMessageHandler, message: RemoteMessage | null): Promise<BackgroundResult> {

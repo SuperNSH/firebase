@@ -322,7 +322,7 @@ fn a_late_listener_hears_the_current_registration_and_none_after_it_ended() {
     let (m, _fake) = messaging();
     let heard = Heard::default();
     let (gone, first, late, after) = (heard.clone(), heard.clone(), heard.clone(), heard.clone());
-    let _gone = m.on_unregistered(move || gone.push(json!("gone")));
+    let _gone = m.on_unregistered(move |id| gone.push(json!(["gone", id])));
     let _first = m.on_registered(move |id| first.push(json!(["first", id])));
     emit(
         "firebase.messaging.registered",
@@ -336,7 +336,7 @@ fn a_late_listener_hears_the_current_registration_and_none_after_it_ended() {
         [
             json!(["first", "fake-token"]),
             json!(["late", "fake-token"]),
-            json!("gone")
+            json!(["gone", "fake-token"])
         ]
     );
 }
@@ -447,7 +447,7 @@ async fn without_native_code_calls_are_unavailable_and_subscriptions_do_nothing(
             m.on_notification_opened_app(|_| {}),
             m.on_token_refresh(|_| {}),
             m.on_registered(|_| {}),
-            m.on_unregistered(|| {}),
+            m.on_unregistered(|_| {}),
             m.on_deleted_messages(|| {}),
             m.on_message_sent(|_| {}),
             m.on_send_error(|_| {}),

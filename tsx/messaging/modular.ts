@@ -51,7 +51,7 @@ export function onRegistered(messaging: Messaging, nextOrObserver: NextOrObserve
   return messaging.onRegistered(nextOrObserver);
 }
 
-export function onUnregistered(messaging: Messaging, nextOrObserver: NextOrObserver<void>): () => void {
+export function onUnregistered(messaging: Messaging, nextOrObserver: NextOrObserver<string | null>): () => void {
   return messaging.onUnregistered(nextOrObserver);
 }
 

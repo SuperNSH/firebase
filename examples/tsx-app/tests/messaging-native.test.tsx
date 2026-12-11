@@ -28,7 +28,7 @@ describe("messaging over a native module", () => {
 
   test("a listener that comes late hears the current registration, and none after it ended", async () => {
     const { registered } = await results("./messaging-native-app.tsx");
-    expect(registered).toEqual([["first", "fake-token"], ["late", "fake-token"], "gone"]);
+    expect(registered).toEqual([["first", "fake-token"], ["late", "fake-token"], ["gone", "fake-token"]]);
   });
 
   test("a background message is reported done once its handler ends", async () => {

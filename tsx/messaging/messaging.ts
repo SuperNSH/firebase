@@ -345,7 +345,7 @@ export class Messaging {
     return events.onRegistered(nextOrObserver);
   }
 
-  onUnregistered(nextOrObserver: NextOrObserver<void>): () => void {
+  onUnregistered(nextOrObserver: NextOrObserver<string | null>): () => void {
     return events.onUnregistered(nextOrObserver);
   }
 

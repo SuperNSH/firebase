@@ -307,8 +307,9 @@ impl Messaging {
         Subscription::new(move || drop((native, listener)))
     }
 
-    pub fn on_unregistered(&self, listener: impl Fn() + 'static) -> Subscription {
-        self.listen(events::MESSAGING_UNREGISTERED, move |_| listener())
+    pub fn on_unregistered(&self, listener: impl Fn(Option<String>) + 'static) -> Subscription {
+        self.watch_registration();
+        self.listen(events::MESSAGING_UNREGISTERED, move |_| listener(None))
     }
 
     pub fn set_background_message_handler<F>(&self, handler: impl Fn(RemoteMessage) -> F + 'static)
