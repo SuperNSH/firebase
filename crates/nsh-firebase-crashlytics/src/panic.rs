@@ -7,8 +7,9 @@ use std::{
     },
 };
 
-use nsh_core::prelude::{
-    AnyElement, ComponentError, IntoElements, Owner, Reset, catch_error, spawn, try_os,
+use nsh_core::{
+    element::Reset,
+    prelude::{AnyElement, ComponentError, IntoElements, Owner, catch_error, spawn, try_os},
 };
 use nsh_firebase_core::error::{FirebaseError, UNAVAILABLE};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};

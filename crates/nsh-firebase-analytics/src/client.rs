@@ -1,4 +1,6 @@
 use std::{
+    cell::RefCell,
+    collections::BTreeMap,
     sync::{
         Arc, Mutex, MutexGuard, Weak,
         atomic::{AtomicBool, Ordering},
@@ -30,6 +32,11 @@ fn state_key(app: &FirebaseApp) -> String {
     } else {
         format!("{STATE_KEY}.{}", app.name)
     }
+}
+
+thread_local! {
+    static ENGINE_CLIENTS: RefCell<BTreeMap<String, Weak<Shared>>> =
+        const { RefCell::new(BTreeMap::new()) };
 }
 
 struct SendingGuard<'a>(&'a AtomicBool);
@@ -112,13 +119,24 @@ impl Analytics {
         transport: Arc<dyn Transport>,
         config: AnalyticsConfig,
     ) -> Result<Self, FirebaseError> {
-        Self::with_parts(
+        let key = state_key(app);
+        let holds_events = ENGINE_CLIENTS.with_borrow(|clients| {
+            clients
+                .get(&key)
+                .is_some_and(|client| client.strong_count() > 0)
+        });
+        let client = Self::build(
             app,
             transport,
             Arc::new(SystemClock),
             Arc::new(EngineStorage),
             config,
-        )
+            !holds_events,
+        )?;
+        ENGINE_CLIENTS.with_borrow_mut(|clients| {
+            clients.insert(key, Arc::downgrade(&client.shared));
+        });
+        Ok(client)
     }
 
     pub fn with_parts(
@@ -128,6 +146,17 @@ impl Analytics {
         storage: Arc<dyn KeyValueStorage>,
         config: AnalyticsConfig,
     ) -> Result<Self, FirebaseError> {
+        Self::build(app, transport, clock, storage, config, true)
+    }
+
+    fn build(
+        app: &Arc<FirebaseApp>,
+        transport: Arc<dyn Transport>,
+        clock: Arc<dyn Clock>,
+        storage: Arc<dyn KeyValueStorage>,
+        config: AnalyticsConfig,
+        restores_events: bool,
+    ) -> Result<Self, FirebaseError> {
         config.validate()?;
         let client_id = ensure_client_id(storage.as_ref());
         let next_send_at = clock.now_ms().saturating_add(config.flush_interval_ms);
@@ -136,7 +165,7 @@ impl Analytics {
         state.collects_by_default = app.automatic_data_collection_enabled();
         let saved = storage.get(&state_key(app));
         if let Some(saved) = saved.and_then(|text| serde_json::from_str(&text).ok()) {
-            state.restore(saved);
+            state.restore(saved, restores_events);
         }
         let analytics = Self {
             shared: Arc::new(Shared {

@@ -98,14 +98,16 @@ impl QueueState {
         }
     }
 
-    pub fn restore(&mut self, saved: Saved) {
+    pub fn restore(&mut self, saved: Saved, with_events: bool) {
         self.collection_enabled = saved.collection_enabled;
         self.consent = saved.consent;
         self.user_id = saved.user_id;
         self.user_properties = JsonValue::Object(saved.user_properties);
         self.default_params = saved.default_params;
         self.session.restore(saved.session);
-        self.queue = saved.events.into();
+        if with_events {
+            self.queue = saved.events.into();
+        }
         while self.queue.len() > self.config.max_queue_size {
             self.queue.pop_front();
             self.dropped_events += 1;

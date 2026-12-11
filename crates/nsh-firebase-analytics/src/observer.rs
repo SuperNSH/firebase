@@ -5,9 +5,11 @@ use nsh_firebase_core::logging::{LogLevel, log};
 
 use crate::analytics::FirebaseAnalytics;
 
+type ScreenName<R> = Box<dyn Fn(&R) -> Option<String>>;
+
 pub struct FirebaseAnalyticsObserver<R> {
     analytics: FirebaseAnalytics,
-    screen_name: Box<dyn Fn(&R) -> Option<String>>,
+    screen_name: ScreenName<R>,
     shown: RefCell<Option<R>>,
 }
 
