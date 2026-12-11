@@ -42,3 +42,7 @@ cd examples/tsx-app
 for file in tests/emulator/*.sandbox.test.tsx; do
   if runnable "$(basename "$file" .sandbox.test.tsx)"; then nsh test "$file"; fi
 done
+for file in tests/*/*.sandbox.test.tsx; do
+  dir="$(dirname "$file")"
+  if runnable "$(basename "$dir")"; then (cd "$dir" && nsh test "$(basename "$file")"); fi
+done

@@ -504,7 +504,6 @@ mod tests {
     fn posted(credential: &AuthCredential, mode: ExchangeMode) -> JsonValue {
         credential
             .exchange(mode, None)
-            .ok()
             .expect("a usable credential")
             .body
     }

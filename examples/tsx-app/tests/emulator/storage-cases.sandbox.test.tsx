@@ -1,7 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 
 const CASES = "../storage-cases-app.tsx";
-const FILES = "../storage-files/App.tsx";
 
 async function run(entry: string, name: string): Promise<unknown> {
   const app = await open(entry, { network: "live" });
@@ -40,9 +39,5 @@ describe("storage cases sandbox", () => {
       0,
       "storage/invalid-checksum",
     ]);
-  }, 60_000);
-
-  test("a file goes up and comes down", async () => {
-    expect(await run(FILES, "round-trip")).toEqual(["success", 700_000, "success", 700_000, true]);
   }, 60_000);
 });

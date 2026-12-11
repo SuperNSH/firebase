@@ -182,7 +182,6 @@ mod tests {
             r#"{"idToken":"t.token","refreshToken":"r","expiresIn":"3600","localId":"u1","email":"e@x.test"}"#,
             false,
         )
-        .ok()
         .expect("a session");
         assert_eq!(session.id_token, "t.token");
         assert_eq!(session.refresh_token, "r");
@@ -197,7 +196,6 @@ mod tests {
             r#"{"access_token":"at","expires_in":"3600","refresh_token":"r2","user_id":"u2"}"#,
             true,
         )
-        .ok()
         .expect("a session");
         assert_eq!(session.id_token, "at");
         assert_eq!(session.refresh_token, "r2");
@@ -219,7 +217,7 @@ mod tests {
     fn a_reply_without_an_expiry_lasts_as_long_as_its_token() {
         let claims = base64url_no_pad(br#"{"sub":"u1","iat":1000,"exp":4600}"#);
         let body = format!(r#"{{"idToken":"header.{claims}.signature"}}"#);
-        let session = parse_session_reply(&body, false).ok().expect("a session");
+        let session = parse_session_reply(&body, false).expect("a session");
         assert_eq!(session.expires_in_secs, 3600);
     }
 
