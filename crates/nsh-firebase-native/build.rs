@@ -6,21 +6,31 @@ use std::{
 
 const SDK_VERSION: &str = include_str!("apple.version");
 
-const CORE: &[&str] = &["NshFirebaseBridge"];
 const PRODUCTS: &[(&str, &[&str])] = &[
     (
         "CARGO_FEATURE_ANALYTICS",
         &[
             "NshFirebaseAnalytics",
             "FirebaseAnalytics",
+            "FirebaseAnalyticsTarget",
+            "FirebaseAnalyticsWrapper",
             "GoogleAppMeasurement",
+            "GoogleAppMeasurementTarget",
             "GoogleAppMeasurementIdentitySupport",
             "GoogleAdsOnDeviceConversion",
+            "GoogleAdsOnDeviceConversionTarget",
         ],
     ),
     (
         "CARGO_FEATURE_CRASHLYTICS",
-        &["NshFirebaseCrashlytics", "FirebaseCrashlytics"],
+        &[
+            "NshFirebaseCrashlytics",
+            "FirebaseCrashlytics",
+            "FirebaseCrashlyticsSwift",
+            "FirebaseRemoteConfigInterop",
+            "FirebaseSessions",
+            "FirebaseSessionsObjC",
+        ],
     ),
     (
         "CARGO_FEATURE_MESSAGING",
@@ -87,20 +97,16 @@ fn missing(target: &str) {
 }
 
 fn link(dir: &Path, target: &str) {
-    let mut whole: Vec<&str> = CORE.to_vec();
-    for (feature, modules) in PRODUCTS {
-        if env::var_os(feature).is_some() {
-            whole.extend_from_slice(modules);
-        }
-    }
+    let left_out: Vec<&str> = PRODUCTS
+        .iter()
+        .filter(|(feature, _)| env::var_os(feature).is_none())
+        .flat_map(|(_, modules)| modules.iter().copied())
+        .collect();
     println!("cargo:rustc-cfg=nshfb_apple");
     println!("cargo:rustc-link-search=native={}", dir.display());
-    for module in &whole {
-        println!("cargo:rustc-link-lib=static:+whole-archive,-bundle={module}");
-    }
     for module in modules_in(dir) {
-        if !whole.contains(&module.as_str()) {
-            println!("cargo:rustc-link-lib=static:-bundle={module}");
+        if !left_out.contains(&module.as_str()) {
+            println!("cargo:rustc-link-lib=static:+whole-archive,-bundle={module}");
         }
     }
     for framework in FRAMEWORKS {
