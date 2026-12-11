@@ -44,5 +44,6 @@ for file in tests/emulator/*.sandbox.test.tsx; do
 done
 for file in tests/*/*.sandbox.test.tsx; do
   dir="$(dirname "$file")"
+  [ "$dir" = "tests/emulator" ] && continue
   if runnable "$(basename "$dir")"; then (cd "$dir" && nsh test "$(basename "$file")"); fi
 done

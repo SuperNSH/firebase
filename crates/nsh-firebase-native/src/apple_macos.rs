@@ -140,7 +140,8 @@ mod linked {
         let bundle = NSBundle::mainBundle();
         let options: Option<Retained<AnyObject>> =
             unsafe { msg_send![&*bundle, objectForInfoDictionaryKey: &*key] };
-        json_text(&options?)
+        let options = options?;
+        json_text(&options)
     }
 
     fn json_text(object: &AnyObject) -> Option<String> {

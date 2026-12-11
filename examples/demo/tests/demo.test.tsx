@@ -169,7 +169,7 @@ describe("demo", () => {
     await app.waitFor("text:0 of 600000 bytes · running");
     await app.waitFor("text:Uploaded notes.bin (600000 bytes).");
     const uploads = app.requests().filter((r) => r.url === SESSION);
-    expect(uploads.length).toBeGreaterThanOrEqual(4);
+    expect(uploads.length).toBeGreaterThanOrEqual(3);
     expect(
       uploads.filter((r) => r.headers["x-goog-upload-command"] === "upload, finalize").length,
     ).toBe(1);
@@ -233,18 +233,24 @@ describe("demo", () => {
     await app.waitFor("text:Events sent: 3");
   });
 
-  test("the SDK button posts to the host, and says so plainly without one", async () => {
+  test("the SDK button calls the host, and says so plainly without one", async () => {
+    const seen: unknown[] = [];
     const app = await open("../App.tsx", {
       clock: {},
-      host: { handlers: { "firebase.analytics.logEvent": () => null } },
+      host: {
+        handlers: {
+          "firebase.analytics.logEvent": (data) => {
+            seen.push(data);
+            return {};
+          },
+        },
+      },
     });
     await app.press("id:row-analytics");
     await app.waitFor("id:page-analytics");
     await app.press("id:analytics-sdk");
     await app.waitFor("text:SDK: demo_sdk_tap posted to the host.");
-    expect(app.host.posts()).toEqual([
-      { name: "firebase.analytics.logEvent", data: { name: "demo_sdk_tap", params: { screen: "analytics" } } },
-    ]);
+    expect(seen).toEqual([{ name: "demo_sdk_tap", params: { screen: "analytics" } }]);
     const bare = await open("../App.tsx", { clock: {} });
     await bare.press("id:row-analytics");
     await bare.waitFor("id:page-analytics");

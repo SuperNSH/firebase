@@ -41,8 +41,11 @@ fn memory_firestore(name: &str) -> Firestore {
         persistence: Some(false),
         ..FirestoreSettings::default()
     };
-    let named =
-        initialize_app(FirebaseOptions::demo(), &format!("firestore-advanced-{name}")).unwrap();
+    let named = initialize_app(
+        FirebaseOptions::demo(),
+        &format!("firestore-advanced-{name}"),
+    )
+    .unwrap();
     initialize_firestore(&named, &settings, None).unwrap()
 }
 
