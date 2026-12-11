@@ -7,6 +7,13 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
+        if let plist = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist") {
+            do {
+                try NshFirebase.shared.configure(from: plist)
+            } catch {
+                NSLog("Firebase is not configured: %@", error.localizedDescription)
+            }
+        }
         application.registerForRemoteNotifications()
         return true
     }
@@ -40,8 +47,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         didReceiveRemoteNotification userInfo: [AnyHashable: Any],
         fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
     ) {
-        NshFirebase.shared.onRemoteMessage(userInfo)
-        completionHandler(.newData)
+        NshFirebase.shared.onRemoteMessage(userInfo, completion: completionHandler)
     }
 }
 

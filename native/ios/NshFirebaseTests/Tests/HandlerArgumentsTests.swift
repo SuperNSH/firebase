@@ -1,10 +1,11 @@
 import XCTest
 
-@testable import NshFirebase
+@testable import NshFirebaseAnalytics
+@testable import NshFirebasePerf
 
 final class HandlerArgumentsTests: XCTestCase {
     func testConsentReadsTheWordsTheClientsSend() throws {
-        let consent = try HandlerArguments.consent([
+        let consent = try AnalyticsArguments.consent([
             "analyticsStorage": "denied", "adStorage": "granted",
             "adUserData": NSNull(), "adPersonalization": "denied",
         ] as [String: Any])
@@ -14,23 +15,23 @@ final class HandlerArgumentsTests: XCTestCase {
     }
 
     func testConsentStillReadsBooleans() throws {
-        let consent = try HandlerArguments.consent(["adUserData": false, "adStorage": true])
+        let consent = try AnalyticsArguments.consent(["adUserData": false, "adStorage": true])
         XCTAssertEqual(consent, [.adUserData: .denied, .adStorage: .granted])
     }
 
     func testConsentRefusesAWordItDoesNotKnow() {
-        XCTAssertThrowsError(try HandlerArguments.consent(["adStorage": "no", "adUserData": "denied"]))
+        XCTAssertThrowsError(try AnalyticsArguments.consent(["adStorage": "no", "adUserData": "denied"]))
     }
 
     func testConsentWithNothingToSetIsRefused() {
-        XCTAssertThrowsError(try HandlerArguments.consent(nil))
-        XCTAssertThrowsError(try HandlerArguments.consent(["adStorage": NSNull()]))
+        XCTAssertThrowsError(try AnalyticsArguments.consent([:]))
+        XCTAssertThrowsError(try AnalyticsArguments.consent(["adStorage": NSNull()]))
     }
 
     func testUserPropertyTakesItsNameFromEitherKey() throws {
-        XCTAssertEqual(try HandlerArguments.userProperty(["key": "tier", "value": "gold"]).name, "tier")
-        XCTAssertEqual(try HandlerArguments.userProperty(["name": "tier", "value": "gold"]).name, "tier")
-        XCTAssertThrowsError(try HandlerArguments.userProperty(["value": "gold"]))
+        XCTAssertEqual(try AnalyticsArguments.userProperty(["key": "tier", "value": "gold"]).name, "tier")
+        XCTAssertEqual(try AnalyticsArguments.userProperty(["name": "tier", "value": "gold"]).name, "tier")
+        XCTAssertThrowsError(try AnalyticsArguments.userProperty(["value": "gold"]))
     }
 
     func testUserPropertyValuesBecomeText() throws {
@@ -38,7 +39,7 @@ final class HandlerArgumentsTests: XCTestCase {
         let values = try XCTUnwrap(
             JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         func value(_ key: String) throws -> String? {
-            try HandlerArguments.userProperty(["name": "p", "value": values[key] ?? NSNull()]).value
+            try AnalyticsArguments.userProperty(["name": "p", "value": values[key] ?? NSNull()]).value
         }
         XCTAssertEqual(try value("word"), "gold")
         XCTAssertEqual(try value("whole"), "5")
@@ -49,7 +50,7 @@ final class HandlerArgumentsTests: XCTestCase {
     }
 
     func testScreenViewReadsTheKeysTheClientsSend() throws {
-        let params = try HandlerArguments.screenView([
+        let params = try AnalyticsArguments.screenView([
             "screenName": "Inventory", "screenClass": "InventoryScreen",
         ])
         XCTAssertEqual(
@@ -58,12 +59,12 @@ final class HandlerArgumentsTests: XCTestCase {
     }
 
     func testScreenViewStillReadsTheOldKeys() throws {
-        let params = try HandlerArguments.screenView(["name": "mini", "class": "App"])
+        let params = try AnalyticsArguments.screenView(["name": "mini", "class": "App"])
         XCTAssertEqual(params as? [String: String], ["screen_name": "mini", "screen_class": "App"])
     }
 
     func testScreenViewWithoutANameIsRefused() {
-        XCTAssertThrowsError(try HandlerArguments.screenView(["screenClass": NSNull()]))
+        XCTAssertThrowsError(try AnalyticsArguments.screenView(["screenClass": NSNull()]))
     }
 
     private let event: [String: Any] = [
@@ -72,7 +73,7 @@ final class HandlerArgumentsTests: XCTestCase {
     ]
 
     func testAnHttpMetricKeepsTheMeasuredDuration() throws {
-        let metric = try HandlerArguments.httpMetric(event)
+        let metric = try PerfArguments.httpMetric(event)
         XCTAssertEqual(metric.duration, 0.1205, accuracy: 0.000_001)
         XCTAssertEqual(metric.method, "GET")
         XCTAssertEqual(metric.status, 200)
@@ -87,12 +88,12 @@ final class HandlerArgumentsTests: XCTestCase {
         ]
         for (key, value) in bad {
             XCTAssertThrowsError(
-                try HandlerArguments.httpMetric(event.merging([key: value]) { $1 }), key)
+                try PerfArguments.httpMetric(event.merging([key: value]) { $1 }), key)
         }
     }
 
     func testAnHttpMetricIsDroppedWhenTheTimerWasLate() throws {
-        let metric = try HandlerArguments.httpMetric(event)
+        let metric = try PerfArguments.httpMetric(event)
         XCTAssertTrue(metric.matches(elapsed: 0.125))
         XCTAssertFalse(metric.matches(elapsed: 0.0))
         XCTAssertFalse(metric.matches(elapsed: 4))

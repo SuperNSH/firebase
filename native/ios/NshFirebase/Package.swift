@@ -1,10 +1,18 @@
 // swift-tools-version: 6.1
 import PackageDescription
 
+let iOSOnly: TargetDependencyCondition? = .when(platforms: [.iOS])
+let swift5: [SwiftSetting] = [.swiftLanguageMode(.v5)]
+
+func firebase(_ name: String, _ condition: TargetDependencyCondition? = nil) -> Target.Dependency {
+    .product(name: name, package: "firebase-ios-sdk", condition: condition)
+}
+
 let package = Package(
     name: "NshFirebase",
     platforms: [
         .iOS(.v15),
+        .macOS(.v14),
     ],
     products: [
         .library(name: "NshFirebase", targets: ["NshFirebase"]),
@@ -13,8 +21,15 @@ let package = Package(
             targets: [
                 "NshFirebaseBridge",
                 "NshFirebaseAnalytics",
+                "NshFirebaseAppCheck",
+                "NshFirebaseAppDistribution",
+                "NshFirebaseAuthUi",
                 "NshFirebaseCrashlytics",
+                "NshFirebaseInAppMessaging",
                 "NshFirebaseMessaging",
+                "NshFirebasePerf",
+                "NshFirebasePhoneAuth",
+                "NshFirebaseRemoteConfig",
             ]),
     ],
     dependencies: [
@@ -26,54 +41,91 @@ let package = Package(
         .target(
             name: "NshFirebase",
             dependencies: [
-                .product(name: "FirebaseCore", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseMessaging", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseAnalytics", package: "firebase-ios-sdk"),
-                .product(
-                    name: "FirebasePerformance", package: "firebase-ios-sdk",
-                    condition: .when(platforms: [.iOS])),
-                .product(name: "FirebaseFirestore", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseRemoteConfig", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseCrashlytics", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseInstallations", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseAppCheck", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseFunctions", package: "firebase-ios-sdk"),
+                "NshFirebaseBridge",
+                "NshFirebaseAnalytics",
+                "NshFirebaseAppCheck",
+                "NshFirebaseCrashlytics",
+                "NshFirebaseMessaging",
+                "NshFirebasePerf",
+                "NshFirebaseRemoteConfig",
+                firebase("FirebaseCore"),
+                firebase("FirebaseMessaging"),
+                firebase("FirebaseFirestore"),
+                firebase("FirebaseAppCheck"),
+                firebase("FirebaseFunctions"),
             ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: swift5
         ),
         .target(name: "NshFirebaseShim"),
         .target(
             name: "NshFirebaseBridge",
             dependencies: [
                 "NshFirebaseShim",
-                .product(name: "FirebaseCore", package: "firebase-ios-sdk"),
-                .product(name: "FirebaseInstallations", package: "firebase-ios-sdk"),
+                firebase("FirebaseCore"),
+                firebase("FirebaseInstallations"),
             ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: swift5
         ),
         .target(
             name: "NshFirebaseAnalytics",
+            dependencies: ["NshFirebaseBridge", firebase("FirebaseAnalytics")],
+            swiftSettings: swift5
+        ),
+        .target(
+            name: "NshFirebaseAppCheck",
+            dependencies: ["NshFirebaseBridge", firebase("FirebaseAppCheck")],
+            swiftSettings: swift5,
+            linkerSettings: [.linkedFramework("DeviceCheck")]
+        ),
+        .target(
+            name: "NshFirebaseAppDistribution",
             dependencies: [
                 "NshFirebaseBridge",
-                .product(name: "FirebaseAnalytics", package: "firebase-ios-sdk"),
+                firebase("FirebaseAppDistribution-Beta", iOSOnly),
             ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: swift5
+        ),
+        .target(
+            name: "NshFirebaseAuthUi",
+            dependencies: ["NshFirebaseBridge"],
+            swiftSettings: swift5,
+            linkerSettings: [
+                .linkedFramework("AuthenticationServices"),
+                .linkedFramework("GameKit"),
+            ]
         ),
         .target(
             name: "NshFirebaseCrashlytics",
+            dependencies: ["NshFirebaseBridge", firebase("FirebaseCrashlytics")],
+            swiftSettings: swift5
+        ),
+        .target(
+            name: "NshFirebaseInAppMessaging",
             dependencies: [
                 "NshFirebaseBridge",
-                .product(name: "FirebaseCrashlytics", package: "firebase-ios-sdk"),
+                firebase("FirebaseInAppMessaging-Beta", iOSOnly),
             ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: swift5
         ),
         .target(
             name: "NshFirebaseMessaging",
-            dependencies: [
-                "NshFirebaseBridge",
-                .product(name: "FirebaseMessaging", package: "firebase-ios-sdk"),
-            ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            dependencies: ["NshFirebaseBridge", firebase("FirebaseMessaging")],
+            swiftSettings: swift5
+        ),
+        .target(
+            name: "NshFirebasePerf",
+            dependencies: ["NshFirebaseBridge", firebase("FirebasePerformance", iOSOnly)],
+            swiftSettings: swift5
+        ),
+        .target(
+            name: "NshFirebasePhoneAuth",
+            dependencies: ["NshFirebaseBridge", firebase("FirebaseAuth")],
+            swiftSettings: swift5
+        ),
+        .target(
+            name: "NshFirebaseRemoteConfig",
+            dependencies: ["NshFirebaseBridge", firebase("FirebaseRemoteConfig")],
+            swiftSettings: swift5
         ),
     ]
 )

@@ -14,6 +14,7 @@ let package = Package(
             name: "NshFirebaseTests",
             dependencies: [
                 .product(name: "NshFirebase", package: "NshFirebase"),
+                .product(name: "NshFirebaseNative", package: "NshFirebase"),
             ],
             path: "Tests",
             swiftSettings: [.swiftLanguageMode(.v5)],

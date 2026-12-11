@@ -30,7 +30,7 @@ function App() {
       name: "mini_app_open",
       params: { tier: "native-host" },
     });
-    await host.call("firebase.analytics.logScreenView", { name: "mini", class: "App" });
+    await host.call("firebase.analytics.logScreenView", { screenName: "mini", screenClass: "App" });
     const trace = (await host.call("firebase.perf.startTrace", { name: "mini_boot" })) as {
       id: string;
     };
@@ -39,6 +39,7 @@ function App() {
       url: "https://demo-nsh.firebaseio.com/.json",
       method: "GET",
       status: 200,
+      durationMs: 120,
       requestBytes: 12,
       responseBytes: 3456,
     })) as { recorded: boolean };
