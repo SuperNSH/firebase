@@ -1,0 +1,27 @@
+{
+  "name": "Storage files",
+  "id": "dev.nsh.firebase.storage-files",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "127.0.0.1"
+      ]
+    },
+    "fs": {
+      "read": [
+        "."
+      ],
+      "write": [
+        "."
+      ]
+    }
+  },
+  "dependencies": {
+    "nsh-firebase": {
+      "path": "../../../../tsx"
+    }
+  }
+}

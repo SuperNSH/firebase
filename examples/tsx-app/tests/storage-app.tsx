@@ -5,9 +5,13 @@ import { FirebaseStorage, UploadTask } from "nsh-firebase/storage";
 const PATH = "st/big.bin";
 const PAYLOAD_LEN = 600_000;
 
+let retries = true;
+
 function storageFor(): FirebaseStorage {
   const app = initializeApp(demoOptions(), "storage-ui");
-  return new FirebaseStorage(app);
+  const storage = new FirebaseStorage(app);
+  if (!retries) storage.setMaxUploadRetryTime(0);
+  return storage;
 }
 
 function uploadNow(
@@ -73,6 +77,7 @@ export function StorageExerciseApp() {
         {button("st-upload", "st upload", () => uploadNow(task, line, null))}
         {button("st-save", "st save", saveSession)}
         {button("st-resume", "st resume id", () => uploadNow(task, line, savedSession))}
+        {button("st-no-retry", "st no retry", () => (retries = false))}
         {button("st-pause", "st pause", () => task()?.pause())}
         {button("st-cancel", "st cancel", () => task()?.cancel())}
         {button(
