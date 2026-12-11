@@ -362,9 +362,10 @@ public class ProductHandlersTest {
             sdk.when(FirebaseAppCheck::getInstance).thenReturn(appCheck);
             call(Wire.APP_CHECK_ACTIVATE,
                     "{\"provider\":\"debug\",\"debugToken\":\"fake-debug\",\"autoRefresh\":true}").reply();
+            verify(appCheck).installAppCheckProviderFactory(factory.capture(), eq(true));
+            sdk.when(() -> FirebaseAppCheck.getInstance(any())).thenReturn(appCheck);
+            assertTrue(factory.getValue().create(FirebaseApp.getInstance()) instanceof DebugAppCheckProvider);
         }
-        verify(appCheck).installAppCheckProviderFactory(factory.capture(), eq(true));
-        assertTrue(factory.getValue().create(FirebaseApp.getInstance()) instanceof DebugAppCheckProvider);
         verify(appCheck).addAppCheckListener(listener.capture());
         AppCheckToken token = mock(AppCheckToken.class);
         when(token.getToken()).thenReturn("fake-token");
