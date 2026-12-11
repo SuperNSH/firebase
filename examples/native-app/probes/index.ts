@@ -10,6 +10,8 @@ import { core } from "./core";
 import { crashlytics } from "./crashlytics";
 import { extras } from "./extras";
 import { files } from "./files";
+import { firestore } from "./firestore";
+import { functions } from "./functions";
 import { inAppMessaging } from "./in-app-messaging";
 import { installations } from "./installations";
 import { messaging } from "./messaging";
@@ -35,6 +37,8 @@ export async function probe(report: (part: object) => void): Promise<object> {
     reportCalls("auth", askAll(auth)),
     reportCalls("core", askAll(core)),
     reportCalls("crashlytics", askAll(crashlytics)),
+    reportCalls("firestore", askAll(firestore)),
+    reportCalls("functions", askAll(functions)),
     reportCalls("inAppMessaging", askAll(inAppMessaging)),
     reportCalls("installations", askAll(installations)),
     reportCalls("messaging", askAll(messaging)),

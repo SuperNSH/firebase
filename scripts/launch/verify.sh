@@ -1,32 +1,45 @@
 #!/usr/bin/env bash
 set -euo pipefail
-file=${1:?usage: verify.sh <result.json> native|stub}
-kind=${2:?usage: verify.sh <result.json> native|stub}
+file=${1:?usage: verify.sh <result.json> native|macos|stub}
+kind=${2:?usage: verify.sh <result.json> native|macos|stub}
 jq . "$file"
 check() {
   jq -e "$2" "$file" > /dev/null || { echo "FAILED: $1" >&2; failed=1; }
 }
 failed=0
+linked() {
+  check "a Firebase SDK is available" '.available == true'
+  check "a product whose SDK is missing is unavailable" '.capabilities.products as $linked
+    | [.calls | to_entries[] | select(.key | IN("auth", "core", "storage") or IN($linked[]) | not) | .value[].code]
+    | all(. == "core/unavailable")'
+  check "every call answers a value or a code" '[.calls[][] | has("value") or (.code | test("^[a-z-]+/[a-z-]+$"))] | length > 90 and all'
+  check "the app is configured" '.configured == true'
+  check "the SDK side reports the same products" '(.native.value.products | sort) == (.capabilities.products | sort)'
+  check "configure without an app id is refused" '.configureIncomplete.code == "core/invalid-argument"'
+  check "configure succeeds without a sender id" '.configure.value.configured == true'
+  check "configure succeeds again for the same app" '.configureAgain.value.configured == true'
+  check "configure refuses another app" '.configureOther.code == "core/config-mismatch"'
+  check "the app did not crash before" '.crashed.value.crashed == false'
+  check "analytics has an app instance id" '.analytics.value.id | type == "string" and length > 0'
+}
 check "the module names its protocol" '.capabilities.protocol == 2'
 case $kind in
   native)
-    check "a Firebase SDK is available" '.available == true'
+    linked
     check "the first products are linked" '["analytics", "crashlytics", "installations", "messaging"] - .capabilities.products == []'
-    check "a product whose SDK is missing is unavailable" '.capabilities.products as $linked
-      | [.calls | to_entries[] | select(.key | IN("auth", "core", "storage") or IN($linked[]) | not) | .value[].code]
-      | all(. == "core/unavailable")'
-    check "every call answers a value or a code" '[.calls[][] | has("value") or (.code | test("^[a-z-]+/[a-z-]+$"))] | length > 90 and all'
-    check "the app is configured" '.configured == true'
-    check "the SDK side reports the same products" '(.native.value.products | sort) == (.capabilities.products | sort)'
     check "a call before configure says so" '.beforeConfigure.code == "core/not-configured"'
-    check "configure without an app id is refused" '.configureIncomplete.code == "core/invalid-argument"'
-    check "configure succeeds without a sender id" '.configure.value.configured == true'
-    check "configure succeeds again for the same app" '.configureAgain.value.configured == true'
-    check "configure refuses another app" '.configureOther.code == "core/config-mismatch"'
     check "the installation id has 22 characters" '.fid.value.id | length == 22'
     check "nobody was asked about notifications" '.permission.value.permission == "default"'
-    check "the app did not crash before" '.crashed.value.crashed == false'
-    check "analytics has an app instance id" '.analytics.value.id | type == "string" and length > 0'
+    ;;
+  macos)
+    linked
+    check "the products that need no keychain are linked" '["analytics", "crashlytics"] - .capabilities.products == []'
+    check "only products with a macOS SDK are listed" \
+      '.capabilities.products - ["analytics", "appCheck", "crashlytics", "installations", "messaging"] == []'
+    check "a linked installations product has a 22 character id" \
+      '(.capabilities.products | index("installations")) == null or (.fid.value.id | length == 22)'
+    check "a linked messaging product asked nobody about notifications" \
+      '(.capabilities.products | index("messaging")) == null or .permission.value.permission == "default"'
     ;;
   stub)
     check "no Firebase SDK is available" '.available == false'
@@ -57,4 +70,5 @@ case $os in
     check "there is no secure store" '[.secure[].code] | length == 4 and all(. == "core/unavailable")'
     ;;
 esac
+"$(dirname "$0")/auth-verify.sh" "$file" || failed=1
 exit "$failed"

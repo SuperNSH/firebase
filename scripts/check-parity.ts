@@ -14,12 +14,18 @@ function decided(markdown: string): Set<string> {
 
 const root = process.argv[2] ?? join(import.meta.dir, "..");
 const lists = join(root, "contract/parity");
+const pending = join(root, "contract/pending");
 const contract = existsSync(join(root, "contract/wire.json"));
 let failed = false;
 
+for (const marker of existsSync(pending) ? readdirSync(pending).sort() : []) {
+  failed = true;
+  console.log(`pending contract/pending/${marker}: every product must be finished, so no marker may remain`);
+}
+
 for (const list of readdirSync(lists).sort()) {
   const product = list.split(".")[0]!;
-  if (!contract || existsSync(join(root, "contract/pending", product))) {
+  if (!contract) {
     console.log(`pending ${list}`);
     continue;
   }

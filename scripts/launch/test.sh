@@ -34,7 +34,10 @@ native='{
   "crashed": {"value": {"crashed": false}},
   "analytics": {"value": {"id": "0123456789abcdef"}},
   "calls": {
-    "auth": {"firebase.auth.openSession": {"code": "core/invalid-argument"}},
+    "auth": {
+      "firebase.auth.openSession": {"code": "core/invalid-argument"},
+      "firebase.auth.verifyPhone": {"code": "auth/invalid-phone-number"}
+    },
     "perf": {"firebase.perf.startTrace": {"code": "core/unavailable"}}
   },
   "secure": {
@@ -44,16 +47,36 @@ native='{
     "gone": {"value": {"value": null}}
   },
   "stream": {"http": "opened 204", "socket": "opened 101"},
-  "files": {"gap": {"code": "ERR"}, "size": {"value": 5}, "read": {"value": [2, 3, 4]}}
+  "files": {"gap": {"code": "ERR"}, "size": {"value": 5}, "read": {"value": [2, 3, 4]}},
+  "authNative": {
+    "features": ["auth-ui", "phone-auth", "secure-store", "session"],
+    "unclaimed": {"code": "auth/missing-url-scheme"},
+    "cancelled": {"code": "core/cancelled"},
+    "replaced": {"first": {"code": "core/cancelled"}, "second": {"code": "core/cancelled"}},
+    "persistence": {
+      "set": {"value": "stored"},
+      "get": {"value": "kept"},
+      "removed": {"value": "removed"},
+      "gone": {"value": null},
+      "memoryOnly": false
+    }
+  }
 }'
 native=$(jq '.calls.messaging = ([range(100) | {key: "firebase.messaging.call\(.)", value: {value: {}}}] | from_entries)' <<< "$native")
 stub=$(jq '.os = "linux" | .available = false | .configured = false | .capabilities.products = []
   | .calls.messaging[] = {code: "core/unavailable"}
   | (.beforeConfigure, .configureIncomplete, .configure, .configureAgain, .configureOther, .native, .fid,
-    .permission, .crashed, .analytics, .secure[]) = {code: "core/unavailable"}' <<< "$native")
+    .permission, .crashed, .analytics, .secure[]) = {code: "core/unavailable"}
+  | .authNative.persistence.memoryOnly = true' <<< "$native")
+macos=$(jq '.os = "macos" | .capabilities.products = ["analytics", "crashlytics"] | .native.value.products = .capabilities.products
+  | .calls.messaging[] = {code: "core/unavailable"} | (.fid, .permission, .secure[]) = {code: "core/unavailable"}' <<< "$native")
 verify() {
   jq "$1" <<< "$native" > "$work/native.json"
   "$here/verify.sh" "$work/native.json" native
+}
+verify_macos() {
+  jq "$1" <<< "$macos" > "$work/macos.json"
+  "$here/verify.sh" "$work/macos.json" macos
 }
 verify_stub() {
   jq "$1" <<< "$stub" > "$work/stub.json"
@@ -61,6 +84,16 @@ verify_stub() {
 }
 expect pass "a complete native result" verify .
 expect pass "a complete stub result" verify_stub .
+expect pass "a complete macOS result" verify_macos .
+expect fail "a macOS app that lists a product with no macOS SDK" verify_macos '.capabilities.products += ["perf"] | .native.value.products += ["perf"]'
+expect fail "a macOS app that lists installations without an id" verify_macos '.capabilities.products += ["installations"] | .native.value.products += ["installations"]'
+expect fail "a macOS app without Crashlytics" verify_macos '.capabilities.products = ["analytics"] | .native.value.products = ["analytics"]'
+expect fail "a result without the auth probe" verify 'del(.authNative)'
+expect fail "an auth session that hangs" verify '.authNative.cancelled = {code: "probe/hung"}'
+expect fail "an auth call that answers no code" verify '.authNative.replaced.second = {code: "TypeError: x"}'
+expect fail "a scheme the app does not claim that opens" verify '.authNative.unclaimed = {value: {}}'
+expect fail "a keyring that loses the session" verify '.authNative.persistence.get = {value: null}'
+expect fail "a keyring on a machine that has none for auth" verify_stub '.authNative.persistence.memoryOnly = false'
 expect fail "a stub that answers a call" verify_stub '.calls.messaging[] = {value: {}}'
 expect fail "a keyring on a machine that has none" verify_stub '.secure.get = {value: {value: "kept"}}'
 expect fail "a secure store that hangs" verify_stub '.secure.get = {code: "core/timeout"}'

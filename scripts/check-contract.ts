@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const WITHOUT_WIRE_CALLS = ["core", "monitor"];
@@ -19,18 +19,20 @@ function run(...command: string[]): void {
 
 run("bun", "contract/generate.ts", "--check");
 
+if (existsSync(at("contract/pending"))) {
+  for (const marker of readdirSync(at("contract/pending")).sort()) {
+    failures.push(`contract/pending/${marker} remains; every product must be finished`);
+  }
+}
+
 const { exports } = JSON.parse(readFileSync(at("nsh.json"), "utf8")) as { exports: Record<string, string> };
 for (const entry of Object.keys(exports)) {
   const product = entry.split("/")[1];
   if (product === undefined || WITHOUT_WIRE_CALLS.includes(product)) continue;
-  if (existsSync(at("contract/pending", product))) {
-    console.log(`pending ${product}`);
-    continue;
-  }
   const specs = [`examples/tsx-app/tests/contract/${product}.test.tsx`];
   if (existsSync(at("crates", `nsh-firebase-${product}`))) specs.push(`crates/nsh-firebase-${product}/tests/wire.rs`);
   const missing = specs.filter((spec) => !existsSync(at(spec)));
-  if (missing.length > 0) failures.push(`${product} is not pending and has no ${missing.join(" or ")}`);
+  if (missing.length > 0) failures.push(`${product} has no ${missing.join(" or ")}`);
   else console.log(`ok ${product}`);
 }
 

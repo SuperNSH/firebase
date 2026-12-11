@@ -38,10 +38,15 @@ test("parity fails on an exclusion without a reason", () => {
   expect(check("check-parity.ts", { ...parity, "docs/status/auth.md": status }).exitCode).toBe(1);
 });
 
-test("parity reports a pending product without failing", () => {
-  const { exitCode, output } = check("check-parity.ts", { ...parity, "contract/pending/auth": "" });
-  expect(exitCode).toBe(0);
-  expect(output).toContain("pending auth.rnfirebase.txt");
+test("parity fails while a pending marker remains", () => {
+  const status = "| `signIn` | done | |\n| `signOut` | excluded | no such service |\n";
+  const { exitCode, output } = check("check-parity.ts", {
+    ...parity,
+    "docs/status/auth.md": status,
+    "contract/pending/auth": "",
+  });
+  expect(exitCode).toBe(1);
+  expect(output).toContain("pending contract/pending/auth");
 });
 
 test("parity waits for the contract", () => {
@@ -72,13 +77,20 @@ test("the Linux checks that ci.yml calls run on every branch push", async () => 
 const contract = {
   "contract/wire.json": "[]",
   "contract/generate.ts": "process.exit(0);",
-  "contract/pending/auth": "",
   "crates/nsh-firebase-auth/Cargo.toml": "",
+  "crates/nsh-firebase-auth/tests/wire.rs": "",
+  "examples/tsx-app/tests/contract/auth.test.tsx": "",
   "nsh.json": JSON.stringify({ exports: { "nsh-firebase": "a", "nsh-firebase/core": "b", "nsh-firebase/auth": "c" } }),
 };
 
-test("the contract check passes while its products are pending", () => {
+test("the contract check passes when every product has its specs", () => {
   expect(check("check-contract.ts", contract).exitCode).toBe(0);
+});
+
+test("the contract check fails while a pending marker remains", () => {
+  const { exitCode, output } = check("check-contract.ts", { ...contract, "contract/pending/auth": "" });
+  expect(exitCode).toBe(1);
+  expect(output).toContain("contract/pending/auth");
 });
 
 test("the contract check fails when the generated files drift", () => {
@@ -91,7 +103,7 @@ test("the contract check fails when the generator is gone", () => {
 });
 
 test("the contract check fails when a finished product has no specs", () => {
-  const { "contract/pending/auth": _, ...rest } = contract;
+  const { "crates/nsh-firebase-auth/tests/wire.rs": _, ...rest } = contract;
   const { exitCode, output } = check("check-contract.ts", rest);
   expect(exitCode).toBe(1);
   expect(output).toContain("crates/nsh-firebase-auth/tests/wire.rs");

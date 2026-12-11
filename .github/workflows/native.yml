@@ -235,6 +235,56 @@ jobs:
             ${{ runner.temp }}/android.*
             ${{ runner.temp }}/bare.*
 
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: xcodebuild -version
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: aarch64-apple-darwin
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-macos-sdk
+          cache-key-prefix: kache-native-macos-sdk
+          pr-comment: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: native/ios/NshFirebase/.build/apple/packages
+          key: spm-native-${{ hashFiles('native/ios/NshFirebase/Package.resolved') }}
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build the Firebase archives
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple"
+          time scripts/native/build-apple.sh aarch64-apple-darwin
+      - name: Package the app with the SDKs
+        working-directory: examples/native-app
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple"
+          time nsh package App.tsx --target macos --out "$RUNNER_TEMP/native"
+          find "$RUNNER_TEMP/native" -maxdepth 3
+      - name: Launch the app with the SDKs
+        run: |
+          app=$(find "$RUNNER_TEMP/native" -path '*/Contents/MacOS/*' -type f)
+          scripts/launch/desktop.sh "$app" "$RUNNER_TEMP/run.log" "$RUNNER_TEMP/run.json" "$HOME/Library/Application Support/$APP_ID/logs/app.log"
+          scripts/launch/verify.sh "$RUNNER_TEMP/run.json" macos
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: native-macos-sdk
+          path: |
+            ${{ runner.temp }}/run.*
+
   desktop:
     name: ${{ matrix.target }}
     runs-on: ${{ matrix.os }}
