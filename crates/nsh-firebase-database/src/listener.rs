@@ -8,13 +8,14 @@ use std::time::Duration;
 
 use nsh_core::element::{EngineId, engine_id};
 use nsh_core::platform::HttpRequest;
-use nsh_core::prelude::spawn;
+use nsh_core::prelude::{Owner, set_timeout, spawn};
 use serde_json::Value as JsonValue;
 
 use crate::sse::{FrameParser, SseEvent, apply_event};
 
 const QUIET_CHECK_MS: u64 = 25_000;
 const QUIET_CHECKS: u32 = 3;
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(3_600);
 const REVOKING_STATUSES: [u16; 4] = [400, 401, 403, 404];
 
 type RequestFactory = Arc<dyn Fn() -> HttpRequest + Send + Sync>;
@@ -64,7 +65,8 @@ pub struct EngineReconnect;
 
 impl ReconnectClock for EngineReconnect {
     fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) {
-        nsh_core::prelude::set_timeout(Duration::from_millis(delay_ms), fire);
+        // why: NSH cancels a timer with its component, and a listener lives until it is turned off.
+        Owner::detached().run(|| set_timeout(Duration::from_millis(delay_ms), fire));
     }
 }
 
@@ -163,6 +165,7 @@ enum Step {
 }
 
 enum StreamEvent {
+    RetryAfter(Duration),
     Head(u16),
     Data(Vec<u8>),
     Lost,
@@ -172,6 +175,7 @@ enum StreamEvent {
 struct Connection {
     over: AtomicBool,
     quiet_checks: AtomicU32,
+    retry_after: Mutex<Duration>,
     parser: Mutex<FrameParser>,
 }
 
@@ -181,6 +185,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Listening {
     fn submit(self: &Arc<Self>, step: Step) {
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
         if self.engine.is_some() {
             let mut inbox = lock(&self.inbox);
             if engine_id() != self.engine || !inbox.steps.is_empty() {
@@ -228,6 +235,9 @@ impl Listening {
                     return;
                 }
                 match event {
+                    StreamEvent::RetryAfter(wait) => {
+                        *lock(&connection.retry_after) = wait.min(MAX_RETRY_AFTER);
+                    }
                     StreamEvent::Head(status) => self.head(&connection, status),
                     StreamEvent::Data(chunk) => self.data(&connection, &chunk),
                     StreamEvent::Lost => self.lost(&connection),
@@ -323,9 +333,10 @@ impl Listening {
         let attempt = self.attempts.fetch_add(1, Ordering::SeqCst) + 1;
         *lock(&self.status) = ListenStatus::Reconnecting { attempt };
         self.report();
+        let asked_ms = lock(&connection.retry_after).as_millis() as u64;
         let listening = Arc::clone(self);
         self.clock.after(
-            self.policy.delay_ms(attempt),
+            self.policy.delay_ms(attempt).max(asked_ms),
             Box::new(move || listening.submit(Step::Connect)),
         );
     }
@@ -383,7 +394,8 @@ pub fn start_listen(
     });
     if listening.engine.is_some() {
         let pump = Arc::clone(&listening);
-        spawn(poll_fn(move |cx| pump.drain(cx)));
+        // why: NSH cancels a task with its component, and a listener lives until it is turned off.
+        Owner::detached().run(|| spawn(poll_fn(move |cx| pump.drain(cx))));
     }
     listening.submit(Step::Connect);
     ListenHandle { listening }
@@ -402,6 +414,10 @@ impl Sink {
 }
 
 impl StreamSink for Sink {
+    fn retry_after(&self, wait: Duration) {
+        self.submit(StreamEvent::RetryAfter(wait));
+    }
+
     fn head(&self, status: u16) {
         self.submit(StreamEvent::Head(status));
     }
