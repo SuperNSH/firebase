@@ -217,7 +217,7 @@ jobs:
           api-level: 33
           target: google_apis
           arch: x86_64
-          boot-timeout: 1200
+          emulator-boot-timeout: 1200
           disable-animations: true
           script: |
             scripts/launch/android.sh "$(find "$RUNNER_TEMP/out" -name '*.apk')" "$APP_ID" "$RUNNER_TEMP/android.log" "$RUNNER_TEMP/android.json"
