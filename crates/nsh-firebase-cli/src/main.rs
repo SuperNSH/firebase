@@ -6,6 +6,7 @@ mod config;
 mod download;
 mod features;
 mod flags;
+mod kotlin;
 mod setup;
 mod symbols;
 mod web;

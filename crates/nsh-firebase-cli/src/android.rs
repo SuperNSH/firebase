@@ -8,7 +8,7 @@ use std::{
 use anyhow::{Context, Result};
 use nsh_native_deps::maven::{self, Coordinate, Repositories, Target};
 
-use crate::{features, flags::Resource};
+use crate::{features, flags::Resource, kotlin};
 
 const CONFIG: &str = "android/res/values/nsh_firebase.xml";
 const FLAGS: &str = "android/res/values/nsh_firebase_flags.xml";
@@ -105,6 +105,15 @@ impl Vendored {
             .collect()
     }
 
+    fn strip_kotlin_modules(&self) -> Result<()> {
+        self.record
+            .resolved
+            .iter()
+            .map(|file| self.target.dir().join(&file.path))
+            .filter(|path| path.is_file())
+            .try_for_each(|path| kotlin::strip_modules(&path))
+    }
+
     fn unwanted(&self, wanted: &[&str]) -> bool {
         self.record
             .libraries
@@ -116,6 +125,7 @@ impl Vendored {
 pub(crate) fn vendor(app: &Path, wanted: &[&str], repositories: &[String]) -> Result<()> {
     let vendored = Vendored::of(app)?;
     if vendored.missing(wanted).is_empty() && !vendored.unwanted(wanted) {
+        vendored.strip_kotlin_modules()?;
         println!("The Android libraries are up to date");
         return Ok(());
     }
@@ -141,6 +151,7 @@ pub(crate) fn vendor(app: &Path, wanted: &[&str], repositories: &[String]) -> Re
     let mut source = Repositories::new(&urls)?;
     let summary = maven::vendor(&vendored.target, &mut source, &coordinates, recorded)
         .context("vendor the Android libraries")?;
+    Vendored::of(app)?.strip_kotlin_modules()?;
     for warning in &summary.warnings {
         eprintln!("warning: {warning}");
     }

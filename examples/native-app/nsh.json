@@ -7,6 +7,22 @@
   "schemes": [
     "nshfb-native"
   ],
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "*"
+      ]
+    },
+    "notifications": true,
+    "fs": {
+      "read": [
+        "${dataDir}"
+      ],
+      "write": [
+        "${dataDir}"
+      ]
+    }
+  },
   "dependencies": {
     "nsh-firebase": {
       "path": "../../tsx"

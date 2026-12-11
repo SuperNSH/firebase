@@ -1,11 +1,13 @@
 use std::{
     fs,
+    io::{Cursor, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output},
 };
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use zip::{ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 const XML: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -307,6 +309,36 @@ fn setup_vendors_the_android_libraries_once() {
     let again = project.setup(&["--repository", "file:///nowhere"]);
     succeeded(&again);
     assert!(said(&again).contains("up to date"), "{}", said(&again));
+}
+
+#[test]
+fn setup_strips_the_kotlin_modules_of_the_android_libraries() {
+    let project = Project::default_app();
+    let repository = project.repository();
+    let mut jar = ZipWriter::new(Cursor::new(Vec::new()));
+    for name in ["a/B.class", "META-INF/shared.kotlin_module"] {
+        jar.start_file(name, SimpleFileOptions::default()).unwrap();
+        jar.write_all(name.as_bytes()).unwrap();
+    }
+    let jar = jar.finish().unwrap().into_inner();
+    let mut aar = ZipWriter::new(Cursor::new(Vec::new()));
+    aar.start_file("classes.jar", SimpleFileOptions::default())
+        .unwrap();
+    aar.write_all(&jar).unwrap();
+    let aar = aar.finish().unwrap().into_inner();
+    let published =
+        "maven/com/google/firebase/firebase-messaging/26.0.1/firebase-messaging-26.0.1.aar";
+    fs::write(project.path(published), aar).unwrap();
+    succeeded(&project.setup(&["--repository", &repository]));
+    let vendored = "app/android/maven/com.google.firebase/firebase-messaging-26.0.1.aar";
+    let mut aar = ZipArchive::new(fs::File::open(project.path(vendored)).unwrap()).unwrap();
+    let mut jar = Vec::new();
+    aar.by_name("classes.jar")
+        .unwrap()
+        .read_to_end(&mut jar)
+        .unwrap();
+    let jar = ZipArchive::new(Cursor::new(jar)).unwrap();
+    assert_eq!(jar.len(), 1);
 }
 
 #[test]
