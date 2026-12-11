@@ -2,9 +2,12 @@ use std::collections::BTreeMap;
 
 use serde_json::Value as JsonValue;
 
-use nsh_firebase_core::FirebaseOptions;
+use nsh_firebase_core::{FirebaseError, FirebaseOptions, FirebaseService};
+
+use crate::paths::last_component;
 
 pub const CHUNK_SIZE: usize = 256 * 1024;
+pub const MAX_CHUNK_SIZE: usize = 16 * 1024 * 1024;
 
 pub const CANCELED: &str = "storage/canceled";
 pub const UNKNOWN: &str = "storage/unknown";
@@ -15,7 +18,15 @@ pub const UNAUTHORIZED: &str = "storage/unauthorized";
 pub const RETRY_LIMIT_EXCEEDED: &str = "storage/retry-limit-exceeded";
 pub const NO_DOWNLOAD_TOKEN: &str = "storage/no-download-token";
 pub const NO_DEFAULT_BUCKET: &str = "storage/no-default-bucket";
-pub const SERVER_FILE_WRONG_SIZE: &str = "storage/server-wrong-file-size";
+pub const SERVER_FILE_WRONG_SIZE: &str = "storage/server-file-wrong-size";
+pub const BUCKET_NOT_FOUND: &str = "storage/bucket-not-found";
+pub const PROJECT_NOT_FOUND: &str = "storage/project-not-found";
+pub const UNAUTHORIZED_APP: &str = "storage/unauthorized-app";
+pub const INVALID_CHECKSUM: &str = "storage/invalid-checksum";
+pub const INVALID_URL: &str = "storage/invalid-url";
+pub const INVALID_ARGUMENT: &str = "storage/invalid-argument";
+pub const CANNOT_SLICE_BLOB: &str = "storage/cannot-slice-blob";
+pub const FILE_NOT_FOUND: &str = "storage/file-not-found";
 
 pub fn encode_component(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -39,20 +50,14 @@ pub fn encode_component(text: &str) -> String {
     out
 }
 
-pub fn origin(options: &FirebaseOptions) -> Result<String, nsh_firebase_core::FirebaseError> {
-    if let Some(endpoint) = &options.emulator.storage {
-        return Ok(endpoint.base_url());
+pub fn origin(options: &FirebaseOptions) -> Result<String, FirebaseError> {
+    if options.emulator.storage.is_none() && options.storage_bucket.is_none() {
+        return Err(FirebaseError::new(
+            NO_DEFAULT_BUCKET,
+            "FirebaseOptions.storageBucket is empty",
+        ));
     }
-    options
-        .storage_bucket
-        .as_ref()
-        .map(|_| "https://firebasestorage.googleapis.com".to_owned())
-        .ok_or_else(|| {
-            nsh_firebase_core::FirebaseError::new(
-                NO_DEFAULT_BUCKET,
-                "FirebaseOptions.storageBucket is empty",
-            )
-        })
+    Ok(options.service_url(FirebaseService::Storage, ""))
 }
 
 pub fn objects_base(origin: &str, bucket: &str) -> String {
@@ -67,8 +72,27 @@ pub fn start_url(objects_base: &str, path: &str) -> String {
     format!("{}?name={}", objects_base, encode_component(path))
 }
 
-fn last_component(path: &str) -> String {
-    path.rsplit('/').next().unwrap_or(path).to_owned()
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataField {
+    CacheControl,
+    ContentDisposition,
+    ContentEncoding,
+    ContentLanguage,
+    ContentType,
+    CustomMetadata,
+}
+
+impl MetadataField {
+    fn key(self) -> &'static str {
+        match self {
+            Self::CacheControl => "cacheControl",
+            Self::ContentDisposition => "contentDisposition",
+            Self::ContentEncoding => "contentEncoding",
+            Self::ContentLanguage => "contentLanguage",
+            Self::ContentType => "contentType",
+            Self::CustomMetadata => "metadata",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -106,6 +130,15 @@ impl ObjectMetadata {
         ))
     }
 
+    pub(crate) fn named(bucket: &str, full_path: &str) -> ObjectMetadata {
+        ObjectMetadata {
+            bucket: Some(bucket.to_owned()),
+            name: last_component(full_path).to_owned(),
+            full_path: full_path.to_owned(),
+            ..ObjectMetadata::default()
+        }
+    }
+
     pub fn parse(json: &JsonValue) -> ObjectMetadata {
         let string = |key: &str| json.get(key).and_then(JsonValue::as_str).map(str::to_owned);
         let full_path = string("name").unwrap_or_default();
@@ -127,7 +160,7 @@ impl ObjectMetadata {
             bucket: string("bucket"),
             generation: string("generation"),
             metageneration: string("metageneration"),
-            name: last_component(&full_path),
+            name: last_component(&full_path).to_owned(),
             full_path,
             size,
             time_created: string("timeCreated"),
@@ -153,9 +186,23 @@ pub struct SettableMetadata {
     pub content_type: Option<String>,
     pub md5_hash: Option<String>,
     pub custom_metadata: Option<BTreeMap<String, String>>,
+    pub cleared: Vec<MetadataField>,
 }
 
 impl SettableMetadata {
+    pub(crate) fn described(&self, bucket: &str, full_path: &str) -> ObjectMetadata {
+        ObjectMetadata {
+            cache_control: self.cache_control.clone(),
+            content_disposition: self.content_disposition.clone(),
+            content_encoding: self.content_encoding.clone(),
+            content_language: self.content_language.clone(),
+            content_type: self.content_type.clone(),
+            md5_hash: self.md5_hash.clone(),
+            custom_metadata: self.custom_metadata.clone(),
+            ..ObjectMetadata::named(bucket, full_path)
+        }
+    }
+
     pub fn resource(&self) -> JsonValue {
         let mut resource = serde_json::Map::new();
         let mut put = |key: &str, value: &Option<String>| {
@@ -179,6 +226,9 @@ impl SettableMetadata {
                         .collect(),
                 ),
             );
+        }
+        for field in &self.cleared {
+            resource.insert(field.key().to_owned(), JsonValue::Null);
         }
         JsonValue::Object(resource)
     }
@@ -224,6 +274,51 @@ impl ListResult {
                 .map(str::to_owned),
         }
     }
+}
+
+fn server_message(body: &str) -> String {
+    let document: JsonValue = serde_json::from_str(body).unwrap_or_default();
+    let error = &document["error"];
+    error
+        .as_str()
+        .or_else(|| error["message"].as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+fn status_code(status: u16, message: &str) -> &'static str {
+    let message = message.to_lowercase();
+    let names = |word: &str| {
+        message
+            .split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '_')
+            .any(|part| part == word)
+    };
+    let about_checksum = ["md5", "checksum", "crc32c"]
+        .iter()
+        .any(|word| message.contains(word));
+    match status {
+        400 if about_checksum => INVALID_CHECKSUM,
+        401 if message.contains("app check") => UNAUTHORIZED_APP,
+        401 => UNAUTHENTICATED,
+        402 => QUOTA_EXCEEDED,
+        403 => UNAUTHORIZED,
+        404 if names("bucket") => BUCKET_NOT_FOUND,
+        404 if names("project") => PROJECT_NOT_FOUND,
+        404 => OBJECT_NOT_FOUND,
+        409 => INVALID_CHECKSUM,
+        _ => UNKNOWN,
+    }
+}
+
+pub fn map_status_error(status: u16, path: &str, body: &str) -> FirebaseError {
+    let detail = server_message(body);
+    let code = status_code(status, &detail);
+    let message = if detail.is_empty() {
+        format!("{status} on {path}")
+    } else {
+        format!("{status} on {path}: {detail}")
+    };
+    FirebaseError::new(code, message)
 }
 
 #[cfg(test)]
@@ -340,5 +435,31 @@ mod tests {
 
         let empty = ListResult::parse(&json!({ "prefixes": [] }));
         assert_eq!(empty, ListResult::default());
+    }
+
+    #[test]
+    fn status_errors_map_like_the_sdk() {
+        let error = map_status_error(404, "a/b.txt", "");
+        assert_eq!(error.code, OBJECT_NOT_FOUND);
+        assert_eq!(error.message, "404 on a/b.txt");
+        assert_eq!(map_status_error(403, "x", "").code, UNAUTHORIZED);
+        assert_eq!(map_status_error(401, "x", "").code, UNAUTHENTICATED);
+        assert_eq!(map_status_error(402, "x", "").code, QUOTA_EXCEEDED);
+        let server_said = map_status_error(500, "x", "{\"error\":\"boom\"}");
+        assert_eq!(server_said.code, UNKNOWN);
+        assert!(server_said.message.contains("boom"));
+    }
+
+    #[test]
+    fn a_cleared_field_is_sent_as_null() {
+        let metadata = SettableMetadata {
+            content_type: Some("text/plain".to_owned()),
+            cleared: vec![MetadataField::CacheControl, MetadataField::CustomMetadata],
+            ..SettableMetadata::default()
+        };
+        assert_eq!(
+            metadata.resource(),
+            json!({"contentType": "text/plain", "cacheControl": null, "metadata": null})
+        );
     }
 }

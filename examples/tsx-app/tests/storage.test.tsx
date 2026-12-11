@@ -43,6 +43,7 @@ function uploadRoutes(state: UploadState): Record<string, (request: StubRequest)
           body: "",
         };
       }
+      if (command === "cancel") return { status: 200, body: "" };
       const offset = Number(header(request, "X-Goog-Upload-Offset"));
       if (state.failAt === offset) {
         state.failAt = null;
@@ -84,7 +85,7 @@ async function waitForProgress(app: App, suffix: string): Promise<void> {
 }
 
 describe("storage", () => {
-  test("uploads in 256 KiB slices with progress", async () => {
+  test("uploads in slices that double from 256 KiB, with progress", async () => {
     const state: UploadState = { received: 0, uploads: [], failAt: null, delay: 0, denyFinalize: false };
     const app: App = await open(ENTRY, { clock: {}, network: uploadRoutes(state) });
     await app.press("id:st-upload");
@@ -92,7 +93,7 @@ describe("storage", () => {
     await app.waitFor("text:st: finished ok st/big.bin size=600000");
 
     const requests = app.requests();
-    expect(requests.length).toBe(5);
+    expect(requests.length).toBe(4);
     const start = requests[0];
     expect(start.method).toBe("POST");
     expect(start.url).toBe(START_URL);
@@ -108,12 +109,7 @@ describe("storage", () => {
     expect(header(requests[1], "X-Goog-Upload-Command")).toBe("query");
     expect(state.uploads).toEqual([
       { command: "upload", length: 256 * 1024, offset: 0 },
-      { command: "upload", length: 256 * 1024, offset: 256 * 1024 },
-      {
-        command: "upload, finalize",
-        length: 600000 - 2 * 256 * 1024,
-        offset: 2 * 256 * 1024,
-      },
+      { command: "upload, finalize", length: 600000 - 256 * 1024, offset: 256 * 1024 },
     ]);
     expect(state.received).toBe(600000);
   });
@@ -121,9 +117,10 @@ describe("storage", () => {
   test("an interrupted upload resumes from the saved session id", async () => {
     const state: UploadState = { received: 0, uploads: [], failAt: 256 * 1024, delay: 0, denyFinalize: false };
     const app: App = await open(ENTRY, { clock: {}, network: uploadRoutes(state) });
+    await app.press("id:st-no-retry");
     await app.press("id:st-upload");
     await waitForProgress(app, "262144/600000 error");
-    await app.waitFor("text:st: finished err core/network");
+    await app.waitFor("text:st: finished err storage/retry-limit-exceeded");
     expect(state.received).toBe(256 * 1024);
 
     state.failAt = null;
@@ -152,9 +149,9 @@ describe("storage", () => {
     const app: App = await open(ENTRY, { clock: {}, network: uploadRoutes(state) });
     await app.press("id:st-upload");
     await app.press("id:st-pause");
-    await waitForProgress(app, "262144/600000 paused");
+    await waitForProgress(app, "0/600000 paused");
     await app.wait(10000);
-    expect(progressEndsWith(app, "262144/600000 paused")).toBe(true);
+    expect(progressEndsWith(app, "0/600000 paused")).toBe(true);
     expect(state.received).toBe(256 * 1024);
 
     await app.press("id:st-resume");
@@ -174,7 +171,7 @@ describe("storage", () => {
     await app.press("id:st-upload");
     await waitForProgress(app, "0/600000 running");
     await app.press("id:st-cancel");
-    await waitForProgress(app, "262144/600000 error");
+    await waitForProgress(app, "0/600000 error");
     await app.waitFor("text:st: finished err storage/canceled");
     await app.wait(10000);
     expect(state.received).toBe(256 * 1024);
@@ -191,7 +188,7 @@ describe("storage", () => {
     };
     const app: App = await open(ENTRY, { clock: {}, network: uploadRoutes(state) });
     await app.press("id:st-upload");
-    await waitForProgress(app, "524288/600000 error");
+    await waitForProgress(app, "262144/600000 error");
     await app.waitFor("text:st: finished err storage/unauthorized");
   });
 

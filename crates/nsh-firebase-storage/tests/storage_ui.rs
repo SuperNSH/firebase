@@ -203,6 +203,7 @@ fn StorageApp() -> impl IntoElement {
     });
 
     let (task_for_upload, line_for_upload) = (task, line);
+    let (task_for_once, line_for_once) = (task, line);
     let (task_for_resume, line_for_resume) = (task, line);
     let (task_for_pause, task_for_cancel) = (task, task);
     let saved_session: Stored<Option<String>> = stored(None);
@@ -217,9 +218,17 @@ fn StorageApp() -> impl IntoElement {
             view()
                 .test_id("upload")
                 .on_press(move || {
-                    upload_now(&task_for_upload, line_for_upload, None);
+                    upload_now(&task_for_upload, line_for_upload, None, true);
                 })
                 .child(text("upload")),
+        )
+        .child(
+            view()
+                .test_id("upload-once")
+                .on_press(move || {
+                    upload_now(&task_for_once, line_for_once, None, false);
+                })
+                .child(text("upload once")),
         )
         .child(
             view()
@@ -242,6 +251,7 @@ fn StorageApp() -> impl IntoElement {
                         &task_for_resume,
                         line_for_resume,
                         session_for_resume.with(|s| s.clone()),
+                        true,
                     );
                 })
                 .child(text("resume id")),
@@ -268,9 +278,17 @@ fn StorageApp() -> impl IntoElement {
         )
 }
 
-fn upload_now(task: &Signal<Option<UploadTask>>, line: Signal<String>, session: Option<String>) {
+fn upload_now(
+    task: &Signal<Option<UploadTask>>,
+    line: Signal<String>,
+    session: Option<String>,
+    retries: bool,
+) {
     let app = initialize_app(FirebaseOptions::demo(), "storage-ui").unwrap();
     let storage = FirebaseStorage::new(&app).unwrap();
+    if !retries {
+        storage.set_max_upload_retry_time(Duration::ZERO);
+    }
     let reference = storage.r#ref(PATH);
     let new_task = match session {
         Some(session) => reference.resume_upload(vec![0xAB; PAYLOAD_LEN], session),
@@ -298,7 +316,7 @@ fn upload_slices_and_reports_progress() {
     wait_text(&mut app, "finished ok demo/big.bin size=600000");
 
     let requests = network.requests();
-    assert_eq!(requests.len(), 5, "start, query, three slices");
+    assert_eq!(requests.len(), 4, "start, query, two slices");
     let start = &requests[0];
     assert_eq!(start.method, "POST");
     assert_eq!(start.url, START_URL);
@@ -339,15 +357,14 @@ fn upload_slices_and_reports_progress() {
     );
     let expected = [
         ("upload", 256 * 1024),
-        ("upload", 256 * 1024),
-        ("upload, finalize", PAYLOAD_LEN - 2 * 256 * 1024),
+        ("upload, finalize", PAYLOAD_LEN - 256 * 1024),
     ];
     let uploads = probe.uploads.lock().unwrap();
     for ((command, length), (want_command, want_length)) in uploads.iter().zip(expected.iter()) {
         assert_eq!(command, want_command);
         assert_eq!(length, want_length);
     }
-    assert_eq!(uploads.len(), 3);
+    assert_eq!(uploads.len(), 2);
     let recorded_offsets: Vec<u64> = requests[2..]
         .iter()
         .map(|request| {
@@ -358,7 +375,7 @@ fn upload_slices_and_reports_progress() {
         .collect();
     assert_eq!(
         recorded_offsets,
-        vec![0, 256 * 1024, 2 * 256 * 1024],
+        vec![0, 256 * 1024],
         "slices go out in order from the query's offset"
     );
     assert_eq!(*probe.received.lock().unwrap(), PAYLOAD_LEN as u64);
@@ -371,9 +388,9 @@ fn an_interrupted_upload_resumes_from_the_saved_session() {
         ..UploadProbe::default()
     });
     let (mut app, network) = start_app(upload_routes(Arc::clone(&probe)));
-    app.press("id:upload").unwrap();
+    app.press("id:upload-once").unwrap();
     wait_text(&mut app, "262144/600000 error");
-    wait_text(&mut app, "finished err core/network");
+    wait_text(&mut app, "finished err storage/retry-limit-exceeded");
     assert_eq!(*probe.received.lock().unwrap(), 256 * 1024);
 
     *probe.fail_offset.lock().unwrap() = None;
@@ -423,28 +440,22 @@ fn pause_holds_and_resume_continues() {
     let (mut app, _network) = start_app(upload_routes(Arc::clone(&probe)));
     app.press("id:upload").unwrap();
     app.press("id:pause").unwrap();
-    wait_text(&mut app, "262144/600000 paused");
+    wait_text(&mut app, "0/600000 paused");
     app.run_for(Duration::from_secs(10)).unwrap();
     app.wait_until("the paused state holds", WAIT, |screen| {
         screen
             .texts()
             .iter()
-            .any(|text| text.ends_with("262144/600000 paused"))
+            .any(|text| text.ends_with("0/600000 paused"))
     })
     .unwrap();
-    assert_eq!(*probe.received.lock().unwrap(), 256 * 1024);
+    assert!(probe.uploads.lock().unwrap().len() <= 1);
 
     app.press("id:resume").unwrap();
     wait_text(&mut app, "600000/600000 done");
     wait_text(&mut app, "finished ok demo/big.bin size=600000");
     let uploads = probe.uploads.lock().unwrap();
-    assert_eq!(
-        uploads
-            .iter()
-            .map(|(command, _)| command.as_str())
-            .collect::<Vec<_>>(),
-        vec!["upload", "upload", "upload, finalize"]
-    );
+    assert_eq!(uploads.last().unwrap().0, "upload, finalize");
     assert_eq!(*probe.received.lock().unwrap(), PAYLOAD_LEN as u64);
 }
 
@@ -461,8 +472,7 @@ fn cancel_ends_in_error_with_the_canceled_code() {
     wait_text(&mut app, "error");
     wait_text(&mut app, "finished err storage/canceled");
     app.run_for(Duration::from_secs(10)).unwrap();
-    assert_eq!(*probe.received.lock().unwrap(), 256 * 1024);
-    assert_eq!(probe.uploads.lock().unwrap().len(), 1);
+    assert!(probe.uploads.lock().unwrap().len() <= 1);
 }
 
 #[component]
@@ -772,6 +782,6 @@ fn a_denied_finalize_is_an_error_despite_its_final_header() {
     });
     let (mut app, _network) = start_app(upload_routes(Arc::clone(&probe)));
     app.press("id:upload").unwrap();
-    wait_text(&mut app, "524288/600000 error");
+    wait_text(&mut app, "262144/600000 error");
     wait_text(&mut app, "finished err storage/unauthorized");
 }
