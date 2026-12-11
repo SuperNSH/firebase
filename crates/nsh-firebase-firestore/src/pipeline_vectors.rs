@@ -41,7 +41,9 @@ fn memory_firestore(name: &str) -> Firestore {
         persistence: Some(false),
         ..FirestoreSettings::default()
     };
-    initialize_firestore(&app(), &settings, Some(name)).unwrap()
+    let named =
+        initialize_app(FirebaseOptions::demo(), &format!("firestore-advanced-{name}")).unwrap();
+    initialize_firestore(&named, &settings, None).unwrap()
 }
 
 fn vectors(name: &str) -> JsonValue {
