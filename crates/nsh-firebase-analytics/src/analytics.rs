@@ -67,6 +67,9 @@ impl FirebaseAnalytics {
 
     async fn pure(&self) -> Option<&Analytics> {
         let client = self.pure.as_ref()?;
+        if !client.prefers_native() {
+            return Some(client);
+        }
         let supported = is_native_supported(LOG_EVENT).await;
         let listed = default_host()
             .capabilities()

@@ -13,7 +13,8 @@ instrumentation toggles exist only in the SDK, so they reject
 `core/unavailable` without it.
 
 `measureFetch` (TSX) and `measured_send` (Rust) time each request as an HTTP
-metric. They do nothing on iOS, where the SDK already measures NSH's requests.
+metric, up to the response headers in TSX and to the end of the body in Rust.
+They do nothing on iOS, where the SDK already measures NSH's requests.
 
 ## Parity
 

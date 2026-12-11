@@ -11,10 +11,10 @@ rejects `core/unavailable`.
 On Linux, Windows, macOS and the web, pass a `transport`, `mp` (Measurement
 Protocol) or `collector` config in TSX, or build an `Analytics` client in Rust
 and register it with `initialize_analytics`. Events then go to a queue that
-sends in batches. The Firebase SDK wins over an `mp` config in TSX, and over
-any registered client in Rust, when a native module or a protocol 2 host lists
-analytics. Set `forcePure` in TSX to keep the Measurement Protocol, or call the
-Rust `Analytics` client directly.
+sends in batches. The Firebase SDK wins over the Measurement Protocol when a
+native module or a protocol 2 host lists analytics, unless `forcePure` (TSX) or
+`force_pure` (Rust) is set. A `transport` or a `collector` always keeps its
+events.
 
 ## The queue
 

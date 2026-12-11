@@ -158,6 +158,7 @@ impl Consent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnalyticsConfig {
+    pub force_pure: bool,
     pub flush_interval_ms: u64,
     pub max_batch_size: usize,
     pub max_queue_size: usize,
@@ -169,6 +170,7 @@ pub struct AnalyticsConfig {
 impl Default for AnalyticsConfig {
     fn default() -> Self {
         Self {
+            force_pure: false,
             flush_interval_ms: 10_000,
             max_batch_size: 20,
             max_queue_size: 500,

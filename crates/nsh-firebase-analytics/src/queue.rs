@@ -259,6 +259,7 @@ mod tests {
 
     fn config() -> AnalyticsConfig {
         AnalyticsConfig {
+            force_pure: false,
             flush_interval_ms: 10_000,
             max_batch_size: 3,
             max_queue_size: 6,

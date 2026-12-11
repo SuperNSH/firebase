@@ -111,6 +111,7 @@ impl Shared {
 #[derive(Clone)]
 pub struct Analytics {
     shared: Arc<Shared>,
+    prefers_native: bool,
 }
 
 impl Analytics {
@@ -177,6 +178,7 @@ impl Analytics {
                 sending: AtomicBool::new(false),
                 waiting: AtomicBool::new(false),
             }),
+            prefers_native: false,
         };
         analytics.follow_lifecycle();
         analytics.schedule();
@@ -198,15 +200,16 @@ impl Analytics {
         measurement_id: impl Into<String>,
         config: AnalyticsConfig,
     ) -> Result<Self, FirebaseError> {
-        Self::new(
-            app,
-            Arc::new(MeasurementProtocolTransport::new(
-                base_url,
-                api_secret,
-                measurement_id,
-            )),
-            config,
-        )
+        let prefers_native = !config.force_pure;
+        let transport = MeasurementProtocolTransport::new(base_url, api_secret, measurement_id);
+        Ok(Self {
+            prefers_native,
+            ..Self::new(app, Arc::new(transport), config)?
+        })
+    }
+
+    pub(crate) fn prefers_native(&self) -> bool {
+        self.prefers_native
     }
 
     pub fn recording(
