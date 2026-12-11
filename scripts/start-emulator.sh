@@ -31,5 +31,6 @@ for _ in $(seq 1 90); do
   sleep 1
 done
 
-echo "emulator suite did not answer within 90s; see emulator/emulator.log" >&2
+echo "emulator suite did not answer within 90s; the end of emulator/emulator.log:" >&2
+tail -40 emulator/emulator.log >&2
 exit 1

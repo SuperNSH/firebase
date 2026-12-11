@@ -5,7 +5,6 @@
     "storage": { "port": 19199 },
     "firestore": { "port": 18080 },
     "functions": { "port": 15001 },
-    "dataconnect": { "port": 19399 },
     "hub": { "port": 14400 },
     "ui": { "enabled": false }
   },
