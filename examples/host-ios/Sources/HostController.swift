@@ -66,13 +66,6 @@ final class HostController: UIViewController {
         let firebase = NshFirebase.shared
         firebase.onActivity = { [weak self] line in self?.log(line) }
         do {
-            guard
-                let plist = Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist")
-            else {
-                log("no GoogleService-Info.plist in the app bundle")
-                return
-            }
-            try firebase.configure(from: plist)
             firebase.registerHandlers(on: app)
             try app.grantCapabilities(
                 #"{ "network": { "hosts": ["127.0.0.1"] }, "host": ["firebase.*"] }"#)

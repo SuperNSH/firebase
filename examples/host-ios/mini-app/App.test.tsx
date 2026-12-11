@@ -6,10 +6,15 @@ const handlers = {
   "firebase.messaging.requestPermission": async () => ({ permission: "granted" }),
   "firebase.messaging.show": async () => ({ shown: true }),
   "firebase.analytics.logEvent": async () => null,
-  "firebase.analytics.logScreenView": async () => null,
+  "firebase.analytics.logScreenView": async ({ screenName }: { screenName?: string }) => {
+    if (!screenName) throw new Error("logScreenView needs a screenName");
+    return null;
+  },
   "firebase.perf.startTrace": async ({ name }: { name: string }) => ({ id: `trace-${name}` }),
   "firebase.perf.stopTrace": async () => null,
-  "firebase.perf.recordHttpMetric": async () => ({ recorded: true }),
+  "firebase.perf.recordHttpMetric": async ({ durationMs, status }: { durationMs?: number; status?: number }) => ({
+    recorded: durationMs !== undefined && status !== undefined,
+  }),
 };
 
 test("probes every facade handler and shows the answers", async () => {
