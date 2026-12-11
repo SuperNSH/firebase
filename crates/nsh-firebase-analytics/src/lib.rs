@@ -1,17 +1,27 @@
+mod analytics;
 pub mod client;
 pub mod clock;
+pub mod events;
 pub mod model;
+mod native;
+pub mod observer;
 pub mod queue;
+mod session;
 pub mod storage;
-mod sync;
 pub mod transport;
 pub mod validate;
 
+pub use nsh_firebase_core::SDK_VERSION;
+
 pub use crate::{
-    client::{Analytics, NativeAnalytics},
+    analytics::{FirebaseAnalytics, get_analytics, initialize_analytics, is_supported},
+    client::Analytics,
     clock::{Clock, ManualClock, SystemClock},
+    events::*,
     model::{AnalyticsConfig, AnalyticsEvent, Batch, Consent, ConsentStatus},
-    storage::{KeyValueStorage, MemoryStorage, ensure_client_id},
+    native::NativeAnalytics,
+    observer::FirebaseAnalyticsObserver,
+    storage::{EngineStorage, KeyValueStorage, MemoryStorage, ensure_client_id},
     transport::{
         CollectorTransport, InMemoryTransport, MeasurementProtocolTransport, Transport,
         collector_request, mp_collect_request, mp_collect_url,

@@ -6,16 +6,21 @@ use nsh_firebase_analytics::{
     Analytics, AnalyticsConfig, CollectorTransport, ManualClock, MemoryStorage,
 };
 use nsh_firebase_core::initialize_app;
-use nsh_testing::{Headless, StubNetwork, StubResponse};
+use nsh_testing::{Headless, MemoryStorage as MemoryEntries, StubNetwork, StubResponse};
 use serde_json::json;
 
 const COLLECTOR: &str = "http://127.0.0.1:18742";
 
 fn start(root: Root, network: StubNetwork) -> Headless {
+    start_with(root, Arc::new(network), MemoryEntries::new([]))
+}
+
+fn start_with(root: Root, network: Arc<StubNetwork>, storage: Arc<MemoryEntries>) -> Headless {
     let mut config = EngineConfig::new(root);
     config.clock =
         Clock::manual(std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000));
-    config.network = Some(Arc::new(network));
+    config.network = Some(network);
+    config.storage = Some(storage);
     Headless::start(config).unwrap()
 }
 
@@ -104,4 +109,50 @@ fn a_refused_collector_send_fails_with_the_events_still_queued() {
         .unwrap();
     app.press("id:log").unwrap();
     app.wait_for("text:pending 2").unwrap();
+}
+
+#[component]
+fn PersistentApp() -> impl IntoElement {
+    let app = initialize_app(nsh_firebase_core::FirebaseOptions::demo(), "persistent-ui").unwrap();
+    let analytics = Analytics::with_collector(&app, COLLECTOR, AnalyticsConfig::default()).unwrap();
+    view().flex_1().child(text("ready")).child(
+        view()
+            .test_id("log")
+            .on_press(move || analytics.log_event("collector_event", None).unwrap())
+            .child(text("log")),
+    )
+}
+
+fn collected(storage: &Arc<MemoryEntries>) -> serde_json::Value {
+    let network = Arc::new(StubNetwork::new([(
+        format!("POST {COLLECTOR}/collect"),
+        collector_response(),
+    )]));
+    let root = Root::of::<PersistentApp>();
+    let mut app = start_with(root, Arc::clone(&network), Arc::clone(storage));
+    app.wait_for("text:ready").unwrap();
+    app.press("id:log").unwrap();
+    assert!(network.requests().is_empty());
+    app.run_for(Duration::from_secs(11)).unwrap();
+    let requests = network.requests();
+    assert_eq!(
+        requests.len(),
+        1,
+        "the queue sends itself after the interval"
+    );
+    let nsh_core::platform::HttpBody::Bytes(body) = &requests[0].body else {
+        panic!("the collector request carries bytes");
+    };
+    serde_json::from_slice(body).unwrap()
+}
+
+#[test]
+fn the_collector_sees_one_client_id_across_restarts() {
+    let storage = MemoryEntries::new([]);
+    let first = collected(&storage);
+    let second = collected(&storage);
+    assert!(first["client_id"].as_str().is_some_and(|id| id.len() == 36));
+    assert_eq!(first["client_id"], second["client_id"]);
+    let other = collected(&MemoryEntries::new([]));
+    assert_ne!(first["client_id"], other["client_id"]);
 }

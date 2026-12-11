@@ -1,0 +1,359 @@
+{
+  "logAddPaymentInfo": {
+    "event": "add_payment_info",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5,
+      "coupon": "coupon",
+      "payment_type": "payment_type"
+    }
+  },
+  "logAddShippingInfo": {
+    "event": "add_shipping_info",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5,
+      "coupon": "coupon",
+      "shipping_tier": "shipping_tier"
+    }
+  },
+  "logAddToCart": {
+    "event": "add_to_cart",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5
+    }
+  },
+  "logAddToWishlist": {
+    "event": "add_to_wishlist",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5
+    }
+  },
+  "logAdImpression": {
+    "event": "ad_impression",
+    "params": {
+      "ad_platform": "ad_platform",
+      "ad_source": "ad_source",
+      "ad_format": "ad_format",
+      "ad_unit_name": "ad_unit_name",
+      "value": 1.5,
+      "currency": "currency"
+    }
+  },
+  "logBeginCheckout": {
+    "event": "begin_checkout",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5,
+      "coupon": "coupon"
+    }
+  },
+  "logCampaignDetails": {
+    "event": "campaign_details",
+    "params": {
+      "source": "source",
+      "medium": "medium",
+      "campaign": "campaign",
+      "term": "term",
+      "content": "content",
+      "aclid": "aclid",
+      "cp1": "cp1"
+    }
+  },
+  "logEarnVirtualCurrency": {
+    "event": "earn_virtual_currency",
+    "params": {
+      "virtual_currency_name": "virtual_currency_name",
+      "value": 1.5
+    }
+  },
+  "logGenerateLead": {
+    "event": "generate_lead",
+    "params": {
+      "currency": "currency",
+      "value": 1.5
+    }
+  },
+  "logJoinGroup": {
+    "event": "join_group",
+    "params": {
+      "group_id": "group_id"
+    }
+  },
+  "logLevelEnd": {
+    "event": "level_end",
+    "params": {
+      "level": 3,
+      "success": true
+    }
+  },
+  "logLevelStart": {
+    "event": "level_start",
+    "params": {
+      "level": 3
+    }
+  },
+  "logLevelUp": {
+    "event": "level_up",
+    "params": {
+      "level": 3,
+      "character": "character"
+    }
+  },
+  "logLogin": {
+    "event": "login",
+    "params": {
+      "method": "method"
+    }
+  },
+  "logPostScore": {
+    "event": "post_score",
+    "params": {
+      "score": 3,
+      "level": 3,
+      "character": "character"
+    }
+  },
+  "logPurchase": {
+    "event": "purchase",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5,
+      "coupon": "coupon",
+      "affiliation": "affiliation",
+      "shipping": 1.5,
+      "tax": 1.5,
+      "transaction_id": "transaction_id"
+    }
+  },
+  "logRefund": {
+    "event": "refund",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5,
+      "coupon": "coupon",
+      "affiliation": "affiliation",
+      "shipping": 1.5,
+      "tax": 1.5,
+      "transaction_id": "transaction_id"
+    }
+  },
+  "logRemoveFromCart": {
+    "event": "remove_from_cart",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5
+    }
+  },
+  "logSearch": {
+    "event": "search",
+    "params": {
+      "search_term": "search_term",
+      "number_of_nights": 3,
+      "number_of_rooms": 3,
+      "number_of_passengers": 3,
+      "origin": "origin",
+      "destination": "destination",
+      "start_date": "start_date",
+      "end_date": "end_date",
+      "travel_class": "travel_class"
+    }
+  },
+  "logSelectContent": {
+    "event": "select_content",
+    "params": {
+      "content_type": "content_type",
+      "item_id": "item_id"
+    }
+  },
+  "logSelectItem": {
+    "event": "select_item",
+    "params": {
+      "content_type": "content_type",
+      "item_list_id": "item_list_id",
+      "item_list_name": "item_list_name",
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ]
+    }
+  },
+  "logSelectPromotion": {
+    "event": "select_promotion",
+    "params": {
+      "creative_name": "creative_name",
+      "creative_slot": "creative_slot",
+      "location_id": "location_id",
+      "promotion_id": "promotion_id",
+      "promotion_name": "promotion_name",
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ]
+    }
+  },
+  "logSetCheckoutOption": {
+    "event": "set_checkout_option",
+    "params": {
+      "checkout_step": 3,
+      "checkout_option": "checkout_option"
+    }
+  },
+  "logShare": {
+    "event": "share",
+    "params": {
+      "content_type": "content_type",
+      "item_id": "item_id",
+      "method": "method"
+    }
+  },
+  "logSignUp": {
+    "event": "sign_up",
+    "params": {
+      "method": "method"
+    }
+  },
+  "logSpendVirtualCurrency": {
+    "event": "spend_virtual_currency",
+    "params": {
+      "item_name": "item_name",
+      "virtual_currency_name": "virtual_currency_name",
+      "value": 1.5
+    }
+  },
+  "logUnlockAchievement": {
+    "event": "unlock_achievement",
+    "params": {
+      "achievement_id": "achievement_id"
+    }
+  },
+  "logViewCart": {
+    "event": "view_cart",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5
+    }
+  },
+  "logViewItem": {
+    "event": "view_item",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "currency": "currency",
+      "value": 1.5
+    }
+  },
+  "logViewItemList": {
+    "event": "view_item_list",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "item_list_id": "item_list_id",
+      "item_list_name": "item_list_name"
+    }
+  },
+  "logViewPromotion": {
+    "event": "view_promotion",
+    "params": {
+      "items": [
+        {
+          "item_id": "sku-1",
+          "quantity": 2,
+          "price": 9.5
+        }
+      ],
+      "location_id": "location_id",
+      "creative_name": "creative_name",
+      "creative_slot": "creative_slot",
+      "promotion_id": "promotion_id",
+      "promotion_name": "promotion_name"
+    }
+  },
+  "logViewSearchResults": {
+    "event": "view_search_results",
+    "params": {
+      "search_term": "search_term"
+    }
+  }
+}

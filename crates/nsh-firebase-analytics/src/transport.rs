@@ -3,10 +3,9 @@ use std::pin::Pin;
 use std::sync::Mutex;
 
 use nsh_core::platform::HttpRequest;
-use nsh_firebase_core::{FirebaseError, error::NETWORK, join_url, send};
+use nsh_firebase_core::{FirebaseError, error::NETWORK, join_url, lock, send};
 
 use crate::model::Batch;
-use crate::sync::lock;
 
 pub trait Transport: Send + Sync {
     fn send<'a>(
@@ -176,6 +175,7 @@ mod tests {
             user_properties: json!({"difficulty": {"value": "hard"}}),
             non_personalized_ads: true,
             events: vec![AnalyticsEvent::new("level_up", json!({"level": 3}), 5_000)],
+            ..Batch::default()
         }
     }
 

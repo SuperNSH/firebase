@@ -286,3 +286,149 @@ fn validation_refuses_bad_names_params_and_properties() {
     let error = client.log_event("session_start", None).unwrap_err();
     assert_eq!(error.code, "core/invalid-argument");
 }
+
+fn restarted(
+    clock: &Arc<ManualClock>,
+    storage: &Arc<MemoryStorage>,
+) -> (Analytics, Arc<InMemoryTransport>) {
+    Analytics::recording(
+        &app(),
+        Arc::clone(clock) as Arc<dyn Clock>,
+        Arc::clone(storage) as Arc<dyn nsh_firebase_analytics::KeyValueStorage>,
+        config(),
+    )
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_restart_keeps_the_client_the_user_the_session_and_the_unsent_events() {
+    let (clock, storage) = (clock(), Arc::new(MemoryStorage::new()));
+    let (first, _) = restarted(&clock, &storage);
+    first.set_user_id(Some("user-7"));
+    first.set_user_property("plan", json!("pro")).unwrap();
+    first
+        .set_default_event_parameters(Some(json!({ "build": 7 })))
+        .unwrap();
+    first.log_event("before", None).unwrap();
+    let session = first.get_session_id();
+    assert!(session.is_some());
+    drop(first);
+
+    clock.advance(60_000);
+    let (second, transport) = restarted(&clock, &storage);
+    assert_eq!(second.pending(), 1);
+    assert_eq!(second.get_session_id(), session);
+    second.log_event("after", None).unwrap();
+    second.flush().await.unwrap();
+    let batch = &transport.batches()[0];
+    assert_eq!(batch.user_id.as_deref(), Some("user-7"));
+    assert_eq!(batch.user_properties, json!({ "plan": { "value": "pro" } }));
+    let names: Vec<&str> = batch
+        .events
+        .iter()
+        .map(|event| event.name.as_str())
+        .collect();
+    assert_eq!(names, ["before", "after"]);
+    assert!(batch.events.iter().all(|event| event.session_id == session));
+    assert_eq!(batch.events[1].params, json!({ "build": 7 }));
+
+    let (third, _) = restarted(&clock, &storage);
+    assert_eq!(third.pending(), 0, "a sent event is not sent again");
+}
+
+#[tokio::test]
+async fn collection_turned_off_stays_off_after_a_restart() {
+    let (clock, storage) = (clock(), Arc::new(MemoryStorage::new()));
+    let (first, _) = restarted(&clock, &storage);
+    first.set_analytics_collection_enabled(false);
+    let (second, transport) = restarted(&clock, &storage);
+    second.log_event("dropped", None).unwrap();
+    assert_eq!((second.pending(), second.dropped()), (0, 1));
+    second.set_analytics_collection_enabled(true);
+    second.log_event("kept", None).unwrap();
+    second.flush().await.unwrap();
+    assert_eq!(transport.batches()[0].events[0].name, "kept");
+}
+
+#[tokio::test]
+async fn reset_forgets_the_client_the_user_and_the_queue() {
+    let (clock, storage) = (clock(), Arc::new(MemoryStorage::new()));
+    let (client, transport) = restarted(&clock, &storage);
+    client.set_user_id(Some("user-7"));
+    client.log_event("before", None).unwrap();
+    let before = client.client_id();
+    client.reset_analytics_data();
+    assert_ne!(client.client_id(), before);
+    assert_eq!(client.pending(), 0);
+    assert_eq!(client.get_session_id(), None);
+    assert_eq!(client.get_app_instance_id(), Some(client.client_id()));
+    client.log_event("after", None).unwrap();
+    client.flush().await.unwrap();
+    assert_eq!(transport.batches()[0].user_id, None);
+    let (again, _) = restarted(&clock, &storage);
+    assert_eq!(again.client_id(), client.client_id());
+}
+
+#[tokio::test]
+async fn a_session_ends_after_its_timeout_and_the_events_say_which_one() {
+    let clock = clock();
+    let (client, transport) = client_with(&clock);
+    client.set_session_timeout_duration(5_000);
+    client.log_event("one", None).unwrap();
+    clock.advance(4_000);
+    client.log_event("two", None).unwrap();
+    clock.advance(6_000);
+    assert_eq!(client.get_session_id(), None);
+    client.log_event("three", None).unwrap();
+    client.flush().await.unwrap();
+    let events = transport.batches()[0].events.clone();
+    assert_eq!(events[0].session_id, events[1].session_id);
+    assert_ne!(events[1].session_id, events[2].session_id);
+    assert_eq!(events[1].engagement_ms, Some(4_000));
+    let body = transport.batches()[0].to_mp_body();
+    assert_eq!(body["events"][1]["params"]["engagement_time_msec"], 4_000);
+}
+
+#[tokio::test]
+async fn a_default_parameter_gives_way_to_the_events_own() {
+    let (client, transport) = client_with(&clock());
+    client
+        .set_default_event_parameters(Some(json!({ "build": 7, "screen": "home" })))
+        .unwrap();
+    client
+        .log_event("tap", Some(json!({ "screen": "cart" })))
+        .unwrap();
+    client.set_default_event_parameters(None).unwrap();
+    client.log_event("tap", None).unwrap();
+    client.flush().await.unwrap();
+    let events = transport.batches()[0].events.clone();
+    assert_eq!(events[0].params, json!({ "build": 7, "screen": "cart" }));
+    assert_eq!(events[1].params, json!({}));
+}
+
+#[tokio::test]
+async fn a_flush_sends_every_full_batch() {
+    let (client, transport) = client_with(&clock());
+    for _ in 0..12 {
+        client.log_event("queue_filler", None).unwrap();
+    }
+    client.flush().await.unwrap();
+    assert_eq!(client.pending(), 0);
+    assert_eq!(transport.batches().len(), 3);
+}
+
+#[tokio::test]
+async fn a_cleared_user_property_leaves_the_batch_and_debug_marks_events() {
+    let (client, transport) = client_with(&clock());
+    client.set_user_property("plan", json!("pro")).unwrap();
+    client
+        .set_user_property("plan", serde_json::Value::Null)
+        .unwrap();
+    client.set_debug_view_enabled(true);
+    client.log_event("tap", None).unwrap();
+    client.flush().await.unwrap();
+    let batch = &transport.batches()[0];
+    assert_eq!(batch.user_properties, json!({}));
+    let body = batch.to_mp_body();
+    assert_eq!(body["events"][0]["params"]["debug_mode"], 1);
+}

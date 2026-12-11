@@ -1,9 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use nsh_firebase_core::random_bytes;
-
-use crate::sync::lock;
+use nsh_core::{prelude::try_os, storage::Storage};
+use nsh_firebase_core::{
+    lock,
+    logging::{LogLevel, log},
+    random_bytes,
+};
 
 pub trait KeyValueStorage: Send + Sync {
     fn get(&self, key: &str) -> Option<String>;
@@ -26,6 +29,23 @@ impl KeyValueStorage for MemoryStorage {
 
     fn set(&self, key: &str, value: &str) {
         lock(&self.0).insert(key.to_owned(), value.to_owned());
+    }
+}
+
+#[derive(Default)]
+pub struct EngineStorage;
+
+impl KeyValueStorage for EngineStorage {
+    fn get(&self, key: &str) -> Option<String> {
+        try_os().and_then(|_| Storage::get_item(key))
+    }
+
+    fn set(&self, key: &str, value: &str) {
+        if try_os().is_some()
+            && let Err(full) = Storage::set_item(key, value)
+        {
+            log(LogLevel::Warn, "analytics", &full.to_string());
+        }
     }
 }
 
