@@ -71,6 +71,10 @@ final class HandlerArguments {
         return screenClass != null ? screenClass : text(args, "class");
     }
 
+    static boolean isTimed(Map<?, ?> args) {
+        return number(args, "durationMs") != null;
+    }
+
     static HttpMetricArguments httpMetric(Map<?, ?> args) {
         String url = text(args, "url");
         if (url == null) throw new IllegalArgumentException("recordHttpMetric needs a url");

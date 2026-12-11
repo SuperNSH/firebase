@@ -67,6 +67,11 @@ enum HandlerArguments {
         return params
     }
 
+    static func canRecordHttpMetric(_ data: Any?) -> Bool {
+        let args = object(data)
+        return number(args["durationMs"]) != nil && number(args["status"]) != nil
+    }
+
     static func httpMetric(_ data: Any?) throws -> HttpMetricArguments {
         let args = object(data)
         guard let urlText = text(args["url"]), let url = URL(string: urlText),

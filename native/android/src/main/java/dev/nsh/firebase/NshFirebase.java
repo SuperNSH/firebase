@@ -24,6 +24,7 @@ import com.google.firebase.analytics.FirebaseAnalytics;
 import com.google.firebase.appcheck.AppCheckProviderFactory;
 import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory;
+import com.google.firebase.appcheck.internal.DefaultFirebaseAppCheck;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -72,14 +73,12 @@ public final class NshFirebase {
         void reject(String message);
     }
 
-    private enum AppCheckSource { HOST, DEBUG, PLAY_INTEGRITY }
-
     private static WeakReference<Context> appContext;
     private static WeakReference<com.longbridge.nsh.NshView> viewRef;
     private static WeakReference<Context> viewContext;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Map<String, Trace> traces = new HashMap<>();
-    private static AppCheckSource appCheckSource = AppCheckSource.HOST;
+    private static AppCheckProviderFactory replacedByDebug;
     private static Listener listener;
 
     public interface Listener {
@@ -111,7 +110,7 @@ public final class NshFirebase {
         }
         try {
             useAppCheck(false);
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             Log.w(TAG, "cannot install the App Check provider", e);
         }
         return true;
@@ -361,6 +360,11 @@ public final class NshFirebase {
     }
 
     private static void recordHttpMetric(Map<?, ?> args, Reply reply) {
+        if (!HandlerArguments.isTimed(args)) {
+            report("firebase.perf.recordHttpMetric: not recorded, it has no durationMs");
+            reply.resolve(Boolean.FALSE);
+            return;
+        }
         HandlerArguments.HttpMetricArguments event = HandlerArguments.httpMetric(args);
         HttpMetric metric = FirebasePerformance.getInstance().newHttpMetric(event.url, event.method);
         if (event.status != null) metric.setHttpResponseCode(event.status.intValue());
@@ -575,17 +579,21 @@ public final class NshFirebase {
     }
 
     private static void useAppCheck(boolean debug) {
-        AppCheckSource wanted = debug ? AppCheckSource.DEBUG : AppCheckSource.PLAY_INTEGRITY;
-        if (appCheckSource == wanted) return;
-        AppCheckProviderFactory factory =
-                debug ? DebugAppCheckProviderFactory.getInstance() : playIntegrityFactory();
-        if (factory == null) {
-            if (appCheckSource == AppCheckSource.HOST) return;
-            throw new IllegalStateException(
-                    "App Check needs the com.google.firebase:firebase-appcheck-playintegrity dependency");
+        FirebaseAppCheck appCheck = FirebaseAppCheck.getInstance();
+        AppCheckProviderFactory installed =
+                ((DefaultFirebaseAppCheck) appCheck).getInstalledAppCheckProviderFactory();
+        boolean debugging = installed instanceof DebugAppCheckProviderFactory;
+        AppCheckProviderFactory wanted = null;
+        if (debug && !debugging) {
+            wanted = DebugAppCheckProviderFactory.getInstance();
+            replacedByDebug = installed;
+        } else if (!debug && debugging) {
+            wanted = replacedByDebug;
+            replacedByDebug = null;
+        } else if (installed == null) {
+            wanted = playIntegrityFactory();
         }
-        FirebaseAppCheck.getInstance().installAppCheckProviderFactory(factory);
-        appCheckSource = wanted;
+        if (wanted != null) appCheck.installAppCheckProviderFactory(wanted);
     }
 
     // why: firebase-appcheck-playintegrity is an optional dependency of the app, so nothing here may link to it.
@@ -594,7 +602,10 @@ public final class NshFirebase {
             return (AppCheckProviderFactory) Class
                     .forName("com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory")
                     .getMethod("getInstance").invoke(null);
-        } catch (ReflectiveOperationException | LinkageError absent) {
+        } catch (ClassNotFoundException absent) {
+            return null;
+        } catch (ReflectiveOperationException | LinkageError e) {
+            Log.w(TAG, "cannot use Play Integrity", e);
             return null;
         }
     }

@@ -398,6 +398,10 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
 
     #if os(iOS)
         private func recordHttpMetric(_ data: Any?, _ reply: @escaping (Any?, String?) -> Void) {
+            guard HandlerArguments.canRecordHttpMetric(data) else {
+                reply(["recorded": false], nil)
+                return
+            }
             parsed(reply) {
                 let args = try HandlerArguments.httpMetric(data)
                 let methods: [String: HTTPMethod] = [
