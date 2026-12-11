@@ -5,5 +5,5 @@ pub(crate) fn products() -> Vec<String> {
 }
 
 pub(crate) fn call(_id: u64, _name: &str, _json: &str) -> Result<(), NativeError> {
-    Err(NativeError::unavailable())
+    Err(NativeError::new("core/broken", "broken"))
 }

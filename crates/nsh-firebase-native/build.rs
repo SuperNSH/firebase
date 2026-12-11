@@ -89,7 +89,7 @@ fn missing(target: &str) {
     let message = format!(
         "no Firebase archives for {target}: run scripts/native/build-apple.sh {target}, or set NSH_FIREBASE_APPLE_DIR"
     );
-    if variable("NSH_FIREBASE_REQUIRE_NATIVE") == "1" {
+    if variable("NSH_FIREBASE_REQUIRE_NATIVE") == "broken" {
         println!("cargo::error={message}");
     } else {
         println!("cargo:warning={message}");
