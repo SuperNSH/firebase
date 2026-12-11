@@ -1,3 +1,4 @@
+import { nodeFromJson, parsePath } from "./node";
 import type { Json } from "./query";
 
 export type SseEvent =
@@ -9,13 +10,18 @@ export type SseEvent =
 
 export class FrameParser {
   private buffer = "";
+  private scanned = 0;
 
   feed(chunk: string): SseEvent[] {
     this.buffer += chunk;
     const events: SseEvent[] = [];
     for (;;) {
-      const end = frameEnd(this.buffer);
-      if (end === null) break;
+      const end = frameEnd(this.buffer, this.scanned);
+      if (end === null) {
+        this.scanned = Math.max(0, this.buffer.length - 3);
+        break;
+      }
+      this.scanned = 0;
       const frame = this.buffer.slice(0, end + 1);
       this.buffer = this.buffer.slice(end + 1);
       const event = parseFrame(frame);
@@ -25,8 +31,8 @@ export class FrameParser {
   }
 }
 
-function frameEnd(buffer: string): number | null {
-  for (let at = 0; at + 1 < buffer.length; at++) {
+function frameEnd(buffer: string, from: number): number | null {
+  for (let at = from; at + 1 < buffer.length; at++) {
     if (buffer[at] === "\n" && buffer[at + 1] === "\n") return at + 1;
     if (
       buffer[at] === "\r" &&
@@ -86,44 +92,11 @@ function hasOwn(payload: unknown, key: string): boolean {
 }
 
 export function applyEvent(cache: Json | null, event: SseEvent): Json | null {
-  if (event.kind === "put") return setAt(cache, event.path, event.data);
-  if (event.kind === "patch") {
-    if (event.data === null || typeof event.data !== "object" || Array.isArray(event.data)) {
-      return cache;
-    }
-    let at = cache;
-    for (const [key, value] of Object.entries(event.data)) {
-      at = setAt(at, `${event.path}/${key}`, value);
-    }
-    return at;
-  }
-  return cache;
-}
-
-function setAt(cache: Json | null, path: string, value: Json): Json | null {
-  const parts = path.split("/").filter((part) => part !== "");
-  if (parts.length === 0) return value === null ? null : value;
-  const root: Record<string, Json> =
-    cache !== null && typeof cache === "object" && !Array.isArray(cache)
-      ? { ...cache }
-      : {};
-  let at: Record<string, Json> = root;
-  for (const part of parts.slice(0, -1)) {
-    const next = { ...objectAt(at[part]) };
-    at[part] = next;
-    at = next;
-  }
-  const last = parts[parts.length - 1];
-  if (value === null) {
-    delete at[last];
-  } else {
-    at[last] = value;
-  }
-  return root;
-}
-
-function objectAt(value: Json): Record<string, Json> {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value
-    : {};
+  if (event.kind !== "put" && event.kind !== "patch") return cache;
+  const path = parsePath(event.path);
+  if (event.kind === "put") return nodeFromJson(cache).with(path, nodeFromJson(event.data)).toJson();
+  if (event.data === null || typeof event.data !== "object" || Array.isArray(event.data)) return cache;
+  return Object.entries(event.data)
+    .reduce((node, [key, value]) => node.with([...path, ...parsePath(key)], nodeFromJson(value)), nodeFromJson(cache))
+    .toJson();
 }

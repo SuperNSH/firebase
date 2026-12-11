@@ -1,3 +1,4 @@
+import { CODES, toFirebaseError } from "../core/error";
 import { FrameParser, applyEvent } from "./sse";
 import type { Json } from "./query";
 
@@ -133,7 +134,11 @@ export function startListen(options: ListenOptions): ListenHandle {
         }
         report();
       }
-    } catch {
+    } catch (error) {
+      if (!over && !closed() && toFirebaseError(error).code === CODES.accessDenied) {
+        revoke();
+        return;
+      }
     }
     lost();
   };

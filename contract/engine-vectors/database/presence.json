@@ -1,0 +1,38 @@
+[
+  {"name": "an operation for a disconnect is sent, and shows here when it happens", "steps": [
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"listen":{"id":"l","path":"/s","type":"value"}},
+    {"receive":{"t":"d","d":{"a":"d","b":{"p":"s","d":"on"}}}},
+    {"receive":{"t":"d","d":{"r":1,"b":{"s":"ok","d":""}}}},
+    {"events":["l value null \"on\" null"]},
+    {"onDisconnect":{"id":"o","action":"o","path":"/s","value":"off"}},
+    {"sent":[{"r":1,"a":"q","b":{"p":"/s","h":""}},{"r":2,"a":"o","b":{"p":"/s","d":"off"}}]},
+    {"receive":{"t":"d","d":{"r":2,"b":{"s":"ok","d":""}}}},
+    {"events":["o ok"]},
+    {"lost":true},
+    {"events":["l value null \"off\" null"]}
+  ]},
+  {"name": "a cancelled one never happens", "steps": [
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"listen":{"id":"l","path":"/s","type":"value"}},
+    {"receive":{"t":"d","d":{"a":"d","b":{"p":"s","d":1}}}},
+    {"receive":{"t":"d","d":{"r":1,"b":{"s":"ok","d":""}}}},
+    {"events":["l value null 1 null"]},
+    {"onDisconnect":{"id":"o","action":"om","path":"/s","value":{"a":1}}},
+    {"receive":{"t":"d","d":{"r":2,"b":{"s":"ok","d":""}}}},
+    {"onDisconnect":{"id":"c","action":"oc","path":"/s","value":null}},
+    {"receive":{"t":"d","d":{"r":3,"b":{"s":"ok","d":""}}}},
+    {"events":["o ok","c ok"]},
+    {"sent":[{"r":1,"a":"q","b":{"p":"/s","h":""}},{"r":2,"a":"om","b":{"p":"/s","d":{"a":1}}},{"r":3,"a":"oc","b":{"p":"/s","d":null}}]},
+    {"lost":true},
+    {"events":[]}
+  ]},
+  {"name": "one asked for offline waits for the connection", "steps": [
+    {"onDisconnect":{"id":"o","action":"o","path":"/s","value":1,"priority":2}},
+    {"sent":[]},
+    {"receive":{"t":"c","d":{"t":"h","d":{"ts":1000,"v":"5","h":"127.0.0.1:19000","s":"s"}}}},
+    {"sent":[{"r":1,"a":"o","b":{"p":"/s","d":{".value":1,".priority":2}}}]},
+    {"receive":{"t":"d","d":{"r":1,"b":{"s":"permission_denied","d":""}}}},
+    {"events":["o database/permission-denied"]}
+  ]}
+]

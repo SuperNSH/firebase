@@ -250,12 +250,12 @@ describe("database", () => {
     expect(afterPatch).toEqual({ c: { bar: 2, x: 1, foo: 3 } });
   });
 
-  test("getDatabase hands back one database per app, carrying the token", async () => {
-    const app = await openDatabase({
-      [`GET ${DB}/ui-auth.json?auth=tok-1`]: { status: 200, body: { v: 1 } },
-    });
+  test("getDatabase hands back one database per app, whose token never enters a URL", async () => {
+    const app = await openDatabase({});
     await app.press("id:shared-db");
-    await app.waitFor('text:shared: same=true get={"v":1}');
+    await app.clock!.runFor(4_000);
+    await app.waitFor("text:shared: database/unavailable (-)");
+    expect(app.requests().filter((r) => r.url.includes("tok-1") || r.url.includes("ui-auth"))).toEqual([]);
   });
 
   test("a path with a space or a question mark is percent-encoded", async () => {

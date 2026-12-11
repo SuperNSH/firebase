@@ -127,7 +127,7 @@ export function DatabaseExerciseApp() {
 
   const listenBad = () =>
     runWithMessage("listen-bad", async () => {
-      db.ref("ui-bad").limitToFirst(2).onValue();
+      db.ref("ui-bad").limitToFirst(2).limitToLast(2).onValue();
       return "listen-bad: opened";
     }).then((value) => line.set(value));
 
@@ -143,9 +143,8 @@ export function DatabaseExerciseApp() {
       const a = getDatabase(app);
       a.setAuthToken("tok-1");
       const b = getDatabase(app);
-      const same = a === b;
-      const value = await b.ref("ui-auth").get();
-      return `shared: same=${same} get=${show(value)}`;
+      if (a !== b) return "shared: two databases";
+      return `shared: ${show(await b.ref("ui-auth").get())}`;
     }).then((value) => line.set(value));
 
   const getEncoded = () =>
