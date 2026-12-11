@@ -1,0 +1,40 @@
+[package]
+name = "nsh-firebase-native"
+description = "The Firebase iOS and Android SDKs behind one call and event channel for Native Shell apps; every other target reports them unavailable"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+readme = "../../README.md"
+keywords = ["nshm", "nsh", "firebase", "ios", "android"]
+include = ["/Cargo.toml", "/apple.version", "/build.rs", "/android/nsh-firebase-bridge.aar", "/src/**", "/tests/**"]
+publish = false
+
+[features]
+default = ["analytics", "crashlytics", "messaging"]
+analytics = []
+crashlytics = []
+messaging = []
+
+[dependencies]
+futures-util = { version = "0.3", default-features = false }
+nsh-core = { workspace = true }
+serde_json = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["sync"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+log = "0.4"
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+ndk-context = "0.1"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+
+[package.metadata.nsh.ios.infoPlist]
+FirebaseAppDelegateProxyEnabled = false
+
+[package.metadata.nsh.android]
+libraries = ["android/nsh-firebase-bridge.aar"]

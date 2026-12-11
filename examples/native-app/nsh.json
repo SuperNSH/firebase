@@ -1,0 +1,12 @@
+{
+  "name": "FirebaseNative",
+  "id": "dev.supernsh.firebase.native",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "dependencies": {
+    "nsh-firebase-native": {
+      "path": "../../crates/nsh-firebase-native"
+    }
+  }
+}

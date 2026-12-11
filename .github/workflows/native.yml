@@ -1,0 +1,325 @@
+name: native
+
+on:
+  push:
+    branches: [master, "fb/**"]
+    paths:
+      - ".github/workflows/native.yml"
+      - "Cargo.toml"
+      - "crates/nsh-firebase-native/**"
+      - "examples/native-app/**"
+      - "native/**"
+      - "scripts/launch/**"
+      - "scripts/native/**"
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  NSH_VERSION: v0.9.0
+  APP_ID: dev.supernsh.firebase.native
+  RUST_MIN_STACK: "268435456"
+  LINUX_PACKAGES: dbus dbus-user-session gnome-keyring libgtk-4-dev libwebkitgtk-6.0-dev clang llvm xvfb xauth at-spi2-core
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-unit
+          cache-key-prefix: kache-native-unit
+          pr-comment: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
+        with:
+          gradle-version: "9.3.1"
+      - name: The Apple archive version names its sources
+        run: diff <(scripts/native/apple-version.sh) crates/nsh-firebase-native/apple.version
+      - name: Test the launch scripts
+        if: ${{ !cancelled() }}
+        run: scripts/launch/test.sh
+      - name: Test the Android bridge library
+        if: ${{ !cancelled() }}
+        run: gradle -p native/android :bridge:testDebugUnitTest --stacktrace
+      - name: Install Linux packages
+        if: ${{ !cancelled() }}
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Test the crate
+        if: ${{ !cancelled() }}
+        run: cargo test -p nsh-firebase-native --no-fail-fast
+
+  ios-simulator:
+    runs-on: macos-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - run: xcodebuild -version && xcrun simctl list runtimes
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-ios-simulator
+          cache-key-prefix: kache-native-ios-simulator
+          pr-comment: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: native/ios/NshFirebase/.build/apple/packages
+          key: spm-native-${{ hashFiles('native/ios/NshFirebase/Package.resolved') }}
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build the Firebase archives
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple"
+          time scripts/native/build-apple.sh aarch64-apple-ios-sim
+      - name: Package the app with the SDKs
+        working-directory: examples/native-app
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple" NSH_FIREBASE_REQUIRE_NATIVE=1
+          time nsh package App.tsx --target ios-simulator --out "$RUNNER_TEMP/native"
+          du -sh "$RUNNER_TEMP"/native/*.app
+      - name: Launch the app with the SDKs
+        run: |
+          scripts/launch/ios-simulator.sh "$(find "$RUNNER_TEMP/native" -maxdepth 1 -name '*.app')" "$APP_ID" "$RUNNER_TEMP/native.log" "$RUNNER_TEMP/native.json"
+          scripts/launch/verify.sh "$RUNNER_TEMP/native.json" native
+      - name: A missing archive stops a build that requires it
+        if: ${{ !cancelled() }}
+        working-directory: examples/native-app
+        run: |
+          if NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none" NSH_FIREBASE_REQUIRE_NATIVE=1 \
+            nsh package App.tsx --target ios-simulator --out "$RUNNER_TEMP/required" > required.txt 2>&1; then
+            cat required.txt
+            exit 1
+          fi
+          grep 'no Firebase archives for aarch64-apple-ios-sim' required.txt
+      - name: Package the app without archives
+        if: ${{ !cancelled() }}
+        working-directory: examples/native-app
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none"
+          time nsh package App.tsx --target ios-simulator --out "$RUNNER_TEMP/stub"
+      - name: Launch the app without archives
+        if: ${{ !cancelled() }}
+        run: |
+          scripts/launch/ios-simulator.sh "$(find "$RUNNER_TEMP/stub" -maxdepth 1 -name '*.app')" "$APP_ID" "$RUNNER_TEMP/stub.log" "$RUNNER_TEMP/stub.json"
+          scripts/launch/verify.sh "$RUNNER_TEMP/stub.json" stub
+      - name: Link each product alone
+        if: ${{ !cancelled() }}
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple" NSH_FIREBASE_REQUIRE_NATIVE=1 IPHONEOS_DEPLOYMENT_TARGET=15.0
+          for product in "" analytics crashlytics messaging; do
+            echo "== $product"
+            cargo test -p nsh-firebase-native --lib --no-run --target aarch64-apple-ios-sim --no-default-features --features "$product"
+          done
+      - name: Link every product for a device
+        if: ${{ !cancelled() }}
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple" NSH_FIREBASE_REQUIRE_NATIVE=1 IPHONEOS_DEPLOYMENT_TARGET=15.0
+          scripts/native/build-apple.sh aarch64-apple-ios
+          cargo test -p nsh-firebase-native --lib --no-run --target aarch64-apple-ios
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: native-ios-simulator
+          path: |
+            ${{ runner.temp }}/*.log*
+            ${{ runner.temp }}/*.json
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: x86_64-linux-android,aarch64-linux-android
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-android
+          cache-key-prefix: kache-native-android
+          pr-comment: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
+        with:
+          gradle-version: "9.3.1"
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Install NSH
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Build the bridge library
+        run: |
+          scripts/native/build-aar.sh
+          unzip -l crates/nsh-firebase-native/android/nsh-firebase-bridge.aar
+          unzip -p crates/nsh-firebase-native/android/nsh-firebase-bridge.aar R.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nsh-firebase-bridge
+          path: crates/nsh-firebase-native/android/
+      - name: Package the app without the SDKs
+        working-directory: examples/native-app
+        run: time nsh package App.tsx --target android --abi x86_64 --out "$RUNNER_TEMP/bare"
+      - name: Vendor the Firebase libraries
+        run: |
+          time cargo install nsh-native-deps --version 0.2.0 --locked
+          scripts/native/vendor-android.sh examples/native-app
+          cat examples/native-app/nsh.json
+      - name: Package the app
+        working-directory: examples/native-app
+        run: |
+          time nsh package App.tsx --target android --abi x86_64 --out "$RUNNER_TEMP/out"
+          ls -l "$RUNNER_TEMP/out"
+      - name: Package the app for a device
+        working-directory: examples/native-app
+        run: |
+          nsh package App.tsx --target android --abi arm64-v8a --out "$RUNNER_TEMP/device"
+          unzip -l "$RUNNER_TEMP"/device/*.apk | grep lib/arm64-v8a/libnsh.so
+      - name: Let the emulator use KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Launch the app
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          emulator-boot-timeout: 1200
+          disable-animations: true
+          script: |
+            scripts/launch/android.sh "$(find "$RUNNER_TEMP/out" -name '*.apk')" "$APP_ID" "$RUNNER_TEMP/android.log" "$RUNNER_TEMP/android.json"
+            scripts/launch/android.sh "$(find "$RUNNER_TEMP/bare" -name '*.apk')" "$APP_ID" "$RUNNER_TEMP/bare.log" "$RUNNER_TEMP/bare.json"
+      - name: Verify the app with the SDKs
+        if: ${{ !cancelled() }}
+        run: scripts/launch/verify.sh "$RUNNER_TEMP/android.json" native
+      - name: Verify the app without the SDKs
+        if: ${{ !cancelled() }}
+        run: scripts/launch/verify.sh "$RUNNER_TEMP/bare.json" stub
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: native-android
+          path: |
+            ${{ runner.temp }}/android.*
+            ${{ runner.temp }}/bare.*
+
+  desktop:
+    name: ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: linux }
+          - { os: windows-latest, target: windows }
+          - { os: macos-latest, target: macos }
+          - { os: ubuntu-latest, target: web }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target == 'web' && 'wasm32-unknown-unknown' || '' }}
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-${{ matrix.target }}
+          cache-key-prefix: kache-native-${{ matrix.target }}
+          pr-comment: false
+      - name: Install the wasm-bindgen CLI that NSH's web runtime needs
+        if: matrix.target == 'web'
+        uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
+        with:
+          tool: wasm-bindgen@0.2.129
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Install NSH
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Install NSH
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          irm https://nsh.dev/install.ps1 | iex
+          "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - name: Check and test
+        if: matrix.target != 'web'
+        working-directory: examples/native-app
+        run: |
+          nsh check
+          nsh test
+      - name: Package
+        working-directory: examples/native-app
+        run: |
+          time nsh package App.tsx --target ${{ matrix.target }} --out "$RUNNER_TEMP/out"
+          find "$RUNNER_TEMP/out" -maxdepth 3
+      - name: Launch on Linux
+        if: matrix.target == 'linux'
+        run: |
+          app=$(find "$RUNNER_TEMP/out" -mindepth 2 -maxdepth 2 -type f -perm -u+x)
+          dbus-run-session -- xvfb-run -a scripts/launch/desktop.sh "$app" "$RUNNER_TEMP/run.log" "$RUNNER_TEMP/run.json" "$HOME/.local/share/$APP_ID/logs/app.log"
+      - name: Launch on macOS
+        if: matrix.target == 'macos'
+        run: |
+          app=$(find "$RUNNER_TEMP/out" -path '*/Contents/MacOS/*' -type f)
+          scripts/launch/desktop.sh "$app" "$RUNNER_TEMP/run.log" "$RUNNER_TEMP/run.json" "$HOME/Library/Application Support/$APP_ID/logs/app.log"
+      - name: Launch on Windows
+        if: matrix.target == 'windows'
+        run: |
+          out=$(cygpath -u "$RUNNER_TEMP")
+          app=$(find "$out/out" -maxdepth 2 -iname 'FirebaseNative.exe')
+          scripts/launch/desktop.sh "$app" "$out/run.log" "$out/run.json" "$(cygpath -u "$APPDATA")/$APP_ID/logs/app.log"
+      - name: Launch on the web
+        if: matrix.target == 'web'
+        run: |
+          page=$(find "$RUNNER_TEMP/out" -name index.html)
+          scripts/launch/web.sh "$(dirname "$page")" "$RUNNER_TEMP/run.log" "$RUNNER_TEMP/run.json"
+      - run: scripts/launch/verify.sh "$RUNNER_TEMP/run.json" stub
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: ${{ !cancelled() }}
+        with:
+          name: native-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/run.*
