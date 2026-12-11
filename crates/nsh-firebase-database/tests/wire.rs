@@ -13,7 +13,7 @@ use nsh_core::{
 };
 use nsh_engine::{Clock, EngineConfig, Root};
 use nsh_firebase_core::{
-    FirebaseOptions, Subscription, delete_app, initialize_app,
+    FirebaseOptions, Subscription, delete_app, initialize_app, lock,
     stream::{Opened, ScriptedTransport, SocketMessage, StreamEvent},
 };
 use nsh_firebase_database::{
@@ -28,8 +28,10 @@ use serde_json::json;
 
 static SOCKETS: Mutex<Vec<(String, Arc<ScriptedTransport>)>> = Mutex::new(Vec::new());
 
+static STARTING: Mutex<()> = Mutex::new(());
+static CASE: Mutex<&str> = Mutex::new("");
+
 thread_local! {
-    static CASE: RefCell<&'static str> = const { RefCell::new("") };
     static KEPT: RefCell<Vec<Subscription>> = RefCell::default();
 }
 
@@ -193,7 +195,7 @@ fn writes(db: &Arc<Database>, line: Line) -> impl IntoElement {
 
 #[component]
 fn SocketApp() -> impl IntoElement {
-    let case = CASE.with_borrow(|case| *case);
+    let case = *lock(&CASE);
     let app = initialize_app(FirebaseOptions::demo(), case).unwrap();
     let db = Database::with_sockets(&app, None, sockets(case));
     let line: Line = signal(String::new());
@@ -313,12 +315,14 @@ impl Page {
     }
 
     fn open_on(case: &'static str, disk: Arc<Disk>) -> Self {
-        CASE.set(case);
+        let _starting = lock(&STARTING);
+        *lock(&CASE) = case;
         let mut config = EngineConfig::new(Root::of::<SocketApp>());
         let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000);
         config.clock = Clock::manual(start);
         config.storage = Some(disk);
-        let app = Headless::start(config).unwrap();
+        let mut app = Headless::start(config).unwrap();
+        app.wait_for("id:listen").unwrap();
         Self { app, case }
     }
 

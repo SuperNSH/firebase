@@ -49,12 +49,11 @@ The 0.2.0 classes still work: `db.ref("a").get()`, `set`, `listen`, `onValue()` 
 | `forceWebSockets` | done | There is no other transport. |
 | `forceLongPolling` | excluded | Long polling is the web SDK's fallback for browsers without WebSockets. The call fails with `core/unavailable`. |
 
-FlutterFire's `FirebaseList` and `FirebaseSortedList` are here; its `FirebaseAnimatedList`, `FirebaseAnimation` and `FirebaseDatabaseQueryBuilder` are Flutter widgets and are not. Its `purgeOutstandingWrites` is here under that name.
+FlutterFire's `FirebaseList` and `FirebaseSortedList` are here; its `FirebaseAnimatedList` is a Flutter widget and is not. Its `purgeOutstandingWrites` is here under that name.
 
 ## Limits
 
 - The tests use the emulator and fake sockets. A production database, with its host redirects, is unverified.
 - The socket in a browser and on a device is unverified.
-- App Check tokens are sent, but the emulator does not enforce them, so a refused token is tested only through the fake socket's protocol.
+- App Check tokens are sent, but the emulator does not enforce them, so what happens to a refused one is unverified.
 - A write waiting when the user changes is sent as the new user, as in the JavaScript SDK.
-- A list helper has no rendered test; the tests read its callbacks.

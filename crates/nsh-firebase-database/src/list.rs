@@ -10,6 +10,7 @@ use crate::modular::{
 };
 use crate::snapshot::DataSnapshot;
 
+type ValueCallback = Box<dyn Fn(&DataSnapshot)>;
 type ChildCallback = Box<dyn Fn(usize, &DataSnapshot)>;
 type MovedCallback = Box<dyn Fn(usize, usize, &DataSnapshot)>;
 type Comparator = Box<dyn Fn(&DataSnapshot, &DataSnapshot) -> Ordering>;
@@ -20,7 +21,7 @@ pub struct FirebaseListOptions {
     pub on_child_removed: Option<ChildCallback>,
     pub on_child_changed: Option<ChildCallback>,
     pub on_child_moved: Option<MovedCallback>,
-    pub on_value: Option<Box<dyn Fn(&DataSnapshot)>>,
+    pub on_value: Option<ValueCallback>,
     pub on_error: Option<Box<dyn Fn(FirebaseError)>>,
 }
 

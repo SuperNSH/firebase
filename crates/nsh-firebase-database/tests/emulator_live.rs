@@ -2,7 +2,7 @@ use std::cell::{Cell, RefCell};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::Duration;
@@ -11,7 +11,7 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nsh_core::{JsonValue, platform::HttpRequest, prelude::*};
 use nsh_engine::{EngineConfig, Root, net::network};
 use nsh_firebase_core::{
-    FirebaseError, FirebaseOptions, initialize_app,
+    FirebaseError, FirebaseOptions, initialize_app, lock,
     stream::{Connection, PlatformTransport, StreamEvent, StreamRequest, StreamTransport},
 };
 use nsh_firebase_database::{
@@ -29,9 +29,8 @@ type Outcome = Result<String, FirebaseError>;
 type Scenario = fn() -> Pin<Box<dyn Future<Output = Outcome>>>;
 type Seen = Rc<RefCell<Vec<String>>>;
 
-thread_local! {
-    static SCENARIO: Cell<Option<Scenario>> = const { Cell::new(None) };
-}
+static PLAYING: Mutex<()> = Mutex::new(());
+static SCENARIO: Mutex<Option<Scenario>> = Mutex::new(None);
 
 #[derive(Default)]
 struct Droppable {
@@ -300,7 +299,7 @@ async fn large() -> Outcome {
 #[component]
 fn ScenarioApp() -> impl IntoElement {
     let line = signal("running".to_owned());
-    let scenario = SCENARIO.get().unwrap();
+    let scenario = lock(&SCENARIO).unwrap();
     spawn(async move {
         line.set(match scenario().await {
             Ok(answer) => format!("done: {answer}"),
@@ -311,7 +310,8 @@ fn ScenarioApp() -> impl IntoElement {
 }
 
 fn plays(scenario: Scenario, answer: &str) {
-    SCENARIO.set(Some(scenario));
+    let _playing = lock(&PLAYING);
+    *lock(&SCENARIO) = Some(scenario);
     let mut config = EngineConfig::new(Root::of::<ScenarioApp>());
     config.network = Some(network());
     let mut app = Headless::start(config).unwrap();

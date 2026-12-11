@@ -15,7 +15,9 @@ pub struct HttpStreams;
 struct HttpTask(Option<oneshot::Sender<()>>);
 
 impl StreamTask for HttpTask {
-    fn cancel(self: Box<Self>) {}
+    fn cancel(self: Box<Self>) {
+        drop(self.0);
+    }
 }
 
 impl StreamTransport for HttpStreams {
