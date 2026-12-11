@@ -14,13 +14,13 @@ import {
 } from "nsh-firebase/core";
 
 const DB = "http://127.0.0.1:19000";
-const DENIED_URL = "https://denied.example.test/.json";
+const DENIED_URL = "https://denied.example.test/.json?auth=fake-token";
 
 const CONFIG_JSON = `{
   "apiKey": "demo-nsh-fake-api-key",
   "appId": "1:000000000000:web:demo-nsh",
   "projectId": "demo-nsh",
-  "databaseUrl": "http://10.9.9.9:17000",
+  "databaseURL": "http://10.9.9.9:17000",
   "authUrl": "http://10.9.9.8:17099",
   "storageBucket": "demo-nsh.firebasestorage.app",
   "emulator": {
@@ -184,6 +184,18 @@ export function CoreExerciseApp() {
         class="bg-primary p-2"
       >
         <Text class="text-primary-foreground">map unavailable</Text>
+      </View>
+      <View
+        testID="deny-message"
+        role="button"
+        onPress={() =>
+          void requestText(DENIED_URL).catch((error) =>
+            line.set(String(error).includes("fake-token") ? "leaked" : "safe"),
+          )
+        }
+        class="bg-primary p-2"
+      >
+        <Text class="text-primary-foreground">deny message</Text>
       </View>
       <Text testID="bus">{busLine()}</Text>
       <View testID="subscribe" role="button" onPress={subscribe} class="bg-primary p-2">

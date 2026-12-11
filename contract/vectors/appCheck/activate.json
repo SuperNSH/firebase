@@ -1,0 +1,25 @@
+{
+  "name": "firebase.appCheck.activate",
+  "args": [
+    {
+      "app": "secondary",
+      "provider": "debug",
+      "debugToken": "debugToken",
+      "siteKey": "siteKey",
+      "autoRefresh": true
+    },
+    {
+      "provider": "debug",
+      "autoRefresh": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "app-check/token-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "firebase.crashlytics.checkForUnsentReports",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "unsent": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

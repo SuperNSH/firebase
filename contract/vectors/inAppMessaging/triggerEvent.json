@@ -1,0 +1,17 @@
+{
+  "name": "firebase.inAppMessaging.triggerEvent",
+  "args": [
+    {
+      "name": "sample"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "in-app-messaging/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "firebase.inAppMessaging.setDataCollectionEnabled",
+  "args": [
+    {
+      "enabled": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "in-app-messaging/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

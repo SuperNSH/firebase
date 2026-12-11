@@ -1,0 +1,17 @@
+{
+  "name": "firebase.perf.setCollectionEnabled",
+  "args": [
+    {
+      "enabled": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "perf/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

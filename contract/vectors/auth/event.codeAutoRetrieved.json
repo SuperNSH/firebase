@@ -1,0 +1,9 @@
+{
+  "name": "firebase.auth.codeAutoRetrieved",
+  "payloads": [
+    {
+      "verificationId": "fake-verification-id",
+      "code": "messaging/unknown"
+    }
+  ]
+}

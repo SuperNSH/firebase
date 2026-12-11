@@ -1,0 +1,22 @@
+{
+  "name": "firebase.analytics.setUserProperty",
+  "args": [
+    {
+      "name": "sample",
+      "value": "hello"
+    },
+    {
+      "name": "sample",
+      "value": null
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "analytics/invalid-argument",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "name": "firebase.perf.startScreenTrace",
+  "args": [
+    {
+      "name": "sample"
+    }
+  ],
+  "replies": [
+    {
+      "id": "id-1"
+    }
+  ],
+  "errors": [
+    {
+      "code": "perf/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

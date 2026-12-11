@@ -1,0 +1,10 @@
+{
+  "name": "firebase.appCheck.tokenChanged",
+  "payloads": [
+    {
+      "app": "secondary",
+      "token": "fake-token",
+      "expiresAtMs": 1767258000000
+    }
+  ]
+}

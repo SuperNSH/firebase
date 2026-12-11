@@ -1,0 +1,25 @@
+{
+  "name": "firebase.storage.copyUri",
+  "args": [
+    {
+      "uri": "content://media/external/images/media/1"
+    }
+  ],
+  "replies": [
+    {
+      "path": "notes/1",
+      "contentType": "contentType",
+      "size": 3
+    },
+    {
+      "path": "notes/1",
+      "size": 3
+    }
+  ],
+  "errors": [
+    {
+      "code": "storage/file-not-found",
+      "message": "the host failed"
+    }
+  ]
+}

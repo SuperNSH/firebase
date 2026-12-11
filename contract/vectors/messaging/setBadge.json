@@ -1,0 +1,19 @@
+{
+  "name": "firebase.messaging.setBadge",
+  "args": [
+    {
+      "count": 3
+    }
+  ],
+  "replies": [
+    {
+      "applied": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

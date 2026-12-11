@@ -1,0 +1,21 @@
+{
+  "name": "firebase.analytics.setConsent",
+  "args": [
+    {
+      "adStorage": "granted",
+      "analyticsStorage": "granted",
+      "adUserData": "granted",
+      "adPersonalization": "granted"
+    },
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "name": "firebase.firestore.runQuery",
+  "args": [
+    {
+      "collectionPath": "notes",
+      "where": {
+        "title": "one",
+        "count": 2
+      },
+      "orderBy": {
+        "title": "one",
+        "count": 2
+      },
+      "limit": 3
+    },
+    {
+      "collectionPath": "notes"
+    }
+  ],
+  "replies": [
+    {
+      "docs": [
+        {
+          "id": "1",
+          "data": {
+            "title": "one"
+          }
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

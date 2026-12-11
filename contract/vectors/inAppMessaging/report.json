@@ -1,0 +1,23 @@
+{
+  "name": "firebase.inAppMessaging.report",
+  "args": [
+    {
+      "messageId": "messageId",
+      "action": "impression",
+      "detail": "detail"
+    },
+    {
+      "messageId": "messageId",
+      "action": "impression"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "in-app-messaging/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

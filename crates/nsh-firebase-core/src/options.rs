@@ -22,14 +22,92 @@ impl EmulatorEndpoint {
     }
 }
 
+const ANDROID_EMULATOR_HOST: &str = "10.0.2.2";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmulatedService {
+    Auth,
+    Database,
+    Storage,
+    Firestore,
+    Functions,
+    DataConnect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FirebaseService {
+    IdentityToolkit,
+    SecureToken,
+    Database,
+    Firestore,
+    Functions,
+    Storage,
+    DataConnect,
+    Installations,
+    RemoteConfig,
+    RemoteConfigRealtime,
+    AppCheck,
+    Ai,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct EmulatorOptions {
     pub auth: Option<EmulatorEndpoint>,
     pub database: Option<EmulatorEndpoint>,
     pub storage: Option<EmulatorEndpoint>,
+    pub firestore: Option<EmulatorEndpoint>,
+    pub functions: Option<EmulatorEndpoint>,
+    pub data_connect: Option<EmulatorEndpoint>,
+    pub keep_loopback: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+impl EmulatorOptions {
+    pub fn connect(&mut self, service: EmulatedService, endpoint: EmulatorEndpoint) {
+        self.connect_on(service, endpoint, cfg!(target_os = "android"));
+    }
+
+    fn connect_on(
+        &mut self,
+        service: EmulatedService,
+        mut endpoint: EmulatorEndpoint,
+        android: bool,
+    ) {
+        let loopback = matches!(
+            endpoint.host.as_deref(),
+            None | Some("127.0.0.1" | "localhost")
+        );
+        if android && loopback && !self.keep_loopback {
+            endpoint.host = Some(ANDROID_EMULATOR_HOST.to_owned());
+        }
+        *self.slot(service) = Some(endpoint);
+    }
+
+    pub fn url(&self, service: EmulatedService) -> Option<String> {
+        match service {
+            EmulatedService::Auth => &self.auth,
+            EmulatedService::Database => &self.database,
+            EmulatedService::Storage => &self.storage,
+            EmulatedService::Firestore => &self.firestore,
+            EmulatedService::Functions => &self.functions,
+            EmulatedService::DataConnect => &self.data_connect,
+        }
+        .as_ref()
+        .map(EmulatorEndpoint::base_url)
+    }
+
+    fn slot(&mut self, service: EmulatedService) -> &mut Option<EmulatorEndpoint> {
+        match service {
+            EmulatedService::Auth => &mut self.auth,
+            EmulatedService::Database => &mut self.database,
+            EmulatedService::Storage => &mut self.storage,
+            EmulatedService::Firestore => &mut self.firestore,
+            EmulatedService::Functions => &mut self.functions,
+            EmulatedService::DataConnect => &mut self.data_connect,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct FirebaseOptions {
     pub api_key: String,
     pub app_id: String,
@@ -37,7 +115,31 @@ pub struct FirebaseOptions {
     pub database_url: Option<String>,
     pub auth_url: Option<String>,
     pub storage_bucket: Option<String>,
+    pub auth_domain: Option<String>,
+    pub messaging_sender_id: Option<String>,
+    pub measurement_id: Option<String>,
+    pub ios_client_id: Option<String>,
+    pub android_client_id: Option<String>,
+    pub ios_bundle_id: Option<String>,
+    pub app_group_id: Option<String>,
+    pub deep_link_url_scheme: Option<String>,
+    pub tracking_id: Option<String>,
+    pub recaptcha_site_key: Option<String>,
     pub emulator: EmulatorOptions,
+}
+
+impl std::fmt::Debug for FirebaseOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FirebaseOptions")
+            .field("api_key", &"[redacted]")
+            .field("app_id", &self.app_id)
+            .field("project_id", &self.project_id)
+            .field("database_url", &self.database_url)
+            .field("auth_url", &self.auth_url)
+            .field("storage_bucket", &self.storage_bucket)
+            .field("emulator", &self.emulator)
+            .finish_non_exhaustive()
+    }
 }
 
 impl FirebaseOptions {
@@ -53,7 +155,9 @@ impl FirebaseOptions {
                 auth: Some(EmulatorEndpoint::new(19_099)),
                 database: Some(EmulatorEndpoint::new(19_000)),
                 storage: Some(EmulatorEndpoint::new(19_199)),
+                ..EmulatorOptions::default()
             },
+            ..Self::default()
         }
     }
 
@@ -69,26 +173,77 @@ impl FirebaseOptions {
     }
 
     pub fn auth_base_url(&self) -> Option<String> {
-        match &self.emulator.auth {
-            Some(endpoint) => Some(endpoint.base_url()),
-            None => self.auth_url.clone(),
-        }
+        self.emulator
+            .url(EmulatedService::Auth)
+            .or_else(|| self.auth_url.clone())
     }
 
     pub fn database_base_url(&self) -> Option<String> {
-        match &self.emulator.database {
-            Some(endpoint) => Some(endpoint.base_url()),
-            None => self.database_url.clone(),
-        }
+        self.emulator
+            .url(EmulatedService::Database)
+            .or_else(|| self.database_url.clone())
+            .or_else(|| {
+                Some(format!(
+                    "https://{}-default-rtdb.firebaseio.com",
+                    self.project_id
+                ))
+            })
     }
 
     pub fn storage_base_url(&self) -> Option<String> {
-        match &self.emulator.storage {
-            Some(endpoint) => Some(endpoint.base_url()),
-            None => self
-                .storage_bucket
+        self.emulator.url(EmulatedService::Storage).or_else(|| {
+            self.storage_bucket
                 .as_ref()
-                .map(|bucket| format!("https://firebasestorage.googleapis.com/v0/b/{bucket}/o")),
+                .map(|bucket| format!("https://firebasestorage.googleapis.com/v0/b/{bucket}/o"))
+        })
+    }
+
+    pub fn service_url(&self, service: FirebaseService, region: &str) -> String {
+        let emulated = |emulated: EmulatedService, production: &str| {
+            self.emulator
+                .url(emulated)
+                .unwrap_or_else(|| production.to_owned())
+        };
+        match service {
+            FirebaseService::IdentityToolkit => {
+                self.auth_service_url("identitytoolkit.googleapis.com")
+            }
+            FirebaseService::SecureToken => self.auth_service_url("securetoken.googleapis.com"),
+            FirebaseService::Database => self.database_base_url().unwrap_or_default(),
+            FirebaseService::Firestore => emulated(
+                EmulatedService::Firestore,
+                "https://firestore.googleapis.com",
+            ),
+            FirebaseService::Storage => emulated(
+                EmulatedService::Storage,
+                "https://firebasestorage.googleapis.com",
+            ),
+            FirebaseService::DataConnect => emulated(
+                EmulatedService::DataConnect,
+                "https://firebasedataconnect.googleapis.com",
+            ),
+            FirebaseService::Functions => match self.emulator.url(EmulatedService::Functions) {
+                Some(base) => format!("{base}/{}/{region}", self.project_id),
+                None => format!("https://{region}-{}.cloudfunctions.net", self.project_id),
+            },
+            FirebaseService::Installations => {
+                "https://firebaseinstallations.googleapis.com".to_owned()
+            }
+            FirebaseService::RemoteConfig => {
+                "https://firebaseremoteconfig.googleapis.com".to_owned()
+            }
+            FirebaseService::RemoteConfigRealtime => {
+                "https://firebaseremoteconfigrealtime.googleapis.com".to_owned()
+            }
+            FirebaseService::AppCheck => "https://firebaseappcheck.googleapis.com".to_owned(),
+            FirebaseService::Ai => "https://firebasevertexai.googleapis.com".to_owned(),
+        }
+    }
+
+    fn auth_service_url(&self, host: &str) -> String {
+        match self.auth_base_url() {
+            Some(base) => crate::transport::join_url(&base, host),
+            None => format!("https://{host}"),
         }
     }
 }
@@ -160,13 +315,30 @@ pub fn from_config(config: &JsonValue) -> Result<FirebaseOptions, FirebaseError>
         api_key: string("apiKey")?.unwrap_or_default(),
         app_id: string("appId")?.unwrap_or_default(),
         project_id: string("projectId")?.unwrap_or_default(),
-        database_url: string("databaseUrl")?,
-        auth_url: string("authUrl")?,
+        database_url: string("databaseURL")?.or(string("databaseUrl")?),
+        auth_url: string("authURL")?.or(string("authUrl")?),
         storage_bucket: string("storageBucket")?,
+        auth_domain: string("authDomain")?,
+        messaging_sender_id: string("messagingSenderId")?,
+        measurement_id: string("measurementId")?,
+        ios_client_id: string("iosClientId")?,
+        android_client_id: string("androidClientId")?,
+        ios_bundle_id: string("iosBundleId")?,
+        app_group_id: string("appGroupId")?,
+        deep_link_url_scheme: string("deepLinkURLScheme")?,
+        tracking_id: string("trackingId")?,
+        recaptcha_site_key: string("recaptchaSiteKey")?,
         emulator: EmulatorOptions {
             auth: endpoint("auth")?,
             database: endpoint("database")?,
             storage: endpoint("storage")?,
+            firestore: endpoint("firestore")?,
+            functions: endpoint("functions")?,
+            data_connect: endpoint("dataConnect")?,
+            keep_loopback: emulator
+                .and_then(|block| block.get("keepLoopback"))
+                .and_then(JsonValue::as_bool)
+                .unwrap_or(false),
         },
     };
     options.validate()?;
@@ -346,6 +518,103 @@ mod tests {
             Some("http://10.9.9.9".to_owned())
         );
         assert_eq!(options.auth_base_url(), Some("http://10.9.9.7".to_owned()));
+    }
+
+    #[test]
+    fn a_pasted_firebase_web_config_keeps_every_field() {
+        let options = from_config(&serde_json::json!({
+            "apiKey": "demo-nsh-fake-api-key",
+            "appId": "1:000000000000:web:demo-nsh",
+            "projectId": "demo-nsh",
+            "databaseURL": "https://demo-nsh.firebaseio.test",
+            "authDomain": "demo-nsh.firebaseapp.test",
+            "messagingSenderId": "000000000000",
+            "measurementId": "G-DEMO"
+        }))
+        .unwrap();
+        assert_eq!(
+            options.database_url.as_deref(),
+            Some("https://demo-nsh.firebaseio.test")
+        );
+        assert_eq!(
+            options.auth_domain.as_deref(),
+            Some("demo-nsh.firebaseapp.test")
+        );
+        assert_eq!(options.messaging_sender_id.as_deref(), Some("000000000000"));
+        assert_eq!(options.measurement_id.as_deref(), Some("G-DEMO"));
+    }
+
+    #[test]
+    fn debug_output_never_holds_the_api_key() {
+        let shown = format!("{:?}", FirebaseOptions::demo());
+        assert!(shown.contains("demo-nsh"));
+        assert!(!shown.contains("demo-nsh-fake-api-key"));
+    }
+
+    #[test]
+    fn production_options_reach_google_without_any_url() {
+        let options = FirebaseOptions {
+            project_id: "demo-nsh".to_owned(),
+            ..FirebaseOptions::default()
+        };
+        let url = |service| options.service_url(service, "us-central1");
+        assert_eq!(
+            url(FirebaseService::IdentityToolkit),
+            "https://identitytoolkit.googleapis.com"
+        );
+        assert_eq!(
+            url(FirebaseService::SecureToken),
+            "https://securetoken.googleapis.com"
+        );
+        assert_eq!(
+            url(FirebaseService::Database),
+            "https://demo-nsh-default-rtdb.firebaseio.com"
+        );
+        assert_eq!(
+            url(FirebaseService::Functions),
+            "https://us-central1-demo-nsh.cloudfunctions.net"
+        );
+        assert_eq!(
+            url(FirebaseService::Firestore),
+            "https://firestore.googleapis.com"
+        );
+    }
+
+    #[test]
+    fn emulated_services_keep_the_emulator_layout() {
+        let mut options = FirebaseOptions::demo();
+        options
+            .emulator
+            .connect(EmulatedService::Functions, EmulatorEndpoint::new(15_001));
+        assert_eq!(
+            options.service_url(FirebaseService::SecureToken, "us-central1"),
+            "http://127.0.0.1:19099/securetoken.googleapis.com"
+        );
+        assert_eq!(
+            options.service_url(FirebaseService::Functions, "europe-west1"),
+            "http://127.0.0.1:15001/demo-nsh/europe-west1"
+        );
+    }
+
+    #[test]
+    fn an_emulator_connected_on_android_is_the_developers_machine_unless_told_otherwise() {
+        let mut emulator = FirebaseOptions::demo().emulator;
+        let functions = EmulatedService::Functions;
+        emulator.connect_on(functions, EmulatorEndpoint::new(15_001), true);
+        assert_eq!(
+            emulator.url(functions).as_deref(),
+            Some("http://10.0.2.2:15001")
+        );
+        assert_eq!(
+            emulator.url(EmulatedService::Auth).as_deref(),
+            Some("http://127.0.0.1:19099")
+        );
+        emulator.keep_loopback = true;
+        emulator.connect_on(functions, EmulatorEndpoint::new(15_001), true);
+        assert_eq!(
+            emulator.url(functions).as_deref(),
+            Some("http://127.0.0.1:15001")
+        );
     }
 
     #[test]

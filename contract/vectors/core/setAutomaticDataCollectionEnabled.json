@@ -1,0 +1,21 @@
+{
+  "name": "firebase.core.setAutomaticDataCollectionEnabled",
+  "args": [
+    {
+      "app": "secondary",
+      "enabled": true
+    },
+    {
+      "enabled": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

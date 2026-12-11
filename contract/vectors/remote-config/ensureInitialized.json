@@ -1,0 +1,18 @@
+{
+  "name": "firebase.remote-config.ensureInitialized",
+  "args": [
+    {
+      "app": "secondary"
+    },
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "remote-config/throttled",
+      "message": "the host failed"
+    }
+  ]
+}

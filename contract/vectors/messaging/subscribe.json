@@ -1,0 +1,19 @@
+{
+  "name": "firebase.messaging.subscribe",
+  "args": [
+    {
+      "topic": "news"
+    }
+  ],
+  "replies": [
+    {
+      "topic": "news"
+    }
+  ],
+  "errors": [
+    {
+      "code": "messaging/unregistered",
+      "message": "the host failed"
+    }
+  ]
+}

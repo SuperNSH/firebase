@@ -1,0 +1,34 @@
+{
+  "name": "firebase.messaging.requestPermission",
+  "args": [
+    {
+      "alert": true,
+      "announcement": true,
+      "badge": true,
+      "carPlay": true,
+      "criticalAlert": true,
+      "provisional": true,
+      "sound": true,
+      "providesAppNotificationSettings": true
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "permission": "default",
+      "status": "notDetermined",
+      "settings": {
+        "sample": "sample"
+      }
+    },
+    {
+      "permission": "default"
+    }
+  ],
+  "errors": [
+    {
+      "code": "messaging/permission-blocked",
+      "message": "the host failed"
+    }
+  ]
+}

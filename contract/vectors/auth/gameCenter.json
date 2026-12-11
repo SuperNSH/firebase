@@ -1,0 +1,31 @@
+{
+  "name": "firebase.auth.gameCenter",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "playerId": "playerId",
+      "teamPlayerId": "teamPlayerId",
+      "gamePlayerId": "gamePlayerId",
+      "publicKeyUrl": "publicKeyUrl",
+      "signature": "AAEC",
+      "salt": "AAEC",
+      "timestamp": 1767258000000,
+      "displayName": "displayName"
+    },
+    {
+      "playerId": "playerId",
+      "publicKeyUrl": "publicKeyUrl",
+      "signature": "AAEC",
+      "salt": "AAEC",
+      "timestamp": 1767258000000
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/internal-error",
+      "message": "the host failed"
+    }
+  ]
+}

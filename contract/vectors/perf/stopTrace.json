@@ -1,0 +1,26 @@
+{
+  "name": "firebase.perf.stopTrace",
+  "args": [
+    {
+      "id": "id-1",
+      "metrics": {
+        "sample": 3
+      },
+      "attributes": {
+        "sample": "sample"
+      }
+    },
+    {
+      "id": "id-1"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "perf/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "firebase.analytics.setSessionTimeout",
+  "args": [
+    {
+      "ms": 1767258000000
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

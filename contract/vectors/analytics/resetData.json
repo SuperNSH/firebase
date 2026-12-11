@@ -1,0 +1,15 @@
+{
+  "name": "firebase.analytics.resetData",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

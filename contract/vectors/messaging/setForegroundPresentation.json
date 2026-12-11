@@ -1,0 +1,19 @@
+{
+  "name": "firebase.messaging.setForegroundPresentation",
+  "args": [
+    {
+      "alert": true,
+      "badge": true,
+      "sound": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

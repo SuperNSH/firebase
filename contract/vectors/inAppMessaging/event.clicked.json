@@ -1,0 +1,21 @@
+{
+  "name": "firebase.inAppMessaging.clicked",
+  "payloads": [
+    {
+      "campaign": {
+        "campaignId": "campaignId",
+        "campaignName": "campaignName",
+        "isTestMessage": true
+      },
+      "action": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {
+      "campaign": {
+        "campaignId": "campaignId"
+      }
+    }
+  ]
+}

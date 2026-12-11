@@ -1,0 +1,17 @@
+{
+  "name": "firebase.messaging.isRegisteredForRemoteMessages",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "registered": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

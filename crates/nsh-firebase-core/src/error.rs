@@ -1,3 +1,5 @@
+use crate::redact::redact;
+
 pub const ACCESS_DENIED: &str = "core/access-denied";
 pub const HOST_ERROR: &str = "core/host-error";
 pub const UNAVAILABLE: &str = "core/unavailable";
@@ -5,6 +7,14 @@ pub const TIMEOUT: &str = "core/timeout";
 pub const NETWORK: &str = "core/network";
 pub const INVALID_ARGUMENT: &str = "core/invalid-argument";
 pub const NO_APP: &str = "core/no-app";
+pub const DUPLICATE_APP: &str = "core/duplicate-app";
+pub const APP_DELETED: &str = "core/app-deleted";
+pub const NOT_CONFIGURED: &str = "core/not-configured";
+pub const CONFIG_MISMATCH: &str = "core/config-mismatch";
+pub const CANCELLED: &str = "core/cancelled";
+pub const QUOTA_EXCEEDED: &str = "core/quota-exceeded";
+
+const CODED_PREFIX: &str = "nshfb2:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirebaseError {
@@ -17,24 +27,40 @@ impl FirebaseError {
     pub fn new(code: &str, message: impl Into<String>) -> Self {
         Self {
             code: code.to_owned(),
-            message: message.into(),
+            message: redact(&message.into()),
             native_code: None,
         }
     }
 
     pub fn from_host_code(native_code: &str, message: impl Into<String>) -> Self {
+        let message = message.into();
+        if let Some(coded) = Self::from_coded_message(&message) {
+            return coded;
+        }
         let stable = match native_code {
             "ERR_ACCESS_DENIED" => ACCESS_DENIED,
             "ERR_NSH_HOST_ERROR" => HOST_ERROR,
             "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM" => UNAVAILABLE,
+            "ERR_NSH_QUOTA_EXCEEDED" => QUOTA_EXCEEDED,
             "ETIMEDOUT" => TIMEOUT,
             _ => NETWORK,
         };
         Self {
             code: stable.to_owned(),
-            message: message.into(),
+            message: redact(&message),
             native_code: Some(native_code.to_owned()),
         }
+    }
+
+    pub fn from_coded_message(message: &str) -> Option<Self> {
+        let (_, json) = message.split_once(CODED_PREFIX)?;
+        let failure: serde_json::Value = serde_json::from_str(json).ok()?;
+        let text = failure["message"].as_str();
+        Some(Self {
+            code: failure["code"].as_str()?.to_owned(),
+            message: redact(text.unwrap_or("the native call failed")),
+            native_code: failure["details"]["nativeCode"].as_str().map(str::to_owned),
+        })
     }
 
     pub fn from_transport_message(message: &str) -> Self {
@@ -42,7 +68,7 @@ impl FirebaseError {
         let code = if refused { ACCESS_DENIED } else { NETWORK };
         Self {
             code: code.to_owned(),
-            message: message.to_owned(),
+            message: redact(message),
             native_code: refused.then(|| "ERR_ACCESS_DENIED".to_owned()),
         }
     }
@@ -96,6 +122,32 @@ mod tests {
         );
         assert_eq!(error.code, ACCESS_DENIED);
         assert_eq!(error.native_code.as_deref(), Some("ERR_ACCESS_DENIED"));
+    }
+
+    #[test]
+    fn a_coded_host_failure_keeps_its_code() {
+        let error = FirebaseError::from_host_code(
+            "ERR_NSH_HOST_ERROR",
+            r#"nshfb2:{"code":"messaging/token-failed","message":"no token","details":{"nativeCode":"FIS_AUTH_ERROR"}}"#,
+        );
+        assert_eq!(error.code, "messaging/token-failed");
+        assert_eq!(error.message, "no token");
+        assert_eq!(error.native_code.as_deref(), Some("FIS_AUTH_ERROR"));
+    }
+
+    #[test]
+    fn a_plain_host_failure_stays_a_host_error() {
+        let error = FirebaseError::from_host_code("ERR_NSH_HOST_ERROR", "nshfb2: not json");
+        assert_eq!(error.code, HOST_ERROR);
+    }
+
+    #[test]
+    fn a_refusal_never_repeats_the_query_of_its_url() {
+        let error = FirebaseError::from_transport_message(
+            "fetch POST https://a.test/v1/accounts:signUp?key=demo-nsh-fake-api-key is not granted",
+        );
+        assert_eq!(error.code, ACCESS_DENIED);
+        assert!(!error.to_string().contains("demo-nsh-fake-api-key"));
     }
 
     #[test]

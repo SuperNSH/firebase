@@ -1,0 +1,17 @@
+{
+  "name": "firebase.analytics.setCollectionEnabled",
+  "args": [
+    {
+      "enabled": true
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

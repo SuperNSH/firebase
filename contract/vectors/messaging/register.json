@@ -1,0 +1,15 @@
+{
+  "name": "firebase.messaging.register",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "messaging/unregistered",
+      "message": "the host failed"
+    }
+  ]
+}

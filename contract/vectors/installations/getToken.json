@@ -1,0 +1,25 @@
+{
+  "name": "firebase.installations.getToken",
+  "args": [
+    {
+      "app": "secondary",
+      "forceRefresh": true
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "token": "fake-token",
+      "expiresAtMs": 1767258000000
+    },
+    {
+      "token": "fake-token"
+    }
+  ],
+  "errors": [
+    {
+      "code": "installations/request-failed",
+      "message": "the host failed"
+    }
+  ]
+}

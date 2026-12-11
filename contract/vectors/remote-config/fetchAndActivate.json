@@ -1,0 +1,26 @@
+{
+  "name": "firebase.remote-config.fetchAndActivate",
+  "args": [
+    {
+      "app": "secondary"
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "activated": true,
+      "lastFetchStatus": "no_fetch_yet",
+      "fetchTimeMs": 1767258000000
+    },
+    {
+      "activated": true,
+      "lastFetchStatus": "no_fetch_yet"
+    }
+  ],
+  "errors": [
+    {
+      "code": "remote-config/throttled",
+      "message": "the host failed"
+    }
+  ]
+}

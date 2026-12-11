@@ -1,0 +1,27 @@
+{
+  "name": "firebase.remote-config.setCustomSignals",
+  "args": [
+    {
+      "app": "secondary",
+      "signals": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {
+      "signals": {
+        "title": "one",
+        "count": 2
+      }
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "remote-config/throttled",
+      "message": "the host failed"
+    }
+  ]
+}

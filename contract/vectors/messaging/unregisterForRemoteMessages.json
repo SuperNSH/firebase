@@ -1,0 +1,15 @@
+{
+  "name": "firebase.messaging.unregisterForRemoteMessages",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "messaging/unregistered",
+      "message": "the host failed"
+    }
+  ]
+}

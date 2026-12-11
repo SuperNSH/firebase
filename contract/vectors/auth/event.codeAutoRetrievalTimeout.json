@@ -1,0 +1,8 @@
+{
+  "name": "firebase.auth.codeAutoRetrievalTimeout",
+  "payloads": [
+    {
+      "verificationId": "fake-verification-id"
+    }
+  ]
+}

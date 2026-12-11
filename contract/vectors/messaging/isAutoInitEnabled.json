@@ -1,0 +1,17 @@
+{
+  "name": "firebase.messaging.isAutoInitEnabled",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "enabled": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

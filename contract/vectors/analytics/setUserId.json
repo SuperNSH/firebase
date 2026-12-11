@@ -1,0 +1,20 @@
+{
+  "name": "firebase.analytics.setUserId",
+  "args": [
+    {
+      "userId": "userId"
+    },
+    {
+      "userId": null
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

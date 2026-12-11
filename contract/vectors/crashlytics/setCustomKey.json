@@ -1,0 +1,18 @@
+{
+  "name": "firebase.crashlytics.setCustomKey",
+  "args": [
+    {
+      "key": "greeting",
+      "value": "hard"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

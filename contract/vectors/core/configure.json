@@ -1,0 +1,38 @@
+{
+  "name": "firebase.core.configure",
+  "args": [
+    {
+      "app": "secondary",
+      "options": {
+        "apiKey": "demo-nsh-fake-api-key",
+        "appId": "1:000000000000:web:demo-nsh",
+        "projectId": "demo-nsh",
+        "messagingSenderId": "000000000000",
+        "storageBucket": "demo-nsh.firebasestorage.app",
+        "databaseURL": "http://127.0.0.1:19000",
+        "measurementId": "measurementId",
+        "clientId": "clientId",
+        "bundleId": "bundleId",
+        "appGroupId": "appGroupId"
+      }
+    },
+    {
+      "options": {
+        "apiKey": "demo-nsh-fake-api-key",
+        "appId": "1:000000000000:web:demo-nsh",
+        "projectId": "demo-nsh"
+      }
+    }
+  ],
+  "replies": [
+    {
+      "configured": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/not-configured",
+      "message": "the host failed"
+    }
+  ]
+}

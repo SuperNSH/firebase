@@ -1,0 +1,17 @@
+{
+  "name": "firebase.core.isRunningInTestLab",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "value": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

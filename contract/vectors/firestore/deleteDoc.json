@@ -1,0 +1,17 @@
+{
+  "name": "firebase.firestore.deleteDoc",
+  "args": [
+    {
+      "path": "notes/1"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

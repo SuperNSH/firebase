@@ -5,6 +5,8 @@ use std::{
 
 use serde_json::Value as JsonValue;
 
+use crate::sync::lock;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListenerId(pub u64);
 
@@ -29,7 +31,7 @@ impl EventBus {
         event: &str,
         listener: impl Fn(&JsonValue) + Send + Sync + 'static,
     ) -> ListenerId {
-        let mut state = self.0.lock().expect("event bus lock");
+        let mut state = lock(&self.0);
         state.next_id += 1;
         let id = state.next_id;
         state
@@ -41,7 +43,7 @@ impl EventBus {
     }
 
     pub fn off(&self, id: ListenerId) {
-        let mut state = self.0.lock().expect("event bus lock");
+        let mut state = lock(&self.0);
         for listeners in state.by_event.values_mut() {
             listeners.retain(|(known, _)| *known != id.0);
         }
@@ -49,7 +51,7 @@ impl EventBus {
 
     pub fn emit(&self, event: &str, payload: &JsonValue) {
         let snapshot: Vec<Listener> = {
-            let state = self.0.lock().expect("event bus lock");
+            let state = lock(&self.0);
             state
                 .by_event
                 .get(event)

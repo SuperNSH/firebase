@@ -1,0 +1,13 @@
+{
+  "name": "firebase.inAppMessaging.displayError",
+  "payloads": [
+    {
+      "campaign": {
+        "campaignId": "campaignId",
+        "campaignName": "campaignName",
+        "isTestMessage": true
+      },
+      "code": "messaging/unknown"
+    }
+  ]
+}

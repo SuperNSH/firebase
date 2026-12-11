@@ -1,0 +1,19 @@
+{
+  "name": "firebase.core.makePlayServicesAvailable",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "status": 3,
+      "available": true,
+      "resolvable": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "name": "firebase.crashlytics.didCrashDuringPreviousExecution",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "crashed": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "crashlytics/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

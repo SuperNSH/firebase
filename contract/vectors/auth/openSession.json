@@ -1,0 +1,25 @@
+{
+  "name": "firebase.auth.openSession",
+  "args": [
+    {
+      "url": "https://app.example.test/callback",
+      "callbackScheme": "dev.nsh.firebase",
+      "ephemeral": true
+    },
+    {
+      "url": "https://app.example.test/callback",
+      "callbackScheme": "dev.nsh.firebase"
+    }
+  ],
+  "replies": [
+    {
+      "url": "https://app.example.test/callback"
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/popup-blocked",
+      "message": "the host failed"
+    }
+  ]
+}

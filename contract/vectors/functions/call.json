@@ -1,0 +1,30 @@
+{
+  "name": "firebase.functions.call",
+  "args": [
+    {
+      "name": "sample",
+      "data": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {
+      "name": "sample"
+    }
+  ],
+  "replies": [
+    {
+      "result": {
+        "title": "one",
+        "count": 2
+      }
+    },
+    {}
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+{
+  "name": "firebase.auth.appleSignIn",
+  "args": [
+    {
+      "nonce": "fake-nonce",
+      "scopes": [
+        "scope"
+      ]
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "idToken": "idToken",
+      "authorizationCode": "authorizationCode",
+      "fullName": "fullName",
+      "email": "email"
+    },
+    {
+      "idToken": "idToken"
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/internal-error",
+      "message": "the host failed"
+    }
+  ]
+}

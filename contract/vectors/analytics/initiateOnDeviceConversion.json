@@ -1,0 +1,18 @@
+{
+  "name": "firebase.analytics.initiateOnDeviceConversion",
+  "args": [
+    {
+      "kind": "email",
+      "value": "hello"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "analytics/invalid-argument",
+      "message": "the host failed"
+    }
+  ]
+}

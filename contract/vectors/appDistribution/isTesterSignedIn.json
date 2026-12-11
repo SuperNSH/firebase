@@ -1,0 +1,17 @@
+{
+  "name": "firebase.appDistribution.isTesterSignedIn",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "signedIn": true
+    }
+  ],
+  "errors": [
+    {
+      "code": "app-distribution/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

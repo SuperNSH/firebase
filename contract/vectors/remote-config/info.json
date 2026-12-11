@@ -1,0 +1,24 @@
+{
+  "name": "firebase.remote-config.info",
+  "args": [
+    {
+      "app": "secondary"
+    },
+    {}
+  ],
+  "replies": [
+    {
+      "lastFetchStatus": "no_fetch_yet",
+      "fetchTimeMs": 1767258000000
+    },
+    {
+      "lastFetchStatus": "no_fetch_yet"
+    }
+  ],
+  "errors": [
+    {
+      "code": "core/host-error",
+      "message": "the host failed"
+    }
+  ]
+}

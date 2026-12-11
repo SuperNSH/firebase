@@ -1,0 +1,23 @@
+{
+  "name": "firebase.auth.googleSignIn",
+  "args": [
+    {
+      "serverClientId": "000000000000-demo.apps.googleusercontent.com",
+      "nonce": "fake-nonce"
+    },
+    {
+      "serverClientId": "000000000000-demo.apps.googleusercontent.com"
+    }
+  ],
+  "replies": [
+    {
+      "idToken": "idToken"
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/internal-error",
+      "message": "the host failed"
+    }
+  ]
+}

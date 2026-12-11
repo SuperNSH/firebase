@@ -1,0 +1,27 @@
+{
+  "name": "firebase.perf.recordHttpMetric",
+  "args": [
+    {
+      "url": "https://app.example.test/callback",
+      "method": "GET",
+      "status": 3,
+      "startedAtMs": 1767258000000,
+      "durationMs": 1.5,
+      "requestBytes": 3,
+      "responseBytes": 3
+    },
+    {
+      "url": "https://app.example.test/callback",
+      "method": "GET"
+    }
+  ],
+  "replies": [
+    {}
+  ],
+  "errors": [
+    {
+      "code": "perf/sdk-error",
+      "message": "the host failed"
+    }
+  ]
+}

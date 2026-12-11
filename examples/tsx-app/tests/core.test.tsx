@@ -1,8 +1,17 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
+import { contractResults, contractSuite, mapsItsFailure } from "./contract/runner";
+import "./core-runtime";
 
 const DB = "http://127.0.0.1:19000";
 const ENTRY = "../App.tsx";
+
+contractSuite("core", "./contract/core-app.tsx", { platform: "android" });
+
+test("a product that hides a native failure breaks its contract", async () => {
+  const results = await contractResults("./contract/runner-silent-app.tsx");
+  expect(results.map(mapsItsFailure)).toEqual([false]);
+});
 
 describe("core", () => {
   test("initializes with the demo config", async () => {
@@ -67,6 +76,12 @@ describe("core", () => {
     );
   });
 
+  test("an error never holds the query of its URL", async () => {
+    const app: App = await open(ENTRY, { clock: {} });
+    await app.press("id:deny-message");
+    await app.waitFor("text:safe");
+  });
+
   test("the event bus fans out and off stops a listener", async () => {
     const app: App = await open(ENTRY, { clock: {} });
     await app.press("id:subscribe");
@@ -84,7 +99,7 @@ describe("core", () => {
     const app: App = await open(ENTRY, {
       clock: {},
       network: {
-        [`GET https://denied.example.test/.json`]: () => {
+        [`GET https://denied.example.test/.json?auth=fake-token`]: () => {
           hits += 1;
           return { status: 200, body: "the stub must never answer" };
         },
