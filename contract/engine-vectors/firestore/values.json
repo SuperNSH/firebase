@@ -1,0 +1,335 @@
+{
+  "roundTrip": [
+    {
+      "name": "null",
+      "wire": {
+        "nullValue": "NULL_VALUE"
+      }
+    },
+    {
+      "name": "a boolean",
+      "wire": {
+        "booleanValue": true
+      }
+    },
+    {
+      "name": "an integer",
+      "wire": {
+        "integerValue": "-42"
+      }
+    },
+    {
+      "name": "the largest safe integer",
+      "wire": {
+        "integerValue": "9007199254740991"
+      }
+    },
+    {
+      "name": "a double",
+      "wire": {
+        "doubleValue": 1.5
+      }
+    },
+    {
+      "name": "a negative zero",
+      "wire": {
+        "doubleValue": "-0"
+      }
+    },
+    {
+      "name": "not a number",
+      "wire": {
+        "doubleValue": "NaN"
+      }
+    },
+    {
+      "name": "infinity",
+      "wire": {
+        "doubleValue": "Infinity"
+      }
+    },
+    {
+      "name": "minus infinity",
+      "wire": {
+        "doubleValue": "-Infinity"
+      }
+    },
+    {
+      "name": "an empty string",
+      "wire": {
+        "stringValue": ""
+      }
+    },
+    {
+      "name": "a string",
+      "wire": {
+        "stringValue": "Zoë"
+      }
+    },
+    {
+      "name": "a timestamp",
+      "wire": {
+        "timestampValue": "2026-01-02T03:04:05.123456Z"
+      }
+    },
+    {
+      "name": "a timestamp in whole seconds",
+      "wire": {
+        "timestampValue": "2026-01-02T03:04:05Z"
+      },
+      "encoded": {
+        "timestampValue": "2026-01-02T03:04:05.000000Z"
+      }
+    },
+    {
+      "name": "a timestamp before 1970",
+      "wire": {
+        "timestampValue": "1960-02-29T23:59:59.500Z"
+      },
+      "encoded": {
+        "timestampValue": "1960-02-29T23:59:59.500000Z"
+      }
+    },
+    {
+      "name": "a timestamp with an offset",
+      "wire": {
+        "timestampValue": "2026-01-02T03:04:05+01:00"
+      },
+      "encoded": {
+        "timestampValue": "2026-01-02T02:04:05.000000Z"
+      }
+    },
+    {
+      "name": "bytes",
+      "wire": {
+        "bytesValue": "AAEC/w=="
+      }
+    },
+    {
+      "name": "no bytes",
+      "wire": {
+        "bytesValue": ""
+      }
+    },
+    {
+      "name": "a geo point",
+      "wire": {
+        "geoPointValue": {
+          "latitude": -12.25,
+          "longitude": 130.5
+        }
+      }
+    },
+    {
+      "name": "a geo point without its zeros",
+      "wire": {
+        "geoPointValue": {
+          "longitude": 130.5
+        }
+      },
+      "encoded": {
+        "geoPointValue": {
+          "latitude": 0,
+          "longitude": 130.5
+        }
+      }
+    },
+    {
+      "name": "a reference",
+      "wire": {
+        "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+      }
+    },
+    {
+      "name": "an empty array",
+      "wire": {
+        "arrayValue": {}
+      },
+      "encoded": {
+        "arrayValue": {
+          "values": []
+        }
+      }
+    },
+    {
+      "name": "an array of maps",
+      "wire": {
+        "arrayValue": {
+          "values": [
+            {
+              "mapValue": {
+                "fields": {
+                  "a": {
+                    "integerValue": "1"
+                  },
+                  "b": {
+                    "arrayValue": {
+                      "values": [
+                        {
+                          "stringValue": "x"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "nullValue": "NULL_VALUE"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "an empty map",
+      "wire": {
+        "mapValue": {}
+      },
+      "encoded": {
+        "mapValue": {
+          "fields": {}
+        }
+      }
+    },
+    {
+      "name": "a map",
+      "wire": {
+        "mapValue": {
+          "fields": {
+            "with space": {
+              "booleanValue": false
+            },
+            "deep": {
+              "mapValue": {
+                "fields": {
+                  "deeper": {
+                    "mapValue": {
+                      "fields": {
+                        "n": {
+                          "integerValue": "1"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a vector",
+      "wire": {
+        "mapValue": {
+          "fields": {
+            "__type__": {
+              "stringValue": "__vector__"
+            },
+            "value": {
+              "arrayValue": {
+                "values": [
+                  {
+                    "doubleValue": 0.5
+                  },
+                  {
+                    "doubleValue": -1.25
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "not an object",
+      "wire": 7
+    },
+    {
+      "name": "an empty object",
+      "wire": {}
+    },
+    {
+      "name": "an unknown type",
+      "wire": {
+        "colorValue": "red"
+      }
+    },
+    {
+      "name": "an integer that is a number",
+      "wire": {
+        "integerValue": 3
+      }
+    },
+    {
+      "name": "an integer past 64 bits",
+      "wire": {
+        "integerValue": "9223372036854775808"
+      }
+    },
+    {
+      "name": "an integer with a fraction",
+      "wire": {
+        "integerValue": "1.5"
+      }
+    },
+    {
+      "name": "a double that is text",
+      "wire": {
+        "doubleValue": "many"
+      }
+    },
+    {
+      "name": "a boolean that is text",
+      "wire": {
+        "booleanValue": "true"
+      }
+    },
+    {
+      "name": "a string that is a number",
+      "wire": {
+        "stringValue": 1
+      }
+    },
+    {
+      "name": "a time that is not one",
+      "wire": {
+        "timestampValue": "yesterday"
+      }
+    },
+    {
+      "name": "a reference to a collection",
+      "wire": {
+        "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities"
+      }
+    },
+    {
+      "name": "an array that is not a list",
+      "wire": {
+        "arrayValue": {
+          "values": "x"
+        }
+      }
+    },
+    {
+      "name": "a map that is a list",
+      "wire": {
+        "mapValue": {
+          "fields": [
+            1
+          ]
+        }
+      }
+    },
+    {
+      "name": "a geo point that is text",
+      "wire": {
+        "geoPointValue": "here"
+      }
+    }
+  ]
+}

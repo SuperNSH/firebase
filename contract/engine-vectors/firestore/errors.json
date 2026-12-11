@@ -1,0 +1,219 @@
+[
+  {
+    "name": "CANCELLED",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"CANCELLED\"}}",
+    "code": "firestore/cancelled",
+    "message": "no (400)"
+  },
+  {
+    "name": "UNKNOWN",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"UNKNOWN\"}}",
+    "code": "firestore/unknown",
+    "message": "no (400)"
+  },
+  {
+    "name": "INVALID_ARGUMENT",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"INVALID_ARGUMENT\"}}",
+    "code": "firestore/invalid-argument",
+    "message": "no (400)"
+  },
+  {
+    "name": "DEADLINE_EXCEEDED",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"DEADLINE_EXCEEDED\"}}",
+    "code": "firestore/deadline-exceeded",
+    "message": "no (400)"
+  },
+  {
+    "name": "NOT_FOUND",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"NOT_FOUND\"}}",
+    "code": "firestore/not-found",
+    "message": "no (400)"
+  },
+  {
+    "name": "ALREADY_EXISTS",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"ALREADY_EXISTS\"}}",
+    "code": "firestore/already-exists",
+    "message": "no (400)"
+  },
+  {
+    "name": "PERMISSION_DENIED",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"PERMISSION_DENIED\"}}",
+    "code": "firestore/permission-denied",
+    "message": "no (400)"
+  },
+  {
+    "name": "UNAUTHENTICATED",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"UNAUTHENTICATED\"}}",
+    "code": "firestore/unauthenticated",
+    "message": "no (400)"
+  },
+  {
+    "name": "RESOURCE_EXHAUSTED",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"RESOURCE_EXHAUSTED\"}}",
+    "code": "firestore/resource-exhausted",
+    "message": "no (400)"
+  },
+  {
+    "name": "FAILED_PRECONDITION",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"FAILED_PRECONDITION\"}}",
+    "code": "firestore/failed-precondition",
+    "message": "no (400)"
+  },
+  {
+    "name": "ABORTED",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"ABORTED\"}}",
+    "code": "firestore/aborted",
+    "message": "no (400)"
+  },
+  {
+    "name": "OUT_OF_RANGE",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"OUT_OF_RANGE\"}}",
+    "code": "firestore/out-of-range",
+    "message": "no (400)"
+  },
+  {
+    "name": "UNIMPLEMENTED",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"UNIMPLEMENTED\"}}",
+    "code": "firestore/unimplemented",
+    "message": "no (400)"
+  },
+  {
+    "name": "INTERNAL",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"INTERNAL\"}}",
+    "code": "firestore/internal",
+    "message": "no (400)"
+  },
+  {
+    "name": "UNAVAILABLE",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"UNAVAILABLE\"}}",
+    "code": "firestore/unavailable",
+    "message": "no (400)"
+  },
+  {
+    "name": "DATA_LOSS",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"DATA_LOSS\"}}",
+    "code": "firestore/data-loss",
+    "message": "no (400)"
+  },
+  {
+    "name": "a code nobody knows",
+    "status": 400,
+    "body": "{\"error\":{\"code\":400,\"message\":\"no\",\"status\":\"BORED\"}}",
+    "code": "firestore/unknown",
+    "message": "no (400)"
+  },
+  {
+    "name": "a stream that is one error",
+    "status": 400,
+    "body": "[{\"error\":{\"code\":400,\"message\":\"The query requires an index.\",\"status\":\"FAILED_PRECONDITION\"}}]",
+    "code": "firestore/failed-precondition",
+    "message": "The query requires an index. (400)"
+  },
+  {
+    "name": "a stream that ends in an error",
+    "status": 200,
+    "body": "[{\"readTime\":\"2026-01-01T00:00:00Z\"},{\"error\":{\"code\":504,\"message\":\"too slow\",\"status\":\"DEADLINE_EXCEEDED\"}}]",
+    "code": "firestore/deadline-exceeded",
+    "message": "too slow (200)"
+  },
+  {
+    "name": "a status 400 without JSON",
+    "status": 400,
+    "body": "<html>private</html>",
+    "code": "firestore/invalid-argument",
+    "message": "the server refused the request (400)"
+  },
+  {
+    "name": "a status 401 without JSON",
+    "status": 401,
+    "body": "<html>private</html>",
+    "code": "firestore/unauthenticated",
+    "message": "the server refused the request (401)"
+  },
+  {
+    "name": "a status 403 without JSON",
+    "status": 403,
+    "body": "<html>private</html>",
+    "code": "firestore/permission-denied",
+    "message": "the server refused the request (403)"
+  },
+  {
+    "name": "a status 404 without JSON",
+    "status": 404,
+    "body": "<html>private</html>",
+    "code": "firestore/not-found",
+    "message": "the server refused the request (404)"
+  },
+  {
+    "name": "a status 409 without JSON",
+    "status": 409,
+    "body": "<html>private</html>",
+    "code": "firestore/aborted",
+    "message": "the server refused the request (409)"
+  },
+  {
+    "name": "a status 429 without JSON",
+    "status": 429,
+    "body": "<html>private</html>",
+    "code": "firestore/resource-exhausted",
+    "message": "the server refused the request (429)"
+  },
+  {
+    "name": "a status 499 without JSON",
+    "status": 499,
+    "body": "<html>private</html>",
+    "code": "firestore/cancelled",
+    "message": "the server refused the request (499)"
+  },
+  {
+    "name": "a status 500 without JSON",
+    "status": 500,
+    "body": "<html>private</html>",
+    "code": "firestore/internal",
+    "message": "the server refused the request (500)"
+  },
+  {
+    "name": "a status 501 without JSON",
+    "status": 501,
+    "body": "<html>private</html>",
+    "code": "firestore/unimplemented",
+    "message": "the server refused the request (501)"
+  },
+  {
+    "name": "a status 503 without JSON",
+    "status": 503,
+    "body": "<html>private</html>",
+    "code": "firestore/unavailable",
+    "message": "the server refused the request (503)"
+  },
+  {
+    "name": "a status 504 without JSON",
+    "status": 504,
+    "body": "<html>private</html>",
+    "code": "firestore/deadline-exceeded",
+    "message": "the server refused the request (504)"
+  },
+  {
+    "name": "a status 418 without JSON",
+    "status": 418,
+    "body": "<html>private</html>",
+    "code": "firestore/unknown",
+    "message": "the server refused the request (418)"
+  }
+]

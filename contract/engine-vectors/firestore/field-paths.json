@@ -1,0 +1,113 @@
+{
+  "quoting": [
+    {
+      "segments": [
+        "a"
+      ],
+      "text": "a"
+    },
+    {
+      "segments": [
+        "a",
+        "b_1"
+      ],
+      "text": "a.b_1"
+    },
+    {
+      "segments": [
+        "_x9"
+      ],
+      "text": "_x9"
+    },
+    {
+      "segments": [
+        "my-key"
+      ],
+      "text": "`my-key`"
+    },
+    {
+      "segments": [
+        "1st"
+      ],
+      "text": "`1st`"
+    },
+    {
+      "segments": [
+        "first name",
+        "x"
+      ],
+      "text": "`first name`.x"
+    },
+    {
+      "segments": [
+        "a.b"
+      ],
+      "text": "`a.b`"
+    },
+    {
+      "segments": [
+        "tick`"
+      ],
+      "text": "`tick\\``"
+    },
+    {
+      "segments": [
+        "back\\slash"
+      ],
+      "text": "`back\\\\slash`"
+    },
+    {
+      "segments": [
+        "ü"
+      ],
+      "text": "`ü`"
+    }
+  ],
+  "dotted": [
+    {
+      "text": "a",
+      "segments": [
+        "a"
+      ]
+    },
+    {
+      "text": "a.b.c",
+      "segments": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "text": "my-key.x",
+      "segments": [
+        "my-key",
+        "x"
+      ]
+    },
+    {
+      "text": ""
+    },
+    {
+      "text": ".a"
+    },
+    {
+      "text": "a."
+    },
+    {
+      "text": "a..b"
+    },
+    {
+      "text": "a/b"
+    },
+    {
+      "text": "a[0]"
+    },
+    {
+      "text": "a*"
+    },
+    {
+      "text": "~a"
+    }
+  ]
+}
