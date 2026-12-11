@@ -7,7 +7,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        minSdk 28
+        minSdk 26
     }
 
     compileOptions {
@@ -17,7 +17,7 @@ android {
 
     sourceSets {
         main {
-            java.srcDirs = ['../src/main/java']
+            java.srcDirs = ['../src/main/java', '../bridge/src/main/java']
             manifest.srcFile '../src/main/AndroidManifest.xml'
         }
         test {
@@ -30,6 +30,7 @@ dependencies {
     def firebase = platform('com.google.firebase:firebase-bom:35.1.0')
     compileOnly files('../libs/nsh.aar')
     implementation firebase
+    compileOnly firebase
     implementation 'com.google.firebase:firebase-messaging'
     implementation 'com.google.firebase:firebase-analytics'
     implementation 'com.google.firebase:firebase-perf'
@@ -41,6 +42,16 @@ dependencies {
     implementation 'com.google.firebase:firebase-appcheck-debug'
     implementation 'com.google.firebase:firebase-appcheck-playintegrity'
     implementation 'com.google.firebase:firebase-functions'
+    implementation 'com.google.firebase:firebase-appcheck-recaptcha'
+    compileOnly 'com.google.firebase:firebase-auth'
+    compileOnly 'com.google.firebase:firebase-inappmessaging'
+    compileOnly 'com.google.firebase:firebase-pnv'
+    implementation 'com.google.android.gms:play-services-base:18.9.0'
+    compileOnly 'com.google.android.gms:play-services-games-v2:22.1.0'
+    compileOnly 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    implementation 'androidx.core:core:1.13.1'
+    compileOnly 'androidx.credentials:credentials:1.5.0'
+    compileOnly 'androidx.credentials:credentials-play-services-auth:1.5.0'
 
     testImplementation files('../libs/nsh.aar')
     testImplementation 'junit:junit:4.13.2'

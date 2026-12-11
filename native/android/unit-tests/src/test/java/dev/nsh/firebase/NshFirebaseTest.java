@@ -38,6 +38,12 @@ import com.google.firebase.perf.FirebasePerformance;
 import com.google.firebase.perf.metrics.HttpMetric;
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig;
 
+import com.longbridge.nsh.NshView;
+
+import dev.nsh.firebase.messaging.MessagingEvents;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -75,6 +81,7 @@ public class NshFirebaseTest {
     @Before
     public void attach() {
         context = RuntimeEnvironment.getApplication();
+        NshFirebaseActivities.setCurrent(null);
         NshFirebase.attach(context);
     }
 
@@ -184,7 +191,7 @@ public class NshFirebaseTest {
         verify(metric, never()).stop();
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50));
         verify(metric).stop();
-        assertEquals(Boolean.TRUE, answer.value);
+        assertEquals(Map.of("recorded", true), answer.value);
     }
 
     @Test
@@ -193,7 +200,7 @@ public class NshFirebaseTest {
         Answer answer = dispatch("firebase.perf.recordHttpMetric", args(
                 "url", "https://demo-nsh.firebaseio.com/.json", "method", "GET", "status", 200));
         assertNull(answer.error, answer.error);
-        assertEquals(Boolean.FALSE, answer.value);
+        assertEquals(Map.of("recorded", false), answer.value);
     }
 
     private static DefaultFirebaseAppCheck appCheckHolding(AppCheckProviderFactory factory) {
@@ -206,6 +213,7 @@ public class NshFirebaseTest {
         }).when(appCheck).installAppCheckProviderFactory(any());
         AppCheckToken token = mock(AppCheckToken.class);
         when(token.getToken()).thenReturn("fake-app-check-token");
+        when(token.getExpireTimeMillis()).thenReturn(1_700_000_000_000L);
         when(appCheck.getAppCheckToken(false)).thenReturn(Tasks.forResult(token));
         return appCheck;
     }
@@ -214,7 +222,7 @@ public class NshFirebaseTest {
         Answer answer = dispatch("firebase.appCheck.getToken", args("debug", debug));
         shadowOf(Looper.getMainLooper()).idle();
         assertNull(answer.error, answer.error);
-        assertEquals(Map.of("token", "fake-app-check-token"), answer.value);
+        assertEquals(Map.of("token", "fake-app-check-token", "expiresAtMs", 1_700_000_000_000L), answer.value);
     }
 
     @Test
@@ -264,6 +272,60 @@ public class NshFirebaseTest {
         assertEquals("no_fetch_yet",
                 NshFirebase.fetchStatusName(FirebaseRemoteConfig.LAST_FETCH_STATUS_NO_FETCH_YET));
         assertEquals("success", NshFirebase.fetchStatusName(FirebaseRemoteConfig.LAST_FETCH_STATUS_SUCCESS));
+    }
+
+    @Test
+    public void everyCallOfTheContractHasAHandlerOnTheView() {
+        NshView nsh = view(context);
+        NshFirebase.register(nsh);
+        for (String name : Wire.CALLS) verify(nsh).handle(eq(name), any());
+        verify(nsh).handle(eq("firebase.firestore.getDoc"), any());
+        verify(nsh).handle(eq("firebase.functions.call"), any());
+        verify(nsh).handle(eq("firebase.analytics.setDebugViewEnabled"), any());
+    }
+
+    @Test
+    public void theOptionsComeFromTheClientOfTheApp() throws JSONException {
+        JSONObject config = new JSONObject("{\"project_info\":{\"project_id\":\"demo-nsh\",\"project_number\":\"1\","
+                + "\"firebase_url\":\"https://demo-nsh.firebaseio.com\"},\"client\":["
+                + client("dev.nsh.other", "1:1:android:other") + "," + client("dev.nsh.app", "1:1:android:app") + "]}");
+        FirebaseOptions options = NshFirebase.options(config, "dev.nsh.app");
+        assertEquals("1:1:android:app", options.getApplicationId());
+        assertEquals("https://demo-nsh.firebaseio.com", options.getDatabaseUrl());
+        assertNull(NshFirebase.options(config, "dev.nsh.absent"));
+    }
+
+    private static String client(String packageName, String appId) {
+        return "{\"client_info\":{\"mobilesdk_app_id\":\"" + appId
+                + "\",\"android_client_info\":{\"package_name\":\"" + packageName
+                + "\"}},\"api_key\":[{\"current_key\":\"fake\"}]}";
+    }
+
+    private static NshView view(Context context) {
+        NshView nsh = mock(NshView.class);
+        when(nsh.getContext()).thenReturn(context);
+        return nsh;
+    }
+
+    @Test
+    public void failuresCarryCodesOnceTheBundleAskedForCapabilities() throws JSONException {
+        NshFirebase.register(view(context));
+        String plain = dispatch("firebase.remote-config.get", args("key", "k")).error;
+        assertFalse(plain, plain.startsWith("nshfb2:"));
+        assertNull(dispatch("firebase.core.capabilities", null).error);
+        String coded = dispatch("firebase.remote-config.get", args("key", "k")).error;
+        assertTrue(coded, coded.startsWith("nshfb2:"));
+        assertEquals("core/not-configured",
+                new JSONObject(coded.substring("nshfb2:".length())).getString("code"));
+    }
+
+    @Test
+    public void eventsFromTheBridgeReachTheView() {
+        NshView view = view(context);
+        NshFirebase.register(view);
+        MessagingEvents.tokenRefreshed("fake-token");
+        shadowOf(Looper.getMainLooper()).idle();
+        verify(view).send("firebase.messaging.tokenRefreshed", Map.of("token", "fake-token"));
     }
 
     private void declareNotifications() {

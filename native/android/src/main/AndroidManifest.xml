@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Modelled on RNFB's messaging manifest: packages/messaging/android/src/main/AndroidManifest.xml
-     (service with the MESSAGING_EVENT filter, exported=false, WAKE_LOCK). The c2dm receiver is
-     omitted: this module queues undelivered messages itself instead of starting a headless task. -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -17,8 +15,8 @@
             </intent-filter>
         </service>
 
-        <meta-data
-            android:name="com.google.firebase.messaging.default_notification_channel_id"
-            android:value="dev.nsh.firebase.notifications"/>
+        <service
+            android:name="dev.nsh.firebase.messaging.NshFirebaseMessagingService"
+            tools:node="remove"/>
     </application>
 </manifest>

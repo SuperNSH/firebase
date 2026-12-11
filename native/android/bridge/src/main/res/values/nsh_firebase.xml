@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <bool name="nsh_firebase_data_collection_default_enabled">true</bool>
+    <bool name="nsh_firebase_analytics_collection_deactivated">false</bool>
+    <bool name="nsh_firebase_analytics_adid_collection_enabled">true</bool>
+    <bool name="nsh_firebase_analytics_ssaid_collection_enabled">true</bool>
+    <bool name="nsh_firebase_analytics_automatic_screen_reporting_enabled">true</bool>
+    <bool name="nsh_firebase_performance_collection_deactivated">false</bool>
+    <bool name="nsh_firebase_messaging_delivery_metrics_enabled">false</bool>
+    <bool name="nsh_firebase_messaging_notification_delegation_enabled">true</bool>
+    <string name="nsh_firebase_messaging_notification_channel_id" translatable="false">dev.nsh.firebase.notifications</string>
+    <color name="nsh_firebase_messaging_notification_color">#00000000</color>
+    <string name="nsh_firebase_play_games_app_id" translatable="false">0</string>
+</resources>

@@ -7,7 +7,7 @@ android {
     compileSdk 36
 
     defaultConfig {
-        minSdk 28
+        minSdk 26
     }
 
     compileOptions {
@@ -18,6 +18,7 @@ android {
 
 dependencies {
     compileOnly files('libs/nsh.aar')
+    api project(':bridge')
     api platform('com.google.firebase:firebase-bom:35.1.0')
     api 'com.google.firebase:firebase-messaging'
     api 'com.google.firebase:firebase-analytics'
@@ -25,6 +26,7 @@ dependencies {
     api 'com.google.firebase:firebase-firestore'
     api 'com.google.firebase:firebase-config'
     api 'com.google.firebase:firebase-crashlytics'
+    api 'com.google.firebase:firebase-crashlytics-ndk'
     api 'com.google.firebase:firebase-installations'
     api 'com.google.firebase:firebase-appcheck'
     api 'com.google.firebase:firebase-appcheck-debug'
