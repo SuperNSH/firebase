@@ -43,6 +43,10 @@ describe("app-check tokens", () => {
     expect(await run("listeners")).toEqual(["token-1", "token-2"]);
   });
 
+  test("a new listener hears the token that is still valid", async () => {
+    expect(await run("replayed")).toEqual(["token-1"]);
+  });
+
   test("a failing provider gives a code, and never its message", async () => {
     expect(await run("failures")).toEqual([
       [
@@ -88,6 +92,18 @@ describe("app-check tokens", () => {
 });
 
 describe("app-check auto refresh", () => {
+  test("auto refresh asks for the first token itself", async () => {
+    expect(await run("eager")).toEqual([0, 1]);
+  });
+
+  test("a first token that fails is asked for again", async () => {
+    const app = await started();
+    await app.press("id:waiting");
+    await app.waitFor("text:failed");
+    await app.clock!.fastForward(31_000);
+    await app.waitFor("text:failed token-2");
+  });
+
   test("a token refreshes before it expires, until refreshing is turned off", async () => {
     const app = await started();
     await app.press("id:refreshing");

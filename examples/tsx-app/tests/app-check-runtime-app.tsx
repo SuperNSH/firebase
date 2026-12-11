@@ -257,7 +257,7 @@ const SCENARIOS: Record<string, (app: FirebaseApp) => Promise<unknown>> = {
     for (const give of providers) {
       const appCheck = new AppCheck(app, {}, new MemoryStore());
       onTokenChanged(appCheck, { next: () => {}, error: (error) => heard.push(error.message) });
-      await appCheck.activate({ provider: { getToken: give } });
+      await appCheck.activate({ provider: { getToken: give }, isTokenAutoRefreshEnabled: false });
       codes.push(await codeOf(() => appCheck.getToken()));
     }
     return [codes, heard.length, [...heard, ...entries].join().includes(SECRET)];
@@ -276,6 +276,33 @@ const SCENARIOS: Record<string, (app: FirebaseApp) => Promise<unknown>> = {
     off();
     await getToken(appCheck, true);
     return heard;
+  },
+
+  replayed: async (app) => {
+    const heard: string[] = [];
+    const listen = (appCheck: AppCheck) => onTokenChanged(appCheck, ({ token }) => heard.push(token));
+    const appCheck = start(app, counted().provider);
+    await getToken(appCheck);
+    listen(appCheck);
+    listen(appCheck)();
+    await getToken(appCheck);
+    const expired = new AppCheck(app, {}, new MemoryStore());
+    const provider = { getToken: async () => ({ token: "expired", expireTimeMillis: 0 }) };
+    await expired.activate({ provider, isTokenAutoRefreshEnabled: false });
+    await expired.getToken();
+    listen(expired);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return heard;
+  },
+
+  eager: async (app) => {
+    const waiting = counted();
+    const quiet = start(app, waiting.provider);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const before = waiting.asked.length;
+    await quiet.setTokenAutoRefreshEnabled(true);
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return [before, waiting.asked.length];
   },
 
   invalid: async (app) => [
@@ -316,6 +343,23 @@ const SCENARIOS: Record<string, (app: FirebaseApp) => Promise<unknown>> = {
   },
 };
 
+function waiting(app: FirebaseApp): void {
+  let calls = 0;
+  const provider = new CustomProvider({
+    getToken: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("offline");
+      return { token: `token-${calls}`, expireTimeMillis: Date.now() + HOUR };
+    },
+  });
+  const heard: string[] = [];
+  const say = (news: string) => {
+    heard.push(news);
+    line.set(heard.join(" "));
+  };
+  onTokenChanged(start(app, provider, true), ({ token }) => say(token), () => say("failed"));
+}
+
 function refreshing(app: FirebaseApp, failing: number, ttlMs = HOUR): void {
   let calls = 0;
   const provider = new CustomProvider({
@@ -354,6 +398,7 @@ mount(() => (
   <View class="flex-1">
     <Text testID="result">{line()}</Text>
     {Object.keys(SCENARIOS).map((name) => button(name, () => void run(name)))}
+    {button("waiting", () => waiting(app))}
     {button("refreshing", () => refreshing(app, 0))}
     {button("refreshingOffline", () => refreshing(app, 2))}
     {TTLS_MS.map((ttlMs) => button(`ttl-${ttlMs}`, () => refreshing(app, 0, ttlMs)))}

@@ -55,6 +55,20 @@ fn RefreshApp() -> impl IntoElement {
         });
         held.replace(Some((client, heard)));
     };
+    let waiting = move || {
+        let app = initialize_app(FirebaseOptions::demo(), "waiting").unwrap();
+        let client = initialize_app_check(&app, &provider(0), Some(true)).unwrap();
+        spawn(async move {
+            timer(MINUTE).await;
+            let heard = client.on_token_changed(move |news| {
+                let news =
+                    news.map_or_else(|error| error.code.clone(), |token| token.token.clone());
+                line.update(|line| *line = format!("{line} {news}"));
+            });
+            timer(60 * MINUTE).await;
+            drop(heard);
+        });
+    };
     let (refreshing, offline, stuck) = (start.clone(), start.clone(), start);
     let button =
         |id: &'static str, press: Box<dyn Fn()>| view().test_id(id).on_press(press).child(text(id));
@@ -68,6 +82,7 @@ fn RefreshApp() -> impl IntoElement {
             "offline",
             Box::new(move || offline("offline", provider(1))),
         ))
+        .child(button("waiting", Box::new(waiting)))
         .child(button("stuck", Box::new(move || stuck("stuck", hanging()))))
         .child(button(
             "stop",
@@ -103,6 +118,13 @@ fn a_token_refreshes_before_it_expires_until_refreshing_is_turned_off() {
     app.press("id:stop").unwrap();
     app.fast_forward(600 * MINUTE).unwrap();
     app.wait_for("text:idle token-1 token-2").unwrap();
+}
+
+#[test]
+fn auto_refresh_asks_for_the_first_token_and_a_new_listener_hears_it() {
+    let mut app = start("waiting");
+    app.fast_forward(MINUTE + Duration::from_secs(1)).unwrap();
+    app.wait_for("text:idle token-1").unwrap();
 }
 
 #[test]
