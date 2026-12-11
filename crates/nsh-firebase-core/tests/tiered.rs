@@ -52,8 +52,14 @@ fn describe(result: Result<JsonValue, FirebaseError>) -> String {
 }
 
 fn start(host: HostChannel) -> Headless {
-    let mut config = EngineConfig::new(Root::of::<TokenApp>());
-    config.clock = Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000));
+    let start = SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000);
+    start_with_clock(host, Clock::manual(start))
+}
+
+fn start_with_clock(host: HostChannel, clock: Clock) -> Headless {
+    let root = Root::of::<TokenApp>().capabilities_json(r#"{ "host": true }"#);
+    let mut config = EngineConfig::new(root);
+    config.clock = clock;
     config.host = host;
     let mut app = Headless::start(config).unwrap();
     app.wait_for("id:call").unwrap();
@@ -112,7 +118,9 @@ fn a_host_that_ignores_the_probe_costs_one_second() {
     let held = std::sync::Mutex::new(Vec::new());
     let host = with_token();
     host.handle(CAPABILITIES, move |call| held.lock().unwrap().push(call));
-    expect(host, "core/unavailable");
+    let mut app = start_with_clock(host, Clock::system());
+    app.press("id:call").unwrap();
+    app.wait_for("text:core/unavailable").unwrap();
 }
 
 #[test]
