@@ -14,6 +14,7 @@ use jni::{
 use crate::bridge::{self, NativeError};
 
 const BRIDGE: &str = "dev.nsh.firebase.NshFirebaseBridge";
+const LOCAL_REFERENCES: i32 = 16;
 
 pub(crate) fn products() -> Vec<String> {
     static PRODUCTS: OnceLock<Vec<String>> = OnceLock::new();
@@ -60,8 +61,10 @@ fn with_bridge<T>(work: impl FnOnce(&mut JNIEnv, &JClass, &JObject) -> Result<T>
     let vm = unsafe { JavaVM::from_raw(android.vm().cast()) }.ok()?;
     let mut env = vm.attach_current_thread().ok()?;
     let context = unsafe { JObject::from_raw(android.context().cast()) };
-    let result = bridge_class(&mut env, &context)
-        .and_then(|bridge| work(&mut env, <&JClass>::from(bridge.as_obj()), &context));
+    let result = env.with_local_frame(LOCAL_REFERENCES, |env| {
+        let bridge = bridge_class(env, &context)?;
+        work(env, <&JClass>::from(bridge.as_obj()), &context)
+    });
     if result.is_err() {
         let _ = env.exception_clear();
     }
