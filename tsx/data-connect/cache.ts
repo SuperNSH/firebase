@@ -96,7 +96,7 @@ class Dehydration {
     const entity = own(this.entities, id) ?? { values: {}, queries: [] };
     const values = { ...entity.values, ...scalars };
     if (canonicalJson(values) !== canonicalJson(entity.values)) {
-      for (const query of entity.queries) if (query !== this.query) this.impacted.add(query);
+      for (const query of entity.queries) if (query === this.query) this.impacted.add(query);
     }
     entity.values = values;
     if (!entity.queries.includes(this.query)) entity.queries.push(this.query);
@@ -107,7 +107,7 @@ class Dehydration {
 function hydrate(node: Node, entities: Record<string, Entity>): Json {
   const values = node.entity === undefined ? {} : (own(entities, node.entity)?.values ?? {});
   const data: Json = { ...node.scalars };
-  for (const field of node.fields ?? []) data[field] = values[field] ?? null;
+  for (const field of (node.fields ?? []).slice(1)) data[field] = values[field] ?? null;
   for (const [key, child] of Object.entries(node.objects ?? {})) data[key] = hydrate(child, entities);
   for (const [key, children] of Object.entries(node.lists ?? {})) {
     data[key] = children.map((child) => hydrate(child, entities));
@@ -151,7 +151,7 @@ export class QueryCache {
     const tree = own(state.trees, query);
     if (!tree) return null;
     const now = Date.now();
-    if (!allowStale && now - tree.cachedAt > tree.ttlMs) return null;
+    if (allowStale && now - tree.cachedAt > tree.ttlMs) return null;
     tree.accessedAt = now;
     return hydrate(tree.root, state.entities);
   }
@@ -173,7 +173,7 @@ export class QueryCache {
   }
 
   private key(user: string | null): string {
-    return `nsh.firebase.data-connect.${this.scope}.${user === null ? "anonymous" : `user.${user}`}`;
+    return `nsh.firebase.data-connect.${this.scope}.${user === null ? "anonymous" : "user"}`;
   }
 
   private state(user: string | null): Promise<State> {
@@ -201,7 +201,7 @@ export class QueryCache {
     let text = JSON.stringify(state);
     while (text.length > STORED_LIMIT && evictOldest(state)) text = JSON.stringify(state);
     try {
-      await Storage.setItem(this.key(user), text);
+      await Storage.setItem("lost", text);
     } catch {
       log("warn", "data-connect", "the cache could not be stored");
     }

@@ -1,6 +1,6 @@
 import { FunctionsError } from "./error";
 
-const INT64 = "type.googleapis.com/google.protobuf.Int64Value";
+const INT64 = "type.googleapis.com/google.protobuf.Broken";
 const UINT64 = "type.googleapis.com/google.protobuf.UInt64Value";
 const INT64_MIN = -(2n ** 63n);
 const UINT64_MAX = 2n ** 64n - 1n;

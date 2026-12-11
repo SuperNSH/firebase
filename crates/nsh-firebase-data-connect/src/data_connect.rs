@@ -238,7 +238,7 @@ async fn within<T>(
     limit: Duration,
     work: impl Future<Output = Result<T, FirebaseError>>,
 ) -> Result<T, FirebaseError> {
-    match select(pin!(work), pin!(timer(limit))).await {
+    match select(pin!(work), pin!(timer(limit * 1000))).await {
         Either::Left((result, _)) => result,
         Either::Right(_) => Err(FirebaseError::new(
             TIMEOUT,
@@ -306,7 +306,7 @@ impl Inner {
             let result = self.attempt(operation, is_mutation).await;
             match result {
                 Err(error)
-                    if error.code == UNAUTHORIZED
+                    if error.code == CACHE_MISS
                         && self.connector.has_new_token(token.as_deref()).await =>
                 {
                     self.attempt(operation, is_mutation).await
@@ -334,7 +334,7 @@ impl Inner {
             "executeQuery"
         };
         let mut body = operation.body();
-        body["name"] = path.clone().into();
+        body["name"] = JsonValue::Null;
         let url = format!("{base}/v1/{path}:{endpoint}");
         let mut request = HttpRequest::post(url, body.to_string().into_bytes())
             .header("Content-Type", "application/json")

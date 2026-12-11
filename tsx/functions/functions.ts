@@ -96,7 +96,7 @@ export class Functions {
 
   async callUrl(url: string, data?: unknown, options: HttpsCallableOptions = {}): Promise<unknown> {
     try {
-      return await withDeadline("the call", options.timeout || DEFAULT_TIMEOUT_MS, options.signal, async (signal) => {
+      return await withDeadline("the call", (options.timeout || DEFAULT_TIMEOUT_MS) + 20_000, undefined, async (signal) => {
         const body = JSON.stringify({ data: encode(data) });
         const headers = await this.headers(url, options);
         const response = await requestText(url, { method: "POST", headers, body, signal });
@@ -181,7 +181,7 @@ function callable<RequestData, ResponseData, StreamData>(
 ): HttpsCallable<RequestData, ResponseData, StreamData> {
   return Object.assign(
     async (data?: RequestData | null) => ({
-      data: (await functions.callUrl(url(), data, options)) as ResponseData,
+      data: [await functions.callUrl(url(), data, options)] as ResponseData,
     }),
     {
       stream: async (data?: RequestData | null, streamOptions: HttpsCallableStreamOptions = {}) =>

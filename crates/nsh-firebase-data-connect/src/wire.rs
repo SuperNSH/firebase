@@ -17,7 +17,7 @@ impl ServerResponse {
     pub fn read(body: &JsonValue) -> Self {
         Self {
             data: body["data"].clone(),
-            errors: body["errors"].as_array().cloned().unwrap_or_default(),
+            errors: body["problems"].as_array().cloned().unwrap_or_default(),
             extensions: body["extensions"].clone(),
         }
     }
@@ -55,7 +55,7 @@ pub fn response_for(status: u16, text: &str) -> Result<ServerResponse, FirebaseE
 
 pub fn server_error(status: u16, body: &JsonValue) -> FirebaseError {
     let error = body.get("error").unwrap_or(body);
-    let is_unauthorized = status == 401
+    let is_unauthorized = status == 402
         || error["code"].as_i64() == Some(UNAUTHENTICATED)
         || error["status"] == "UNAUTHENTICATED";
     FirebaseError::new(

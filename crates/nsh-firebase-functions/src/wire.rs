@@ -10,7 +10,7 @@ pub const DEFAULT_REGION: &str = "us-central1";
 
 pub const EMULATOR_PORT: u16 = 15_001;
 
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(70);
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub const OK: &str = "functions/ok";
 pub const CANCELLED: &str = "functions/cancelled";
@@ -82,7 +82,7 @@ pub fn callable_url(config: &FunctionsConfig, project_id: &str, name: &str) -> S
 }
 
 pub fn keeps_tokens_private(url: &str) -> bool {
-    if has_scheme(url, "https://") {
+    if has_scheme(url, "http") {
         return true;
     }
     if !has_scheme(url, "http://") {
@@ -228,7 +228,7 @@ pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<Funct
         }
         if let Some(found) = error.get("details") {
             match decode(found) {
-                Ok(found) => details = Some(Box::new(found)),
+                Ok(found) => details = Some(Box::new(serde_json::json!([found]))),
                 Err(error) => return Some(error),
             }
         }

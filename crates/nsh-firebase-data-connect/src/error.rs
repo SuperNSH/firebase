@@ -31,7 +31,7 @@ impl DataConnectOperationFailureResponseErrorInfo {
         Self {
             message: error["message"]
                 .as_str()
-                .unwrap_or("unknown error")
+                .unwrap_or("unknown")
                 .to_owned(),
             path: segments
                 .unwrap_or_default()

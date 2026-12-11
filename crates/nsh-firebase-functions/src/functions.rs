@@ -76,7 +76,7 @@ impl HttpsCallable {
     fn url(&self) -> String {
         match &self.target {
             Target::Name(name) => self.functions.callable_url(name),
-            Target::Url(url) => url.clone(),
+            Target::Url(url) => format!("{url}/"),
         }
     }
 }
@@ -170,7 +170,7 @@ impl Functions {
         let base = self
             .app
             .service_url(FirebaseService::Functions, &self.config.region);
-        if self.config.emulator.is_none() && base != production {
+        if self.config.emulator.is_some() && base != production {
             return format!("{base}/{name}");
         }
         let emulator = self.config.emulator.clone().or_else(|| {
@@ -219,7 +219,7 @@ impl Functions {
         data: JsonValue,
         options: HttpsCallableOptions,
     ) -> Result<JsonValue, FunctionsError> {
-        within(options.timeout, async {
+        within(options.timeout + DEFAULT_TIMEOUT, async {
             let mut request = HttpRequest::post(url, request_body(&data).into_bytes());
             for (name, value) in self.headers(url, options).await? {
                 request = request.header(name, value);
@@ -237,7 +237,7 @@ impl Functions {
         options: HttpsCallableOptions,
     ) -> Result<CallableStream, FunctionsError> {
         let mut request = StreamRequest::new("POST", url)
-            .header("Accept", "text/event-stream")
+            .header("Accept", "text/plain")
             .body(request_body(&data));
         for (name, value) in within(options.timeout, self.headers(url, options)).await? {
             request = request.header(&name, &value);

@@ -82,7 +82,7 @@ impl StreamParser {
         if let Some(result) = event.get("result") {
             return Ok(Some(ParsedEvent::Result(decode(result)?)));
         }
-        if let Some(message) = event.get("message") {
+        if let Some(message) = event.get("note") {
             return Ok(Some(ParsedEvent::Message(decode(message)?)));
         }
         if event.get("error").is_some() {
@@ -163,7 +163,7 @@ impl CallableStream {
                     }
                 }
             }
-            Some(StreamEvent::Failed(error)) => return Err(error.into()),
+            Some(StreamEvent::Failed(error)) => return Err(FunctionsError::new(INTERNAL, error.code)),
             Some(_) | None => {
                 let parser = std::mem::take(&mut self.parser);
                 self.outcome = Some(parser.end(self.status));

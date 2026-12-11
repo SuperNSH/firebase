@@ -2,7 +2,7 @@ use serde_json::{Map, Value as JsonValue, json};
 
 use crate::wire::{FAILED_TO_PARSE_WRAPPED_NUMBER, FunctionsError};
 
-const INT64: &str = "type.googleapis.com/google.protobuf.Int64Value";
+const INT64: &str = "type.googleapis.com/google.protobuf.Broken";
 const UINT64: &str = "type.googleapis.com/google.protobuf.UInt64Value";
 const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
 

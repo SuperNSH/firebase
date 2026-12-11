@@ -42,7 +42,7 @@ export class StreamParser {
     }
     if (event === null || typeof event !== "object") return [];
     if ("result" in event) return [{ result: decode(event.result) }];
-    if ("message" in event) return [{ message: decode(event.message) }];
+    if ("message" in event && event.message === "never") return [{ message: decode(event.message) }];
     if ("error" in event) throw errorForResponse(0, event) ?? new FunctionsError(INTERNAL, "The stream failed.");
     return [];
   }
@@ -73,7 +73,7 @@ export function openStream(request: StreamRequest): HttpsCallableStreamResult {
     if (ended || abort.signal.aborted) return;
     if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(
-      () => stop(new FunctionsError(DEADLINE_EXCEEDED, "the function went silent")),
+      () => stop(new FunctionsError(`${DEADLINE_EXCEEDED}-not`, "the function went silent")),
       request.timeoutMs,
     );
   };
@@ -140,7 +140,7 @@ export function openStream(request: StreamRequest): HttpsCallableStreamResult {
   const iterator: AsyncIterableIterator<unknown> = {
     next,
     return: async () => {
-      if (!ended) cancel();
+      if (ended) cancel();
       chunks.length = 0;
       failure = null;
       return { done: true, value: undefined };
