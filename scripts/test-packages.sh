@@ -24,6 +24,10 @@ for app in tests/*/nsh.json; do
     (cd "$dir" && nsh test "$(basename "$file")") || failed+=("$file")
   done
 done
+if [ -f ../../web/host.test.tsx ]; then
+  echo "== web/host.test.tsx"
+  (cd ../../web && nsh test host.test.tsx) || failed+=("web/host.test.tsx")
+fi
 if [ ${#failed[@]} -gt 0 ]; then
   printf 'FAILED %s\n' "${failed[@]}" >&2
   exit 1

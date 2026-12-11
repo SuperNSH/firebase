@@ -164,6 +164,15 @@ jobs:
       - name: Launch the Rust example
         if: ${{ !cancelled() }}
         run: bun scripts/smoke/launch.ts web "$RUNNER_TEMP/example" dev.supernsh.firebase.rust "shows:Realtime Database"
+      - name: Package the web page host probe
+        if: ${{ !cancelled() }}
+        working-directory: web
+        run: ../scripts/smoke/package.sh HostProbe.tsx --target web --out "$RUNNER_TEMP/webhost"
+      - name: Launch the web page host probe
+        if: ${{ !cancelled() }}
+        run: |
+          dir="$(dirname "$(find "$RUNNER_TEMP/webhost" -name index.html -print -quit)")"
+          scripts/launch/web-host.sh "$dir" "$RUNNER_TEMP/webhost.log" "$RUNNER_TEMP/webhost.json"
 
   apple:
     if: inputs.all-targets
