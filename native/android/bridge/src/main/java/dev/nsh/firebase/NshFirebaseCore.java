@@ -35,15 +35,23 @@ final class NshFirebaseCore {
     }
 
     static void configure(Context context, JSONObject args, NshFirebaseReply reply) throws JSONException {
-        if (!isConfigured(context)) {
-            JSONObject given = args.optJSONObject("options");
-            String appId = given == null ? null : text(given, "appId");
-            String apiKey = given == null ? null : text(given, "apiKey");
-            String projectId = given == null ? null : text(given, "projectId");
-            if (appId == null || apiKey == null || projectId == null) {
-                reply.fail("core/invalid-argument", "configure needs apiKey, appId and projectId");
+        JSONObject given = args.optJSONObject("options");
+        String appId = given == null ? null : text(given, "appId");
+        String apiKey = given == null ? null : text(given, "apiKey");
+        String projectId = given == null ? null : text(given, "projectId");
+        if (appId == null || apiKey == null || projectId == null) {
+            reply.fail("core/invalid-argument", "configure needs apiKey, appId and projectId");
+            return;
+        }
+        if (isConfigured(context)) {
+            FirebaseOptions current = FirebaseApp.getInstance().getOptions();
+            if (!appId.equals(current.getApplicationId())
+                    || !apiKey.equals(current.getApiKey())
+                    || !projectId.equals(current.getProjectId())) {
+                reply.fail("core/config-mismatch", "Firebase is already configured for another app");
                 return;
             }
+        } else {
             FirebaseOptions options = new FirebaseOptions.Builder()
                     .setApplicationId(appId)
                     .setApiKey(apiKey)

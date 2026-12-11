@@ -25,31 +25,44 @@ enum Core {
 
     @MainActor
     private static func configure(_ args: [String: Any], _ reply: @escaping Reply) {
-        if FirebaseApp.app() != nil {
-            reply(.success(["configured": true]))
-            return
-        }
         guard let given = args["options"] as? [String: Any],
-            let appId = given["appId"] as? String,
-            let senderId = given["messagingSenderId"] as? String,
-            let apiKey = given["apiKey"] as? String,
-            let projectId = given["projectId"] as? String
+            let appId = text(given, "appId"),
+            let apiKey = text(given, "apiKey"),
+            let projectId = text(given, "projectId")
         else {
             reply(.failure(BridgeError(
-                "core/invalid-argument",
-                "configure needs apiKey, appId, projectId and messagingSenderId")))
+                "core/invalid-argument", "configure needs apiKey, appId and projectId")))
             return
         }
+        if let current = FirebaseApp.app()?.options {
+            if current.googleAppID == appId, current.apiKey == apiKey, current.projectID == projectId {
+                reply(.success(["configured": true]))
+            } else {
+                reply(.failure(BridgeError(
+                    "core/config-mismatch", "Firebase is already configured for another app")))
+            }
+            return
+        }
+        let senderId = text(given, "messagingSenderId") ?? projectNumber(inAppId: appId)
         let options = FirebaseOptions(googleAppID: appId, gcmSenderID: senderId)
         options.apiKey = apiKey
         options.projectID = projectId
-        options.storageBucket = given["storageBucket"] as? String
-        options.databaseURL = given["databaseURL"] as? String
+        options.storageBucket = text(given, "storageBucket")
+        options.databaseURL = text(given, "databaseURL")
         if let bundleId = Bundle.main.bundleIdentifier { options.bundleID = bundleId }
         Bridge.catching(reply) {
             FirebaseApp.configure(options: options)
             reply(.success(["configured": true]))
         }
+    }
+
+    private static func text(_ object: [String: Any], _ key: String) -> String? {
+        guard let value = object[key] as? String, !value.isEmpty else { return nil }
+        return value
+    }
+
+    private static func projectNumber(inAppId appId: String) -> String {
+        appId.split(separator: ":").dropFirst().first.map(String.init) ?? ""
     }
 
     @MainActor
