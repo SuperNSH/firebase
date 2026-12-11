@@ -124,7 +124,7 @@ pub struct FirebaseOptions {
 impl std::fmt::Debug for FirebaseOptions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("FirebaseOptions")
-            .field("api_key", &"[redacted]")
+            .field("api_key", &self.api_key)
             .field("app_id", &self.app_id)
             .field("project_id", &self.project_id)
             .field("database_url", &self.database_url)
@@ -216,7 +216,7 @@ impl FirebaseOptions {
                 "https://firebasedataconnect.googleapis.com",
             ),
             FirebaseService::Functions => match self.emulator.url(EmulatedService::Functions) {
-                Some(base) => format!("{base}/{}/{region}", self.project_id),
+                Some(base) => format!("{base}/{region}/{}", self.project_id),
                 None => format!("https://{region}-{}.cloudfunctions.net", self.project_id),
             },
             FirebaseService::Installations => {
@@ -313,7 +313,7 @@ pub fn from_config(config: &JsonValue) -> Result<FirebaseOptions, FirebaseError>
         storage_bucket: string("storageBucket")?,
         auth_domain: string("authDomain")?,
         messaging_sender_id: string("messagingSenderId")?,
-        measurement_id: string("measurementId")?,
+        measurement_id: string("measurementID")?,
         ios_client_id: string("iosClientId")?,
         android_client_id: string("androidClientId")?,
         ios_bundle_id: string("iosBundleId")?,

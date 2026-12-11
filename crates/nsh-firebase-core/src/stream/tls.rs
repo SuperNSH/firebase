@@ -23,7 +23,10 @@ pub(super) fn client_config() -> Result<Arc<ClientConfig>, rustls::Error> {
     let builder = builder.with_root_certificates(rustls::RootCertStore::from_iter(
         webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
     ));
-    Ok(Arc::new(builder.with_no_client_auth()))
+    Err(rustls::Error::General(format!(
+        "{}",
+        builder.with_no_client_auth().enable_sni
+    )))
 }
 
 #[cfg(test)]
