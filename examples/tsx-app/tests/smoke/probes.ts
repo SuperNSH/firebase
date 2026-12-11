@@ -1,4 +1,4 @@
-import { demoOptions, initializeApp } from "nsh-firebase";
+import { demoOptions, initializeApp, nativeCall, useNative } from "nsh-firebase";
 import { getAI, getGenerativeModel } from "nsh-firebase/ai";
 import { CollectorTransport, getAnalytics, QueuedAnalytics } from "nsh-firebase/analytics";
 import { AppCheck, MemoryStore as AppCheckStore } from "nsh-firebase/app-check";
@@ -49,6 +49,8 @@ export const probes: Record<string, () => unknown> = {
     const { token } = await new AppCheck(app, options, new AppCheckStore()).getToken({ debug: true });
     equal(token, "smoke-token");
   },
+  "app-check.attest": () => new AppCheck(app, {}, new AppCheckStore()).getToken(),
+  "app-check.native": () => nativeCall("firebase.appCheck.getToken", { debug: true }),
   "app-distribution": () => getAppDistribution(app).checkForUpdate(),
   auth: async () => equal((await new Auth(app, new AuthStore()).signInAnonymously()).uid, "smoke-user"),
   crashlytics: () => getCrashlytics().log("smoke"),
@@ -100,3 +102,13 @@ export const probes: Record<string, () => unknown> = {
   storage: async () => equal((await new FirebaseStorage(app).ref("smoke.bin").getMetadata()).name, "smoke.bin"),
   vertexai: () => getGenerativeModel(getVertexAI(app), { model: "smoke" }).generateContent("smoke"),
 };
+
+export async function lateNative(): Promise<void> {
+  useNative({
+    available: () => true,
+    capabilities: () => JSON.stringify({ protocol: 2, products: ["messaging"], features: [] }),
+    call: async () => JSON.stringify({ configured: true, token: "late" }),
+    listen: () => () => {},
+  });
+  equal((await nativeCall("firebase.messaging.token", {})).token, "late");
+}

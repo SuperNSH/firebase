@@ -43,6 +43,7 @@ export async function probe() {
     fid: await ask("firebase.installations.getId"),
     permission: await ask("firebase.messaging.permission"),
     crashed: await ask("firebase.crashlytics.didCrashDuringPreviousExecution"),
+    appCheck: await ask("firebase.appCheck.getToken", { debug: true }),
     analytics: await ask("firebase.analytics.appInstanceId"),
   };
   stop();

@@ -6,10 +6,15 @@ use std::{
 use nsh_core::{platform::HttpRequest, prelude::*};
 use nsh_firebase_ai::FirebaseAi;
 use nsh_firebase_analytics::{Analytics, AnalyticsConfig};
-use nsh_firebase_app_check::{AppCheck, AppCheckOptions};
+use nsh_firebase_app_check::{AppCheck, AppCheckOptions, NativeAppCheck};
 use nsh_firebase_app_distribution::AppDistribution;
 use nsh_firebase_auth::Auth;
-use nsh_firebase_core::{FirebaseApp, FirebaseError, PureHost};
+use nsh_firebase_core::{
+    Capabilities, FirebaseApp, FirebaseError, FirebaseHost, PureHost, call, default_host,
+    host::HostCallFuture,
+    set_default_host,
+    wire_gen::{MessagingToken, MessagingTokenArgs},
+};
 use nsh_firebase_crashlytics::Crashlytics;
 use nsh_firebase_data_connect::DataConnect;
 use nsh_firebase_database::{
@@ -36,6 +41,11 @@ pub fn all(app: &Arc<FirebaseApp>) -> Vec<(&'static str, Probe)> {
         ("ai", Box::pin(ai())),
         ("analytics", Box::pin(analytics(Arc::clone(app)))),
         ("app-check", Box::pin(app_check(Arc::clone(app)))),
+        (
+            "app-check.attest",
+            Box::pin(app_check_attest(Arc::clone(app))),
+        ),
+        ("app-check.native", Box::pin(app_check_native())),
         ("app-distribution", Box::pin(app_distribution())),
         ("auth", Box::pin(auth(Arc::clone(app)))),
         ("crashlytics", Box::pin(crashlytics())),
@@ -57,6 +67,7 @@ pub fn all(app: &Arc<FirebaseApp>) -> Vec<(&'static str, Probe)> {
         ),
         ("remote-config", Box::pin(remote_config())),
         ("storage", Box::pin(storage(Arc::clone(app)))),
+        ("native.late", Box::pin(native_late())),
     ]
 }
 
@@ -79,6 +90,21 @@ async fn app_check(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
     let store = Arc::new(nsh_firebase_app_check::MemoryStore::new());
     let token = AppCheck::new(&app, store, options).get_token(true).await?;
     answered(token.token == "smoke-token")
+}
+
+async fn app_check_attest(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
+    let store = Arc::new(nsh_firebase_app_check::MemoryStore::new());
+    AppCheck::new(&app, store, AppCheckOptions::debug(""))
+        .get_token(false)
+        .await
+        .map(drop)
+}
+
+async fn app_check_native() -> Result<(), FirebaseError> {
+    NativeAppCheck::new(Arc::new(PureHost))
+        .get_token(true)
+        .await
+        .map(drop)
 }
 
 async fn app_distribution() -> Result<(), FirebaseError> {
@@ -189,6 +215,32 @@ async fn storage(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
         .get_metadata()
         .await?;
     answered(metadata.name == "smoke.bin")
+}
+
+async fn native_late() -> Result<(), FirebaseError> {
+    set_default_host(Some(Arc::new(LateHost)));
+    let reply = call::<MessagingToken>(&*default_host(), &MessagingTokenArgs::default()).await?;
+    answered(reply.token == "late")
+}
+
+struct LateHost;
+
+impl FirebaseHost for LateHost {
+    fn call(&self, _name: &str, _args: Value) -> HostCallFuture {
+        Box::pin(async { Ok(json!({ "configured": true, "token": "late" })) })
+    }
+
+    fn post(&self, _name: &str, _args: Value) -> Result<(), FirebaseError> {
+        Ok(())
+    }
+
+    fn capabilities(&self) -> Option<Capabilities> {
+        Some(Capabilities {
+            protocol: 2,
+            products: vec!["messaging".to_owned()],
+            ..Capabilities::default()
+        })
+    }
 }
 
 struct WholeBodyStream;
