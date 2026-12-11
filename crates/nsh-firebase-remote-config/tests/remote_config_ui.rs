@@ -639,13 +639,11 @@ fn Refusing() -> impl IntoElement {
 fn a_stream_that_cannot_connect_backs_off_and_gives_up_after_eight_tries() {
     let (mut app, _) = started(Root::of::<Refusing>(), in_turn(vec![config("hello", 1)]));
     app.first_render().unwrap();
-    for turn in 1..=8 {
+    for turn in 1..8 {
         app.wait_for(&format!("text:try {turn}")).unwrap();
         app.run_for(Duration::from_secs(20)).unwrap();
-        if turn < 8 {
-            assert!(app.shows(&format!("try {turn}")));
-            app.fast_forward(Duration::from_secs(4 * 60 * 60)).unwrap();
-        }
+        assert!(app.shows(&format!("try {turn}")));
+        app.fast_forward(Duration::from_secs(4 * 60 * 60)).unwrap();
     }
     app.wait_for("text:remote-config/stream-error").unwrap();
 }

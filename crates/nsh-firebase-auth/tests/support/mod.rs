@@ -12,6 +12,7 @@ use nsh_testing::Headless;
 use serde_json::Value as JsonValue;
 
 pub const T0_SECS: u64 = 1_767_258_000;
+const CAPABILITIES: &str = r#"{ "network": { "hosts": ["*"] }, "host": true }"#;
 
 pub type Outcome = Pin<Box<dyn Future<Output = Result<JsonValue, FirebaseError>>>>;
 pub type Scenario = fn() -> Outcome;
@@ -40,7 +41,8 @@ pub struct Running {
 pub fn start(scenario: Scenario, network: Arc<dyn Network>, manual_clock: bool) -> Running {
     let turn = lock(&TURN);
     *lock(&SCENARIO) = Some(scenario);
-    let mut config = EngineConfig::new(Root::of::<ScenarioApp>());
+    let root = Root::of::<ScenarioApp>().capabilities_json(CAPABILITIES);
+    let mut config = EngineConfig::new(root);
     if manual_clock {
         config.clock = Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(T0_SECS));
     }

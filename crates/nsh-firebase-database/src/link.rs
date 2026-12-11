@@ -7,6 +7,7 @@ use std::task::{Poll, Waker};
 use std::time::Duration;
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use nsh_core::element::engine_id;
 use nsh_core::prelude::{Owner, spawn, timer};
 use nsh_core::storage::Storage;
 use nsh_core::time::unix_ms;
@@ -385,7 +386,7 @@ impl Link {
     }
 
     fn flush(self: &Rc<Self>) {
-        if self.flushing.replace(true) {
+        if engine_id().is_none() || self.flushing.replace(true) {
             return;
         }
         loop {

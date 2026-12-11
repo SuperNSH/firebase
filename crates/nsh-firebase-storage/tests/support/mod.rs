@@ -278,7 +278,8 @@ impl Server {
     }
 
     fn read(&self, seen: &Seen) -> StubResponse {
-        let (_, rest) = seen.url.split_once("/o").unwrap();
+        let (_, bucket) = seen.url.split_once("/v0/b/").unwrap();
+        let (_, rest) = bucket.split_once("/o").unwrap();
         let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
         if path.is_empty() {
             return self.list(query);

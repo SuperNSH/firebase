@@ -462,15 +462,25 @@ fn what_was_written_offline_is_there_when_the_app_opens_again() {
     assert!(keys[0].starts_with("nsh.firebase.database."));
     let saved = disk.0.lock().unwrap().remove(&keys[0]).unwrap();
     let renamed = keys[0].replace("wire-disk-first", "wire-disk-second");
-    disk.0.lock().unwrap().insert(renamed, saved);
-    let mut again = Page::open_on("wire-disk-second", Arc::clone(&disk));
+    // why: NSH reads a storage backend once and shares its entries with every engine on it.
+    let copied: Arc<Disk> = Arc::default();
+    copied.0.lock().unwrap().insert(renamed, saved);
+    let mut again = Page::open_on("wire-disk-second", Arc::clone(&copied));
     again.press("persist");
     again.press("offline");
     again.press("listen");
     again.wait(r#"persist ok | {"a":1}"#);
     again.press("forget");
     again.wait(r#"persist ok | {"a":1} | forget ok"#);
-    assert!(disk.keys().is_empty());
+    assert!(copied.keys().is_empty());
+}
+
+#[test]
+fn a_listener_held_past_the_end_of_its_app_is_dropped_quietly() {
+    let mut page = Page::open("wire-held");
+    page.press("persist");
+    page.wait("persist ok");
+    page.press("listen");
 }
 
 #[test]

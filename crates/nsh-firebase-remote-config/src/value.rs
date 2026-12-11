@@ -53,7 +53,7 @@ impl RemoteConfigValue {
     }
 
     pub fn as_number(&self) -> f64 {
-        let parsed = self.value.parse().unwrap_or(0.0);
+        let parsed = self.value.trim().parse().unwrap_or(0.0);
         if f64::is_finite(parsed) { parsed } else { 0.0 }
     }
 
