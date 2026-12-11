@@ -19,7 +19,7 @@ let failed = false;
 
 for (const list of readdirSync(lists).sort()) {
   const product = list.split(".")[0]!;
-  if (!existsSync(join(root, "contract/pending")) || existsSync(join(root, "contract/pending", product))) {
+  if (!contract || existsSync(join(root, "contract/pending", product))) {
     console.log(`pending ${list}`);
     continue;
   }
