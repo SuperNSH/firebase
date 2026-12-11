@@ -8,8 +8,9 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 public final class NshFirebaseBridge {
@@ -30,17 +31,19 @@ public final class NshFirebaseBridge {
     static native void emit(String name, String json);
 
     public static String products() {
-        StringBuilder names = new StringBuilder();
-        for (Map.Entry<String, String> product : SDK_CLASSES.entrySet()) {
-            if (!isPresent(product.getValue())) continue;
-            if (names.length() > 0) names.append(',');
-            names.append(product.getKey());
-        }
-        return names.toString();
+        return String.join(",", linkedProducts());
     }
 
     static JSONArray productList() {
-        return new JSONArray(Arrays.asList(products().split(",")));
+        return new JSONArray(linkedProducts());
+    }
+
+    private static List<String> linkedProducts() {
+        List<String> names = new ArrayList<>();
+        for (Map.Entry<String, String> product : SDK_CLASSES.entrySet()) {
+            if (isPresent(product.getValue())) names.add(product.getKey());
+        }
+        return names;
     }
 
     private static boolean isLinked(String call) {
