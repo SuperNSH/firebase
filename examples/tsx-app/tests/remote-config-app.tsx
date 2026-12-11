@@ -1,6 +1,7 @@
 import { mount, signal, Text, View } from "nsh";
 import {
   getRemoteConfig,
+  RemoteConfig,
   type RemoteConfigClient,
   type RemoteConfigTransport,
 } from "nsh-firebase/remote-config";
@@ -89,6 +90,8 @@ export function RemoteConfigExerciseApp() {
     init(() => getRemoteConfig(app, { forcePure: true }), "pure client ready");
   };
 
+  const initBare = () => init(() => new RemoteConfig(null), "bare client ready");
+
   const initTransport = () => {
     const app = initializeApp(demoOptions());
     init(() => getRemoteConfig(app, { transport: stub }), "transport client ready");
@@ -175,6 +178,9 @@ export function RemoteConfigExerciseApp() {
       <Text testID="status">{statusLine()}</Text>
       <View testID="init-pure" role="button" onPress={initPure} class="bg-primary p-1">
         <Text class="text-primary-foreground">init pure</Text>
+      </View>
+      <View testID="init-bare" role="button" onPress={initBare} class="bg-primary p-1">
+        <Text class="text-primary-foreground">init bare</Text>
       </View>
       <View testID="init-transport" role="button" onPress={initTransport} class="bg-primary p-1">
         <Text class="text-primary-foreground">init transport</Text>

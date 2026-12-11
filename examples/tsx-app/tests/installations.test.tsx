@@ -1,5 +1,6 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { App, StubRequest } from "nsh/test";
+import { SDK_VERSION } from "nsh-firebase/core";
 
 const ENTRY = "./installations-entry.tsx";
 
@@ -81,7 +82,7 @@ describe("installations", () => {
     expect(fid).toMatch(/^[cdef][A-Za-z0-9_-]{21}$/);
     expect(body.authVersion).toBe("FIS_v2");
     expect(body.appId).toBe("1:000000000000:web:demo-nsh");
-    expect(body.sdkVersion).toBe("w:0.1.0");
+    expect(body.sdkVersion).toBe(`w:${SDK_VERSION}`);
 
     await app.press("id:reinstall");
     await app.waitFor(`text:restored: fid=${fid} refresh=refresh-token-1`);
@@ -107,7 +108,7 @@ describe("installations", () => {
     expect(generated[1].url).toBe(`${REGISTER_URL}/${fid}/authTokens:generate`);
     expect(header(generated[1], "Authorization")).toBe("FIS_v2 refresh-token-1");
     expect(JSON.parse(generated[1].body ?? "{}")).toEqual({
-      installation: { sdkVersion: "w:0.1.0", appId: "1:000000000000:web:demo-nsh" },
+      installation: { sdkVersion: `w:${SDK_VERSION}`, appId: "1:000000000000:web:demo-nsh" },
     });
     await app.press("id:expires");
     await app.waitFor(`text:expires: ${REFRESHED_EXPIRES_AT}`);
@@ -197,8 +198,8 @@ describe("installations", () => {
     await app.press("id:get-token");
     await app.waitFor("text:token: native-token-1");
     expect(app.host.calls()).toEqual([
-      { name: "firebase.installations.getId", data: null },
-      { name: "firebase.installations.getToken", data: null },
+      { name: "firebase.installations.getId", data: {} },
+      { name: "firebase.installations.getToken", data: {} },
     ]);
     expect(app.requests()).toEqual([]);
   });
@@ -238,5 +239,145 @@ describe("installations", () => {
     await app.waitFor(
       "text:token: core/host-error: `firebase.installations.getToken` answered without a token",
     );
+  });
+
+  test("calls made at the same time share one registration and one token", async () => {
+    const app: App = await open(ENTRY, { clock: { time: T0 }, network: routes(registerRoute()) });
+    await app.press("id:listen");
+    await app.press("id:together");
+    await app.waitFor("text:together: true auth-token-1 auth-token-1");
+    const registrations = app.requests();
+    expect(registrations.length).toBe(1);
+    const { fid } = JSON.parse(registrations[0].body ?? "{}") as { fid: string };
+    await app.waitFor(`text:changes: ${fid}`);
+  });
+
+  test("refreshes made at the same time share one request", async () => {
+    const app: App = await open(ENTRY, {
+      clock: { time: T0 },
+      network: routes(registerRoute(), tokenRoute("auth-token-2")),
+      storage: { [STORE_KEY]: STORED_RECORD },
+    });
+    await app.press("id:together");
+    await app.waitFor("text:together: true auth-token-2 auth-token-2");
+    expect(app.requests().length).toBe(1);
+  });
+
+  test("a delete removes the installation from the service and the store", async () => {
+    const app: App = await open(ENTRY, {
+      clock: { time: T0 },
+      network: { ...routes(registerRoute()), [`DELETE ${REGISTER_URL}/${STORED_FID}`]: { status: 200, body: {} } },
+      storage: { [STORE_KEY]: STORED_RECORD },
+    });
+    await app.press("id:delete");
+    await app.waitFor("text:delete: null");
+    const sent = app.requests();
+    expect(sent.length).toBe(1);
+    expect(sent[0].method).toBe("DELETE");
+    expect(header(sent[0], "Authorization")).toBe("FIS_v2 stored-refresh");
+    expect(app.storage()[STORE_KEY]).toBeUndefined();
+
+    await app.press("id:get-id");
+    await app.waitFor("text:/^id: [cdef][A-Za-z0-9_-]{21}$/");
+    expect(app.texts().some((text) => text.includes(STORED_FID))).toBe(false);
+  });
+
+  test("a delete the service refuses keeps the installation", async () => {
+    const app: App = await open(ENTRY, {
+      clock: { time: T0 },
+      network: {
+        [`DELETE ${REGISTER_URL}/${STORED_FID}`]: {
+          status: 403,
+          body: { error: { code: 403, message: "no", status: "PERMISSION_DENIED" } },
+        },
+      },
+      storage: { [STORE_KEY]: STORED_RECORD },
+    });
+    await app.press("id:delete");
+    await app.waitFor("text:/^delete: installations\\/request-failed/");
+    expect(app.storage()[STORE_KEY]).toBe(STORED_RECORD);
+  });
+
+  test("an installation that is still registering is not deleted", async () => {
+    const app: App = await open(ENTRY, { clock: { time: T0 }, network: routes(registerRoute()) });
+    await app.press("id:delete-registering");
+    await app.waitFor("text:pending: installations/delete-pending-registration 22");
+  });
+
+  test("a token the service no longer knows starts a new installation", async () => {
+    const app: App = await open(ENTRY, {
+      clock: { time: T0 },
+      network: {
+        ...routes(registerRoute()),
+        [`POST ${TOKEN_GLOB}`]: { status: 401, body: { error: { code: 401, message: "gone", status: "UNAUTHENTICATED" } } },
+      },
+      storage: { [STORE_KEY]: STORED_RECORD },
+    });
+    await app.press("id:listen");
+    await app.press("id:get-token");
+    await app.waitFor("text:token: auth-token-1");
+    const stored = JSON.parse(app.storage()[STORE_KEY] ?? "{}") as { fid: string };
+    expect(stored.fid).not.toBe(STORED_FID);
+    await app.waitFor(`text:changes: ${stored.fid}`);
+  });
+
+  test("a server failure is tried once more", async () => {
+    let failures = 1;
+    const register = registerRoute();
+    const app: App = await open(ENTRY, {
+      clock: { time: T0 },
+      network: routes((request) =>
+        failures-- > 0 ? { status: 503, body: { error: { code: 503, message: "busy" } } } : register(request),
+      ),
+    });
+    await app.press("id:get-id");
+    await app.waitFor("text:/^id: [cdef][A-Za-z0-9_-]{21}$/");
+    expect(app.requests().length).toBe(2);
+  });
+
+  test("a store that rejects leaves an installation for this run", async () => {
+    const app: App = await open(ENTRY, {
+      clock: { time: T0 },
+      network: { ...routes(registerRoute()), [`DELETE ${REGISTER_URL}/*`]: { status: 200, body: {} } },
+    });
+    await app.press("id:rejecting");
+    await app.waitFor("text:rejecting: true null true");
+  });
+
+  test("the native tier deletes, refreshes by force and hears the id change", async () => {
+    const app: App = await open(ENTRY, {
+      clock: {},
+      host: {
+        handlers: {
+          "firebase.installations.getToken": { token: "native-token-2" },
+          "firebase.installations.delete": {},
+        },
+      },
+    });
+    await app.press("id:listen");
+    await app.host.send("firebase.installations.idChanged", { app: "[DEFAULT]", id: "native-fid-2" });
+    await app.host.send("firebase.installations.idChanged", { app: "other", id: "native-fid-3" });
+    await app.waitFor("text:changes: native-fid-2");
+    await app.press("id:unlisten");
+    await app.host.send("firebase.installations.idChanged", { app: "[DEFAULT]", id: "native-fid-4" });
+    await app.waitFor("text:changes: native-fid-2");
+    await app.press("id:force");
+    await app.waitFor("text:refresh: native-token-2");
+    await app.press("id:delete");
+    await app.waitFor("text:delete: null");
+    expect(app.host.calls()).toEqual([
+      { name: "firebase.installations.getToken", data: { forceRefresh: true } },
+      { name: "firebase.installations.delete", data: {} },
+    ]);
+  });
+
+  test("a host that owns the id but cannot delete it says so", async () => {
+    const app: App = await open(ENTRY, {
+      clock: {},
+      host: { handlers: { "firebase.installations.getId": { id: "native-fid-1" } } },
+    });
+    await app.press("id:delete");
+    await app.waitFor("text:/^delete: core\\/unavailable/");
+    expect(app.requests()).toEqual([]);
   });
 });

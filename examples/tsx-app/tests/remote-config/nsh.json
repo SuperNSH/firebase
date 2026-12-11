@@ -1,0 +1,24 @@
+{
+  "name": "RemoteConfigTests",
+  "id": "dev.nsh.firebase.remoteconfig",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "firebaseinstallations.googleapis.com",
+        "firebaseremoteconfig.googleapis.com",
+        "firebaseremoteconfigrealtime.googleapis.com"
+      ]
+    },
+    "host": [
+      "firebase.*"
+    ]
+  },
+  "dependencies": {
+    "nsh-firebase": {
+      "path": "../../../../tsx"
+    }
+  }
+}

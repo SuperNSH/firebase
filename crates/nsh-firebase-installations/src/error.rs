@@ -1,7 +1,9 @@
 use nsh_firebase_core::FirebaseError;
+use nsh_firebase_core::wire_gen::codes::installations as codes;
 
 pub const MISSING_APP_CONFIG: &str = "installations/missing-app-config-values";
-pub const REQUEST_FAILED: &str = "installations/request-failed";
+pub const REQUEST_FAILED: &str = codes::REQUEST_FAILED;
+pub const DELETE_PENDING_REGISTRATION: &str = codes::DELETE_PENDING_REGISTRATION;
 pub const INTERNAL_ERROR: &str = "installations/internal-error";
 pub const INVALID_RESPONSE: &str = "installations/invalid-response";
 pub const REGISTER_IN_PROGRESS: &str = "installations/register-in-progress";

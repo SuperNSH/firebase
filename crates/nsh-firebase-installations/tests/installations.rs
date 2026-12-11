@@ -1,11 +1,16 @@
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 
 use nsh_firebase_core::error::{ACCESS_DENIED, FirebaseError, HOST_ERROR};
-use nsh_firebase_core::host::{FirebaseHost, HostChannel, NativeHost};
-use nsh_firebase_installations::{Installations, KeyValueStore, MemoryStore};
+use nsh_firebase_core::host::{
+    FirebaseHost, HostCallFuture, HostChannel, HostListener, NativeHost, PureHost,
+};
+use nsh_firebase_core::subscription::Subscription;
+use nsh_firebase_installations::{Installations, KeyValueStore, MemoryStore, get_installations};
 use serde_json::{Value as JsonValue, json};
 
 struct StubChannel {
@@ -90,7 +95,10 @@ async fn get_id_routes_through_the_host_and_reads_the_id() {
     assert_eq!(installations.id(), None);
     assert_eq!(
         calls(&channel),
-        vec![("firebase.installations.getId".to_owned(), JsonValue::Null)]
+        vec![(
+            "firebase.installations.getId".to_owned(),
+            json!({ "app": "installations-native-test" })
+        )]
     );
 }
 
@@ -108,7 +116,7 @@ async fn get_token_routes_through_the_host_and_reads_the_token() {
         calls(&channel),
         vec![(
             "firebase.installations.getToken".to_owned(),
-            JsonValue::Null
+            json!({ "app": "installations-native-test", "forceRefresh": true })
         )]
     );
 }
@@ -161,4 +169,74 @@ async fn a_refused_host_name_stays_a_denial() {
     let error = installations.get_token(false).await.unwrap_err();
     assert_eq!(error.code, ACCESS_DENIED);
     assert_eq!(error.native_code.as_deref(), Some("ERR_ACCESS_DENIED"));
+}
+
+#[tokio::test]
+async fn delete_routes_through_the_host() {
+    let (installations, channel) = stub(&[answered("firebase.installations.delete", json!({}))]);
+    installations.delete().await.unwrap();
+    assert_eq!(
+        calls(&channel),
+        vec![(
+            "firebase.installations.delete".to_owned(),
+            json!({ "app": "installations-native-test" })
+        )]
+    );
+}
+
+#[test]
+fn one_app_has_one_installations_until_it_is_deleted() {
+    let options = nsh_firebase_core::FirebaseOptions::demo();
+    let app = nsh_firebase_core::initialize_app(options.clone(), "installations-cached").unwrap();
+    let first = get_installations(&app);
+    assert!(Arc::ptr_eq(&first, &get_installations(&app)));
+    nsh_firebase_core::delete_app(&app);
+    let again = nsh_firebase_core::initialize_app(options, "installations-cached").unwrap();
+    assert!(!Arc::ptr_eq(&first, &get_installations(&again)));
+}
+
+#[derive(Default)]
+struct EventHost(RefCell<Vec<HostListener>>);
+
+thread_local! {
+    static EVENTS: EventHost = EventHost::default();
+}
+
+struct Emitter;
+
+impl FirebaseHost for Emitter {
+    fn call(&self, name: &str, args: JsonValue) -> HostCallFuture {
+        PureHost.call(name, args)
+    }
+
+    fn post(&self, name: &str, args: JsonValue) -> Result<(), FirebaseError> {
+        PureHost.post(name, args)
+    }
+
+    fn on(&self, event: &str, listener: HostListener) -> Subscription {
+        assert_eq!(event, "firebase.installations.idChanged");
+        EVENTS.with(|events| events.0.borrow_mut().push(listener));
+        Subscription::new(|| EVENTS.with(|events| events.0.borrow_mut().clear()))
+    }
+}
+
+fn emit(payload: JsonValue) {
+    let listeners = EVENTS.with(|events| events.0.borrow().clone());
+    for listener in listeners {
+        listener(&payload);
+    }
+}
+
+#[test]
+fn the_native_id_change_reaches_its_own_app_until_the_listener_leaves() {
+    let installations = installations(Arc::new(Emitter));
+    let heard = Rc::new(RefCell::new(Vec::new()));
+    let sink = Rc::clone(&heard);
+    let listening = installations.on_id_change(move |id| sink.borrow_mut().push(id.to_owned()));
+    emit(json!({ "app": "installations-native-test", "id": "fid-1" }));
+    emit(json!({ "app": "another", "id": "fid-2" }));
+    emit(json!({ "app": "installations-native-test" }));
+    drop(listening);
+    emit(json!({ "app": "installations-native-test", "id": "fid-3" }));
+    assert_eq!(*heard.borrow(), ["fid-1"]);
 }

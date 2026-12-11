@@ -36,11 +36,11 @@ describe("remote-config", () => {
     await app.waitFor(`text:${VALUES_BEFORE_DEFAULTS}`);
   });
 
-  test("without a transport the fetch rejects with the oauth code and nothing is pretended", async () => {
+  test("without an app or a transport the fetch rejects and nothing is pretended", async () => {
     const app: App = await open(ENTRY, { clock: {} });
     await app.waitFor("text:ready");
-    await app.press("id:init-pure");
-    await app.waitFor("text:pure client ready");
+    await app.press("id:init-bare");
+    await app.waitFor("text:bare client ready");
     await app.press("id:fetch");
     await app.waitFor("text:/^fetch failed: remote-config.unavailable/");
     await app.waitFor("text:last fetch: no_fetch_yet");
@@ -147,13 +147,13 @@ describe("remote-config", () => {
           },
         },
       },
-      { name: "firebase.remote-config.getDefaults", data: null },
+      { name: "firebase.remote-config.getDefaults", data: {} },
       { name: "firebase.remote-config.get", data: { key: "welcome_message" } },
       { name: "firebase.remote-config.get", data: { key: "feature_flag_dark_mode" } },
       { name: "firebase.remote-config.get", data: { key: "tip_amount" } },
       { name: "firebase.remote-config.get", data: { key: "ml_prompt" } },
       { name: "firebase.remote-config.get", data: { key: "checkout_button_label" } },
-      { name: "firebase.remote-config.fetchAndActivate", data: null },
+      { name: "firebase.remote-config.fetchAndActivate", data: {} },
     ]);
   });
 

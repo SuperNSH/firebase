@@ -1,220 +1,248 @@
-import { getApp, type FirebaseApp } from "../core/app";
-import { CODES, FirebaseError, toFirebaseError } from "../core/error";
-import type { FirebaseTier } from "../core/tier";
-import { RC_CODES } from "./codes";
-import { parseRemoteConfigTemplate } from "./template";
+import { CODES, FirebaseError, getApp, isNativeSupported, log, nativeCallOr, nativeOn, toFirebaseError } from "../core";
+import type { FirebaseApp, WireCalls, WireEvents } from "../core";
+import { NATIVE_GET_DEFAULTS, NativeRemoteConfig, type NativeCaller, type NativeName } from "./native";
+import { RemoteConfig } from "./pure";
+import { DEFAULT_NAMESPACE } from "./rest";
 import type {
+  ConfigUpdateObserver,
+  CustomSignals,
   FetchAndActivateResult,
-  ParsedRemoteConfigTemplate,
+  FetchResponse,
   RemoteConfigClient,
   RemoteConfigConfig,
   RemoteConfigDefaults,
+  RemoteConfigInfo,
+  RemoteConfigLogLevel,
+  RemoteConfigSettings,
   RemoteConfigStatus,
-  RemoteConfigTransport,
+  Unsubscribe,
 } from "./types";
+import type { RemoteConfigValue } from "./value";
 
-export const NATIVE_SET_DEFAULTS = "firebase.remote-config.setDefaults";
-export const NATIVE_GET_DEFAULTS = "firebase.remote-config.getDefaults";
-export const NATIVE_FETCH_AND_ACTIVATE = "firebase.remote-config.fetchAndActivate";
-export const NATIVE_GET = "firebase.remote-config.get";
-
-const SDK_BOOL_TRUE = ["1", "true", "t", "yes", "y", "on"];
-
-export const OAUTH_MESSAGE =
-  "Remote Config fetch needs an OAuth 2.0 access token from a service account " +
-  "(scope https://www.googleapis.com/auth/firebase.remoteconfig); the web API key " +
-  "cannot authorize firebaseremoteconfig.googleapis.com and the emulator suite has " +
-  "no Remote Config service, so nothing was fetched — supply a transport";
-
-function toBoolean(value: string | null): boolean {
-  return value === null ? false : SDK_BOOL_TRUE.includes(value.toLowerCase());
-}
-
-function toNumber(value: string | null): number {
-  if (value === null) return 0;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function stringDefault(value: string | number | boolean): string {
-  return typeof value === "string" ? value : String(value);
-}
-
-function validateDefaults(defaults: RemoteConfigDefaults): void {
-  if (typeof defaults !== "object" || defaults === null || Array.isArray(defaults)) {
-    throw new FirebaseError(CODES.invalidArgument, "defaults is not an object");
-  }
-  for (const [key, value] of Object.entries(defaults)) {
-    if (
-      typeof value !== "string" &&
-      typeof value !== "number" &&
-      typeof value !== "boolean"
-    ) {
-      throw new FirebaseError(
-        CODES.invalidArgument,
-        `defaults.${key} is not a string, number or boolean`,
-      );
-    }
+class NotNative extends FirebaseError {
+  constructor(name: string) {
+    super(CODES.unavailable, `nothing native answers ${name}`);
   }
 }
 
-function hostError(handler: string, problem: string): FirebaseError {
-  return new FirebaseError(CODES.hostError, `the ${handler} handler returned ${problem}`);
+function nativeAnswer(name: NativeName, args: Record<string, unknown>): Promise<unknown> {
+  return nativeCallOr(name, args as WireCalls[NativeName]["args"], () => Promise.reject(new NotNative(name)));
 }
 
-function objectOf(result: unknown, handler: string): Record<string, unknown> {
-  if (typeof result !== "object" || result === null) {
-    throw hostError(handler, "a non-object answer");
+class TieredRemoteConfig implements RemoteConfigClient {
+  readonly pure: RemoteConfig;
+  private readonly native: NativeRemoteConfig;
+  private usesNative = false;
+
+  constructor(
+    readonly app: FirebaseApp,
+    readonly initialFetchResponse: FetchResponse | undefined,
+    templateId: string,
+  ) {
+    this.pure = new RemoteConfig(null, { app, templateId, initialFetchResponse });
+    this.native = new NativeRemoteConfig(this.caller(), app);
   }
-  return result as Record<string, unknown>;
-}
-
-function mapOf(result: unknown, handler: string): RemoteConfigDefaults {
-  const map = objectOf(result, handler)["map"];
-  if (typeof map !== "object" || map === null) {
-    throw hostError(handler, "no `map` object");
-  }
-  return map as RemoteConfigDefaults;
-}
-
-export class RemoteConfig implements RemoteConfigClient {
-  private defaults: RemoteConfigDefaults = {};
-  private active: Record<string, string> = {};
-  private status: RemoteConfigStatus = "no_fetch_yet";
-  private fetchedAtMs: number | null = null;
-
-  constructor(private readonly transport: RemoteConfigTransport | null) {}
 
   get lastFetchStatus(): RemoteConfigStatus {
-    return this.status;
+    return this.used().lastFetchStatus;
   }
 
-  get lastFetchTimeMs(): number | null {
-    return this.fetchedAtMs;
+  get fetchTimeMillis(): number {
+    return this.used().fetchTimeMillis;
+  }
+
+  get settings(): RemoteConfigSettings {
+    return this.pure.settings;
+  }
+
+  set settings(settings: RemoteConfigSettings) {
+    this.pure.settings = settings;
+    this.setConfigSettings(settings).catch((error) => report("settings", error));
+  }
+
+  get defaultConfig(): RemoteConfigDefaults {
+    return this.pure.defaultConfig;
+  }
+
+  set defaultConfig(defaults: RemoteConfigDefaults) {
+    this.pure.defaultConfig = defaults;
+    this.setDefaults(defaults).catch((error) => report("defaultConfig", error));
+  }
+
+  async setConfigSettings(settings: Partial<RemoteConfigSettings>): Promise<void> {
+    await this.pure.setConfigSettings(settings);
+    await this.attempt((client) => client.setConfigSettings(settings));
   }
 
   async setDefaults(defaults: RemoteConfigDefaults): Promise<void> {
-    validateDefaults(defaults);
-    this.defaults = { ...defaults };
+    await this.pure.setDefaults(defaults);
+    await this.attempt((client) => client.setDefaults(defaults));
   }
 
-  async getDefaults(): Promise<RemoteConfigDefaults> {
-    return { ...this.defaults };
+  getDefaults(): Promise<RemoteConfigDefaults> {
+    return this.attempt((client) => client.getDefaults());
   }
 
-  async get(key: string): Promise<string | null> {
-    if (key === "") throw new FirebaseError(CODES.invalidArgument, "the key is empty");
-    if (key in this.active) return this.active[key];
-    if (key in this.defaults) return stringDefault(this.defaults[key]);
-    return null;
+  setDefaultsFromResource(resourceName: string): Promise<void> {
+    return this.attempt((client) => client.setDefaultsFromResource(resourceName));
   }
 
-  async getString(key: string): Promise<string> {
-    return (await this.get(key)) ?? "";
+  ensureInitialized(): Promise<void> {
+    return this.attempt((client) => client.ensureInitialized());
   }
 
-  async getBoolean(key: string): Promise<boolean> {
-    return toBoolean(await this.get(key));
+  info(): Promise<RemoteConfigInfo> {
+    return this.attempt((client) => client.info());
   }
 
-  async getNumber(key: string): Promise<number> {
-    return toNumber(await this.get(key));
+  fetch(expirationSeconds?: number): Promise<void> {
+    return this.attempt((client) => client.fetch(expirationSeconds));
   }
 
-  async fetchAndActivate(): Promise<FetchAndActivateResult> {
-    if (this.transport === null) {
-      throw new FirebaseError(RC_CODES.unavailable, OAUTH_MESSAGE);
-    }
-    let document: unknown;
+  activate(): Promise<boolean> {
+    return this.attempt((client) => client.activate());
+  }
+
+  fetchAndActivate(): Promise<FetchAndActivateResult> {
+    return this.attempt((client) => client.fetchAndActivate());
+  }
+
+  setCustomSignals(signals: CustomSignals): Promise<void> {
+    return this.attempt((client) => client.setCustomSignals(signals));
+  }
+
+  async reset(): Promise<void> {
+    await this.attempt((client) => client.reset());
+    if (this.usesNative) await this.pure.reset();
+  }
+
+  getAll(): Promise<Record<string, RemoteConfigValue>> {
+    return this.attempt((client) => client.getAll());
+  }
+
+  getValue(key: string): Promise<RemoteConfigValue> {
+    return this.attempt((client) => client.getValue(key));
+  }
+
+  get(key: string): Promise<string | null> {
+    return this.attempt((client) => client.get(key));
+  }
+
+  getString(key: string): Promise<string> {
+    return this.attempt((client) => client.getString(key));
+  }
+
+  getBoolean(key: string): Promise<boolean> {
+    return this.attempt((client) => client.getBoolean(key));
+  }
+
+  getNumber(key: string): Promise<number> {
+    return this.attempt((client) => client.getNumber(key));
+  }
+
+  current(key: string): RemoteConfigValue {
+    return this.used().current(key);
+  }
+
+  currentAll(): Record<string, RemoteConfigValue> {
+    return this.used().currentAll();
+  }
+
+  onConfigUpdate(observer: ConfigUpdateObserver): Unsubscribe {
+    let stopped = false;
+    let off: Unsubscribe = () => {};
+    const usePure = async () => {
+      const refused = await this.hostOwnsTheConfig();
+      if (stopped) return;
+      if (refused) observer.error(unavailable());
+      else off = this.pure.onConfigUpdate(observer);
+    };
+    off = this.native.onConfigUpdate({
+      next: (update) => observer.next(update),
+      error: (error) => {
+        if (error instanceof NotNative) void usePure();
+        else observer.error(error);
+      },
+      complete: () => observer.complete(),
+    });
+    return () => {
+      stopped = true;
+      off();
+    };
+  }
+
+  setLogLevel(level: RemoteConfigLogLevel): void {
+    this.pure.setLogLevel(level);
+  }
+
+  private caller(): NativeCaller {
+    return {
+      call: async (name, args) => {
+        try {
+          const reply = await nativeAnswer(name, args);
+          this.usesNative = true;
+          return reply;
+        } catch (error) {
+          if (!(error instanceof NotNative)) this.usesNative = true;
+          throw error;
+        }
+      },
+      on: (event, listener) => nativeOn(event as keyof WireEvents, listener),
+    };
+  }
+
+  private used(): RemoteConfigClient {
+    return this.usesNative ? this.native : this.pure;
+  }
+
+  private async attempt<T>(run: (client: RemoteConfigClient) => Promise<T>): Promise<T> {
     try {
-      document = await this.transport.fetchTemplate();
+      return await run(this.native);
     } catch (error) {
-      this.recordFailure();
-      throw toFirebaseError(error);
+      if (!(error instanceof NotNative)) throw error;
     }
-    let template: ParsedRemoteConfigTemplate;
-    try {
-      template = parseRemoteConfigTemplate(document);
-    } catch (error) {
-      this.recordFailure();
-      throw error;
-    }
-    this.active = { ...template.resolvedValues };
-    this.status = "success";
-    this.fetchedAtMs = Date.now();
-    return { activated: true, lastFetchStatus: this.status };
+    if (await this.hostOwnsTheConfig()) throw unavailable();
+    this.usesNative = false;
+    return run(this.pure);
   }
 
-  private recordFailure(): void {
-    this.status = "failure";
-    this.fetchedAtMs = Date.now();
-  }
-}
-
-export class NativeRemoteConfig implements RemoteConfigClient {
-  private status: RemoteConfigStatus = "no_fetch_yet";
-
-  constructor(private readonly tier: FirebaseTier) {}
-
-  get lastFetchStatus(): RemoteConfigStatus {
-    return this.status;
-  }
-
-  async setDefaults(defaults: RemoteConfigDefaults): Promise<void> {
-    validateDefaults(defaults);
-    await this.tier.call(NATIVE_SET_DEFAULTS, { map: defaults });
-  }
-
-  async getDefaults(): Promise<RemoteConfigDefaults> {
-    const result = await this.tier.call(NATIVE_GET_DEFAULTS);
-    return mapOf(result, NATIVE_GET_DEFAULTS);
-  }
-
-  async fetchAndActivate(): Promise<FetchAndActivateResult> {
-    const result = objectOf(
-      await this.tier.call(NATIVE_FETCH_AND_ACTIVATE),
-      NATIVE_FETCH_AND_ACTIVATE,
+  private async hostOwnsTheConfig(): Promise<boolean> {
+    if (!(await isNativeSupported(NATIVE_GET_DEFAULTS))) return false;
+    return nativeAnswer(NATIVE_GET_DEFAULTS, {}).then(
+      () => true,
+      (error) => !(error instanceof NotNative),
     );
-    const activated = result["activated"];
-    const lastFetchStatus = result["lastFetchStatus"];
-    if (typeof activated !== "boolean" || typeof lastFetchStatus !== "string") {
-      throw hostError(
-        NATIVE_FETCH_AND_ACTIVATE,
-        "no `activated` boolean and `lastFetchStatus` string",
-      );
-    }
-    this.status = lastFetchStatus as RemoteConfigStatus;
-    return { activated, lastFetchStatus };
-  }
-
-  async get(key: string): Promise<string | null> {
-    if (key === "") throw new FirebaseError(CODES.invalidArgument, "the key is empty");
-    const result = objectOf(await this.tier.call(NATIVE_GET, { key }), NATIVE_GET);
-    const value = result["value"];
-    if (value === null || value === undefined) return null;
-    if (typeof value !== "string") throw hostError(NATIVE_GET, "a non-string `value`");
-    return value;
-  }
-
-  async getString(key: string): Promise<string> {
-    return (await this.get(key)) ?? "";
-  }
-
-  async getBoolean(key: string): Promise<boolean> {
-    return toBoolean(await this.get(key));
-  }
-
-  async getNumber(key: string): Promise<number> {
-    return toNumber(await this.get(key));
   }
 }
+
+function unavailable(): FirebaseError {
+  return new FirebaseError(CODES.unavailable, "this host's Remote Config does not answer that call");
+}
+
+function report(what: string, error: unknown): void {
+  log("warn", "remote-config", `${what} was not applied: ${toFirebaseError(error).code}`);
+}
+
+const clients = new WeakMap<FirebaseApp, Map<string, TieredRemoteConfig>>();
 
 export function getRemoteConfig(
   app: FirebaseApp = getApp(),
   config: RemoteConfigConfig = {},
 ): RemoteConfigClient {
-  if (app.tier.kind === "native" && config.transport === undefined && config.forcePure !== true) {
-    return new NativeRemoteConfig(app.tier);
+  if (config.transport) return new RemoteConfig(config.transport);
+  const namespace = config.templateId ?? DEFAULT_NAMESPACE;
+  const byNamespace = clients.get(app) ?? new Map<string, TieredRemoteConfig>();
+  clients.set(app, byNamespace);
+  let client = byNamespace.get(namespace);
+  if (!client) {
+    client = new TieredRemoteConfig(app, config.initialFetchResponse, namespace);
+    byNamespace.set(namespace, client);
+  } else if (
+    config.initialFetchResponse &&
+    JSON.stringify(config.initialFetchResponse) !== JSON.stringify(client.initialFetchResponse)
+  ) {
+    throw new FirebaseError(CODES.invalidArgument, "Remote Config already started with another initialFetchResponse");
   }
-  return new RemoteConfig(config.transport ?? null);
+  const isPure = config.forcePure === true || config.templateId !== undefined || config.initialFetchResponse !== undefined;
+  return isPure ? client.pure : client;
 }

@@ -13,7 +13,9 @@ include = ["/Cargo.toml", "/src/**"]
 [dependencies]
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
+serde = "1"
 serde_json = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 nsh-engine = { workspace = true }

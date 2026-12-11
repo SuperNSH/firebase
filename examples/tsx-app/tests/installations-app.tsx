@@ -1,6 +1,20 @@
 import { signal, Text, View } from "nsh";
 import { demoOptions, getApp, initializeApp, toFirebaseError } from "nsh-firebase/core";
-import { getInstallations, Installations } from "nsh-firebase/installations";
+import {
+  deleteInstallations,
+  getId,
+  getInstallations,
+  getToken,
+  Installations,
+  onIdChange,
+} from "nsh-firebase/installations";
+import type { KeyValueStore } from "nsh-firebase/installations";
+
+const rejectingStore: KeyValueStore = {
+  get: () => Promise.reject(new Error("the store is closed")),
+  set: () => Promise.reject(new Error("the store is closed")),
+  remove: () => Promise.reject(new Error("the store is closed")),
+};
 
 export function InstallationsExerciseApp() {
   const app = initializeApp(demoOptions());
@@ -18,6 +32,58 @@ export function InstallationsExerciseApp() {
   const expires = () => {
     const at = installations.tokenExpiresAtMs();
     line.set(at === null ? "expires: none" : `expires: ${at}`);
+  };
+
+  const changes = signal("changes:");
+  let stopListening = () => {};
+  const listen = () => {
+    const offThrowing = onIdChange(installations, () => {
+      throw new Error("a listener threw");
+    });
+    const off = onIdChange(installations, (id) => changes.set(`${changes()} ${id}`));
+    stopListening = () => {
+      offThrowing();
+      off();
+    };
+    line.set("listening");
+  };
+  const unlisten = () => {
+    stopListening();
+    line.set("not listening");
+  };
+
+  const together = async () => {
+    const [first, second, token, again] = await Promise.all([
+      getId(installations),
+      getId(installations),
+      getToken(installations),
+      installations.getToken(),
+    ]);
+    return `${first === second} ${token} ${again}`;
+  };
+
+  const remove = async () => {
+    await deleteInstallations(installations);
+    return String(installations.id());
+  };
+
+  const removeWhileRegistering = async () => {
+    await installations.restored();
+    const id = installations.getId();
+    await Promise.resolve();
+    const refused = await installations.delete().then(
+      () => "deleted",
+      (error) => toFirebaseError(error).code,
+    );
+    return `${refused} ${(await id).length}`;
+  };
+
+  const withoutStore = async () => {
+    const memoryOnly = new Installations(app, rejectingStore);
+    const id = await memoryOnly.getId();
+    const kept = id === (await memoryOnly.getId());
+    await memoryOnly.delete();
+    return `${kept} ${memoryOnly.id()} ${getInstallations(app) === installations}`;
   };
 
   const reinstall = () => {
@@ -39,12 +105,19 @@ export function InstallationsExerciseApp() {
     <View class="flex-1 gap-2 bg-background p-4">
       <Text testID="line">{line()}</Text>
       <Text testID="restored">{restored()}</Text>
+      <Text testID="changes">{changes()}</Text>
       {button("get-id", "get id", () => call("id", () => installations.getId()))}
       {button("get-token", "get token", () => call("token", () => installations.getToken()))}
       {button("force", "force", () => call("refresh", () => installations.getToken(true)))}
       {button("due", "due?", due)}
       {button("expires", "expires", expires)}
       {button("reinstall", "reinstall", reinstall)}
+      {button("together", "together", () => call("together", together))}
+      {button("delete", "delete", () => call("delete", remove))}
+      {button("delete-registering", "delete registering", () => call("pending", removeWhileRegistering))}
+      {button("rejecting", "rejecting", () => call("rejecting", withoutStore))}
+      {button("listen", "listen", listen)}
+      {button("unlisten", "unlisten", unlisten)}
     </View>
   );
 }

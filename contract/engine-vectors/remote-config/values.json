@@ -1,0 +1,20 @@
+[
+  { "value": "true", "boolean": true, "number": 0 },
+  { "value": "TRUE", "boolean": true, "number": 0 },
+  { "value": "t", "boolean": true, "number": 0 },
+  { "value": "yes", "boolean": true, "number": 0 },
+  { "value": "Y", "boolean": true, "number": 0 },
+  { "value": "on", "boolean": true, "number": 0 },
+  { "value": "1", "boolean": true, "number": 1 },
+  { "value": "0", "boolean": false, "number": 0 },
+  { "value": "", "boolean": false, "number": 0 },
+  { "value": " 3.5 ", "boolean": false, "number": 3.5 },
+  { "value": "-2e3", "boolean": false, "number": -2000 },
+  { "value": "+7", "boolean": false, "number": 7 },
+  { "value": "NaN", "boolean": false, "number": 0 },
+  { "value": "Infinity", "boolean": false, "number": 0 },
+  { "value": "inf", "boolean": false, "number": 0 },
+  { "value": "1e999", "boolean": false, "number": 0 },
+  { "value": "12px", "boolean": false, "number": 0 },
+  { "value": " true", "boolean": false, "number": 0 }
+]

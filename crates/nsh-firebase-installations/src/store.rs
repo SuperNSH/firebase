@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
+use nsh_core::prelude::try_os;
+use nsh_core::storage::Storage;
+use nsh_firebase_core::logging::{LogLevel, log};
 use serde_json::json;
 
 use crate::sync::lock;
@@ -46,15 +49,24 @@ pub struct EngineStore;
 
 impl KeyValueStore for EngineStore {
     fn get(&self, key: &str) -> Option<String> {
-        nsh_core::storage::Storage::get_item(key)
+        try_os()?;
+        Storage::get_item(key)
     }
 
     fn set(&self, key: &str, value: String) {
-        let _ = nsh_core::storage::Storage::set_item(key, value);
+        if try_os().is_some() && Storage::set_item(key, value).is_err() {
+            log(
+                LogLevel::Warn,
+                "firebase",
+                "the storage is full; what was saved ends with this run",
+            );
+        }
     }
 
     fn remove(&self, key: &str) {
-        nsh_core::storage::Storage::remove_item(key);
+        if try_os().is_some() {
+            Storage::remove_item(key);
+        }
     }
 }
 
