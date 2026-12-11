@@ -131,8 +131,9 @@ public class ProductHandlersTest {
     public void theCapabilitiesListEveryLinkedProduct() throws JSONException {
         JSONObject reply = call(Wire.CORE_CAPABILITIES, "{}").reply();
         assertEquals("[\"installations\",\"analytics\",\"crashlytics\",\"messaging\",\"perf\","
-                + "\"remote-config\",\"appCheck\"]", reply.getJSONArray("products").toString());
-        assertEquals("[]", reply.getJSONArray("features").toString());
+                + "\"remote-config\",\"appCheck\",\"inAppMessaging\",\"phoneNumberVerification\"]",
+                reply.getJSONArray("products").toString());
+        assertEquals("[\"auth-ui\",\"phone-auth\",\"files\"]", reply.getJSONArray("features").toString());
         assertEquals(2, reply.getInt("protocol"));
         assertEquals("android", reply.getString("platform"));
         assertEquals(context.getPackageName(), reply.getString("applicationId"));
@@ -479,10 +480,10 @@ public class ProductHandlersTest {
     }
 
     @Test
-    public void whatWaveThreeOwnsIsUnavailable() throws JSONException {
-        for (String name : Set.of(Wire.AUTH_VERIFY_PHONE, Wire.AUTH_PLAY_GAMES, Wire.STORAGE_COPY_URI,
-                Wire.IN_APP_MESSAGING_STATUS, Wire.PHONE_NUMBER_VERIFICATION_SUPPORT_INFO)) {
-            assertEquals(name, "core/unavailable", call(name, "{}").code());
-        }
+    public void waveThreeHandlersValidateUnsupportedSchemesAndMissingArguments() throws JSONException {
+        assertEquals("storage/invalid-argument",
+                call(Wire.STORAGE_COPY_URI, "{\"uri\":\"https://example.test/a.txt\"}").code());
+        assertEquals("core/invalid-argument", call(Wire.AUTH_VERIFY_PHONE, "{}").code());
+        assertEquals("core/invalid-argument", call(Wire.AUTH_PLAY_GAMES, "{}").code());
     }
 }
