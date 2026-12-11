@@ -1,9 +1,25 @@
 import { signal, Text, View } from "nsh";
 import { demoOptions, initializeApp, toFirebaseError } from "nsh-firebase/core";
-import { getCrashlytics, type CustomKeyValue } from "nsh-firebase/crashlytics";
+import { CrashlyticsBoundary, framesOf, getCrashlytics, type CustomKeyValue } from "nsh-firebase/crashlytics";
+
+const STACK = [
+  "    at run (app.js:3:9)",
+  "    at app.js:4:1",
+  "    at native",
+  "load@https://a.test/app.js:7:2",
+].join("\n");
+
+function Breakable(props: { broken: boolean }) {
+  const content = () => {
+    if (props.broken) throw new Error("screen broke");
+    return "whole";
+  };
+  return <Text>{content()}</Text>;
+}
 
 export function CrashlyticsExerciseApp() {
   const line = signal("ready");
+  const broken = signal(false);
 
   initializeApp(demoOptions());
   const crashlytics = getCrashlytics();
@@ -66,6 +82,37 @@ export function CrashlyticsExerciseApp() {
       {button("did-crash", "did crash", () => call("did crash", async () =>
         String(await crashlytics.didCrashOnPreviousExecution()),
       ))}
+      {button("record-thrown", "record thrown", () => call("record thrown", async () => {
+        const error = Object.assign(new TypeError("thrown here"), { code: "E_SAMPLE" });
+        await crashlytics.recordError(error, { fatal: true, information: ["first", 2] });
+        return "ok";
+      }))}
+      {button("frames", "frames", () => line.set(`frames: ${JSON.stringify(framesOf(STACK))}`))}
+      {button("capture", "capture", () => call("capture", async () => {
+        const messages: string[] = [];
+        try {
+          crashlytics.captureErrors(() => {
+            throw new Error("sync boom");
+          })();
+        } catch (error) {
+          messages.push((error as Error).message);
+        }
+        await crashlytics
+          .captureErrors(() => Promise.reject(new Error("async boom")))()
+          .catch((error: Error) => messages.push(error.message));
+        messages.push(`fine ${crashlytics.captureErrors((a: number, b: number) => a + b)(1, 2)}`);
+        return messages.join(", ");
+      }))}
+      {button("crash", "crash", () => call("crash", async () => {
+        await crashlytics.crash();
+        return "ok";
+      }))}
+      {button("break", "break", () => broken.set(true))}
+      <CrashlyticsBoundary
+        fallback={(error) => <Text>recovered from {error instanceof Error ? error.message : "?"}</Text>}
+      >
+        <Breakable broken={broken()} />
+      </CrashlyticsBoundary>
     </View>
   );
 }

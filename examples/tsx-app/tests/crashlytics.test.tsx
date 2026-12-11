@@ -4,7 +4,7 @@ import type { App } from "nsh/test";
 const ENTRY = "./crashlytics-entry.tsx";
 
 const PURE =
-  "crashlytics/unavailable (ERR_FEATURE_UNAVAILABLE_ON_PLATFORM): Firebase Crashlytics needs the native tier: iOS/Android host with firebase.crashlytics.* handlers (Crashlytics has no REST — no honest pure tier exists)";
+  "core/unavailable (ERR_FEATURE_UNAVAILABLE_ON_PLATFORM): Firebase Crashlytics needs the native tier: iOS/Android host with firebase.crashlytics.* handlers (Crashlytics has no REST — no honest pure tier exists)";
 
 const handlers = {
   "firebase.crashlytics.log": async () => ({}),
@@ -34,7 +34,7 @@ describe("crashlytics", () => {
     await app.waitFor("text:send: ok");
     await app.press("id:did-crash");
     await app.waitFor("text:did crash: true");
-    expect(app.host.calls()).toEqual([
+    expect(crashlyticsCalls(app)).toEqual([
       { name: "firebase.crashlytics.log", data: { message: "payment screen shown" } },
       { name: "firebase.crashlytics.setUserId", data: { id: "user-41" } },
       { name: "firebase.crashlytics.setCustomKey", data: { key: "difficulty", value: "hard" } },
@@ -46,10 +46,15 @@ describe("crashlytics", () => {
       },
       {
         name: "firebase.crashlytics.recordError",
-        data: { code: 500, message: "boom", stack: "at run (app.tsx:1)" },
+        data: {
+          code: 500,
+          message: "boom",
+          stack: "at run (app.tsx:1)",
+          frames: [{ file: "app.tsx", line: 1, method: "run" }],
+        },
       },
-      { name: "firebase.crashlytics.sendUnsentReports", data: null },
-      { name: "firebase.crashlytics.didCrashDuringPreviousExecution", data: null },
+      { name: "firebase.crashlytics.sendUnsentReports", data: {} },
+      { name: "firebase.crashlytics.didCrashDuringPreviousExecution", data: {} },
     ]);
   });
 
@@ -106,7 +111,61 @@ describe("crashlytics", () => {
     await app.waitFor(
       "text:key bad: core/invalid-argument: crashlytics custom keys take a string, number or boolean",
     );
-    expect(app.host.calls()).toEqual([]);
+    expect(crashlyticsCalls(app)).toEqual([]);
+  });
+
+  test("a thrown error is recorded with its name, code and frames", async () => {
+    const app: App = await open(ENTRY, { clock: {}, host: { handlers } });
+    await app.press("id:record-thrown");
+    await app.waitFor("text:record thrown: ok");
+    const [call] = crashlyticsCalls(app);
+    const data = call.data as Record<string, unknown> & { frames: { file: string; line: number }[] };
+    expect(data.message).toBe("thrown here");
+    expect(data.name).toBe("TypeError");
+    expect(data.code).toBe("E_SAMPLE");
+    expect(data.fatal).toBe(true);
+    expect(data.information).toEqual(["first", "2"]);
+    expect(data.frames.length).toBeGreaterThan(0);
+    expect(data.frames[0].line).toBeGreaterThan(0);
+  });
+
+  test("stacks of both engines' formats are read as frames", async () => {
+    const app: App = await open(ENTRY, { clock: {} });
+    await app.press("id:frames");
+    await app.waitFor(
+      'text:frames: [{"file":"app.js","line":3,"column":9,"method":"run"},{"file":"app.js","line":4,"column":1,"method":"<anonymous>"},{"file":"https://a.test/app.js","line":7,"column":2,"method":"load"}]',
+    );
+  });
+
+  test("captured work records what it throws and still throws", async () => {
+    const app: App = await open(ENTRY, { clock: {}, host: { handlers } });
+    await app.press("id:capture");
+    await app.waitFor("text:capture: sync boom, async boom, fine 3");
+    await app.waitUntil(() => crashlyticsCalls(app).length === 2);
+    expect(crashlyticsCalls(app).map((call) => (call.data as { message: string }).message)).toEqual([
+      "sync boom",
+      "async boom",
+    ]);
+  });
+
+  test("the boundary shows its fallback and records the error", async () => {
+    const app: App = await open(ENTRY, { clock: {}, host: { handlers } });
+    await app.press("id:break");
+    await app.waitFor("text:recovered from screen broke");
+    await app.waitUntil(() => crashlyticsCalls(app).length === 1);
+    expect((crashlyticsCalls(app)[0].data as { message: string }).message).toBe("screen broke");
+  });
+
+  test("the boundary still recovers without a native tier", async () => {
+    const app: App = await open(ENTRY, { clock: {} });
+    await app.press("id:break");
+    await app.waitFor("text:recovered from screen broke");
+  });
+
+  test("a host from before a call existed is unavailable", async () => {
+    const app: App = await open(ENTRY, { clock: {}, host: { handlers } });
+    await app.press("id:crash");
+    await app.waitFor("text:/^crash: core\\/unavailable/");
   });
 
   test("the pure tier rejects every call with the error naming what is missing", async () => {
@@ -131,3 +190,7 @@ describe("crashlytics", () => {
     );
   });
 });
+
+function crashlyticsCalls(app: App) {
+  return app.host.calls().filter((call) => call.name.startsWith("firebase.crashlytics."));
+}
