@@ -15,6 +15,7 @@ import java.util.Map;
 
 public final class NshFirebaseBridge {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    private static final String CORE_CLASS = "com.google.firebase.FirebaseApp";
     private static final Map<String, String> SDK_CLASSES = new LinkedHashMap<>();
 
     static {
@@ -48,7 +49,8 @@ public final class NshFirebaseBridge {
 
     private static boolean isLinked(String call) {
         String[] parts = call.split("\\.");
-        String sdkClass = parts.length > 1 ? SDK_CLASSES.get(parts[1]) : null;
+        String area = parts.length > 1 ? parts[1] : "";
+        String sdkClass = area.equals("core") ? CORE_CLASS : SDK_CLASSES.get(area);
         return sdkClass == null || isPresent(sdkClass);
     }
 
