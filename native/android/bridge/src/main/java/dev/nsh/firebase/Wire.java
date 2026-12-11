@@ -1289,7 +1289,7 @@ public final class Wire {
 
     public static JSONObject storageCopyUriReply(String path, String contentType, long size) throws JSONException {
         JSONObject json = new JSONObject();
-        json.put("path", path)
+        json.put("path", path);
         if (contentType != null) json.put("contentType", contentType);
         json.put("size", size);
         return json;

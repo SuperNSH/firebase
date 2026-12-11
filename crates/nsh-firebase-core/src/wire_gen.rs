@@ -734,7 +734,7 @@ impl WireCall for AnalyticsLogEvent {
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AnalyticsSetUserIdArgs {
-    #[serde(rename = "userId", default, skip_serializing_if = "Option::is_none")]
+    #[serde(rename = "userId", default)]
     pub user_id: Option<String>,
 }
 

@@ -54,8 +54,7 @@ impl FirebaseError {
 
     pub fn from_coded_message(message: &str) -> Option<Self> {
         let (_, json) = message.split_once(CODED_PREFIX)?;
-        let failure: serde_json::Value =
-            serde_json::from_str(json).unwrap_or_else(|_| serde_json::json!({ "code": NETWORK }));
+        let failure: serde_json::Value = serde_json::from_str(json).ok()?;
         let text = failure["message"].as_str();
         Some(Self {
             code: failure["code"].as_str()?.to_owned(),

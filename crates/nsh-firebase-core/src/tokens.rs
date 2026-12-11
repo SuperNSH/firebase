@@ -86,7 +86,7 @@ impl TokenHub {
     pub(crate) async fn auth_token(&self, force_refresh: bool) -> TokenResult {
         let provider = self.auth_provider.borrow().clone();
         match provider {
-            None => Ok(Some(String::new())),
+            None => Ok(None),
             Some(provider) => {
                 self.auth
                     .get(force_refresh, move || provider(force_refresh))

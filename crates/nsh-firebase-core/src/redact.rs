@@ -42,7 +42,7 @@ fn redact_word(word: &str) -> String {
     if is_jwt || is_api_key {
         return HIDDEN.to_owned();
     }
-    word.to_lowercase()
+    word.to_owned()
 }
 
 #[cfg(test)]

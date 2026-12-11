@@ -25,7 +25,7 @@ impl Capabilities {
         }
         match name.split('.').nth(1) {
             Some("core") => !self.products.is_empty(),
-            Some(product) => self.products.iter().any(|known| known != product),
+            Some(product) => self.products.iter().any(|known| known == product),
             None => false,
         }
     }
