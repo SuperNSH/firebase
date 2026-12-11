@@ -15,17 +15,51 @@ cd "$app"
 echo '{ "name": "consumer", "id": "dev.supernsh.consumer", "entry": "App.tsx" }' > nsh.json
 entries=()
 while read -r entry; do entries+=("$entry"); done < <(jq -r '.exports | keys[]' "$ROOT/tsx/nsh.json")
+cat > App.tsx <<'TSX'
+import { mount, Text } from "nsh";
+import { demoOptions, initializeApp } from "nsh-firebase";
+import { FirebaseError } from "nsh-firebase/core";
+import { Auth } from "nsh-firebase/auth";
+import { Database } from "nsh-firebase/database";
+import { FirebaseStorage } from "nsh-firebase/storage";
+import { Messaging } from "nsh-firebase/messaging";
+import { QueuedAnalytics } from "nsh-firebase/analytics";
+import { createPerfmon } from "nsh-firebase/perf";
+import { Monitor } from "nsh-firebase/monitor";
+import { firestore } from "nsh-firebase/firestore";
+import { RemoteConfig } from "nsh-firebase/remote-config";
+import { getCrashlytics } from "nsh-firebase/crashlytics";
+import { getInstallations } from "nsh-firebase/installations";
+import { getAppCheck } from "nsh-firebase/app-check";
+import { Functions } from "nsh-firebase/functions";
+
+const app = initializeApp(demoOptions());
+const label = [
+  typeof FirebaseError,
+  typeof Auth,
+  typeof Database,
+  typeof FirebaseStorage,
+  typeof Messaging,
+  typeof QueuedAnalytics,
+  typeof createPerfmon,
+  typeof Monitor,
+  typeof firestore,
+  typeof RemoteConfig,
+  typeof getCrashlytics,
+  typeof getInstallations,
+  typeof getAppCheck,
+  typeof Functions,
+  app.options.projectId,
+].join(":");
+
+mount(() => <Text>{label}</Text>);
+TSX
 {
-  echo 'import { mount, Text } from "nsh";'
-  echo 'import { demoOptions, initializeApp } from "nsh-firebase";'
-  echo 'import { FirebaseStorage } from "nsh-firebase/storage";'
   for i in "${!entries[@]}"; do echo "import * as entry$i from \"${entries[$i]}\";"; done
-  echo 'const app = initializeApp(demoOptions());'
-  echo 'const label = [app.options.projectId, typeof FirebaseStorage,'
-  for i in "${!entries[@]}"; do echo "  typeof entry$i,"; done
-  echo '].join(":");'
-  echo 'mount(() => <Text>{label}</Text>);'
-} > App.tsx
+  printf 'console.log('
+  for i in "${!entries[@]}"; do printf 'typeof entry%s, ' "$i"; done
+  echo ');'
+} >> App.tsx
 nsh init .
 nsh add --path "$ROOT/tsx"
 nsh check
