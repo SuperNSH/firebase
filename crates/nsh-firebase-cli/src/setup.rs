@@ -1,0 +1,167 @@
+use std::path::{Path, PathBuf};
+
+use anyhow::{Result, bail};
+use serde_json::Value;
+
+use crate::{
+    android,
+    app::App,
+    apple, config,
+    features::{self, NATIVE},
+    flags::{self, Flags},
+    web,
+};
+
+#[derive(clap::Args)]
+pub(crate) struct Arguments {
+    #[arg(help = "The directory that holds nsh.json")]
+    #[arg(long, default_value = ".")]
+    app: PathBuf,
+    #[arg(help = "The Android config file [default: google-services.json of the app, if any]")]
+    #[arg(long)]
+    google_services: Option<PathBuf>,
+    #[arg(help = "The Apple config file [default: GoogleService-Info.plist of the app, if any]")]
+    #[arg(long)]
+    plist: Option<PathBuf>,
+    #[arg(help = "The build-time flags [default: firebase.json of the app, if any]")]
+    #[arg(long)]
+    firebase_json: Option<PathBuf>,
+    #[arg(help = "A feature to set up besides the ones nsh.json or Cargo.toml lists")]
+    #[arg(long = "feature")]
+    features: Vec<String>,
+    #[arg(help = "The page host to copy into the app, for the web")]
+    #[arg(long)]
+    web_host: Option<PathBuf>,
+    #[arg(help = "Write the settings and download nothing")]
+    #[arg(long)]
+    offline: bool,
+    #[arg(help = "A Maven repository to use instead of Google's and Maven Central")]
+    #[arg(long = "repository")]
+    repositories: Vec<String>,
+    #[arg(help = "An Apple target to fetch archives for [default on macOS: every one]")]
+    #[arg(long = "target")]
+    targets: Vec<String>,
+    #[arg(help = "Build the Apple archives from source, in a checkout of nsh-firebase")]
+    #[arg(long)]
+    build_apple: bool,
+}
+
+pub(crate) fn run(arguments: &Arguments) -> Result<()> {
+    let mut app = App::open(&arguments.app)?;
+    if !app.depends_on_native()? {
+        eprintln!("warning: the app does not depend on {NATIVE}");
+    }
+    let features = app.features(&arguments.features)?;
+    let beside = |name: &str| Some(arguments.app.join(name)).filter(|path| path.is_file());
+    let google_services = arguments
+        .google_services
+        .clone()
+        .or_else(|| beside("google-services.json"));
+    let plist = arguments
+        .plist
+        .clone()
+        .or_else(|| beside("GoogleService-Info.plist"));
+    let flags = match arguments
+        .firebase_json
+        .clone()
+        .or_else(|| beside("firebase.json"))
+    {
+        Some(path) => flags::read(&path)?,
+        None => Flags::default(),
+    };
+    for warning in &flags.warnings {
+        eprintln!("warning: {warning}");
+    }
+    let resources = match &google_services {
+        Some(path) => Some(config::google_services(
+            path,
+            app.android_package().as_deref(),
+        )?),
+        None => None,
+    };
+    let options = match &plist {
+        Some(path) => Some(config::google_service_info(path, app.apple_bundle())?),
+        None => None,
+    };
+    if resources.is_none() && options.is_none() {
+        eprintln!("warning: no google-services.json and no GoogleService-Info.plist");
+    }
+    write_apple(&mut app, options, &features, &flags)?;
+    if let Some(source) = &arguments.web_host {
+        web::install(&mut app, source)?;
+    }
+    app.save()?;
+    if let Some(resources) = &resources {
+        android::write_config(&app.dir, resources)?;
+    }
+    android::write_flags(&app.dir, &flags.android)?;
+    println!("Wrote the settings of {}", app.dir.display());
+    if arguments.offline {
+        return Ok(());
+    }
+    let libraries = features::libraries(&features, !flags.no_crashlytics_ndk);
+    android::vendor(&app.dir, &libraries, &arguments.repositories)?;
+    fetch_apple(&app, arguments)
+}
+
+fn write_apple(
+    app: &mut App,
+    options: Option<Value>,
+    features: &[String],
+    flags: &Flags,
+) -> Result<()> {
+    if let Some(app_id) = options
+        .as_ref()
+        .and_then(|options| options["appId"].as_str())
+        && features.iter().any(|name| name == "phone-auth")
+    {
+        app.claim(&config::phone_auth_scheme(app_id))?;
+    }
+    for platform in ["ios", "macos"] {
+        let listed = app.config[platform].get("infoPlist").is_some();
+        if options.is_none() && flags.apple.is_empty() && !listed {
+            continue;
+        }
+        let plist = app.object(&[platform, "infoPlist"])?;
+        plist.retain(|key, _| !flags::is_apple_key(key));
+        for (key, value) in &flags.apple {
+            plist.insert(key.clone(), value.clone());
+        }
+        if let Some(options) = &options {
+            plist.insert("NSHFirebaseOptions".to_owned(), options.clone());
+        }
+    }
+    Ok(())
+}
+
+fn fetch_apple(app: &App, arguments: &Arguments) -> Result<()> {
+    for target in &arguments.targets {
+        if !apple::TRIPLES.contains(&target.as_str()) {
+            bail!("Firebase has no archives for {target}");
+        }
+    }
+    let targets: Vec<&str> = if !arguments.targets.is_empty() {
+        arguments.targets.iter().map(String::as_str).collect()
+    } else if cfg!(target_os = "macos") {
+        apple::TRIPLES.to_vec()
+    } else {
+        Vec::new()
+    };
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let lock = apple::lock()?;
+    let root = apple::archives()?;
+    for triple in targets {
+        if arguments.build_apple {
+            let native = app.config["dependencies"][NATIVE]["path"].as_str();
+            apple::build(&app.dir, Path::new(native.unwrap_or_default()), triple)?;
+        } else if !apple::fetch(&lock, &root, triple)? {
+            eprintln!(
+                "warning: no Firebase archives for {triple} are published; \
+                 in a checkout of nsh-firebase, add --build-apple"
+            );
+        }
+    }
+    Ok(())
+}
