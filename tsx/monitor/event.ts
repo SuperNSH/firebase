@@ -16,6 +16,17 @@ export interface NetworkEvent {
 
 export const NETWORK_INITIATOR = "firebase-fetch";
 
+export function redactUrl(url: string): string {
+  const schemeEnd = url.indexOf("://");
+  const cut = url.search(/[?#]/);
+  const bare = cut < 0 ? url : url.slice(0, cut);
+  if (schemeEnd < 0 || schemeEnd >= bare.length) return bare;
+  const rest = bare.slice(schemeEnd + 3);
+  const slash = rest.indexOf("/");
+  const authority = slash < 0 ? rest : rest.slice(0, slash);
+  return bare.slice(0, schemeEnd + 3) + rest.slice(authority.lastIndexOf("@") + 1);
+}
+
 export function splitHostPath(url: string): { host: string; path: string } {
   const schemeEnd = url.indexOf("://");
   if (schemeEnd < 0) return { host: "", path: "" };

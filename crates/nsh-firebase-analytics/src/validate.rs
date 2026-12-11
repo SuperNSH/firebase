@@ -35,6 +35,8 @@ const RESERVED_EVENT_NAMES: [&str; 30] = [
     "user_engagement",
 ];
 
+const MAX_USER_PROPERTY_NAME: usize = 24;
+
 const RESERVED_EVENT_NAME_PREFIXES: [&str; 3] = ["firebase_", "google_", "ga_"];
 
 fn is_valid_identifier(name: &str) -> bool {
@@ -91,7 +93,9 @@ pub fn validate_params(params: Option<&JsonValue>) -> Result<(), FirebaseError> 
                  character and contain 1 to 40 alphanumeric characters or underscores"
             )));
         }
-        if !value.is_string() && !value.is_number() && !value.is_boolean() {
+        if key == "items" {
+            validate_items(value)?;
+        } else if !is_scalar(value) {
             return Err(invalid(format!(
                 "logEvent: the param '{key}' must be a string, number or boolean"
             )));
@@ -100,21 +104,45 @@ pub fn validate_params(params: Option<&JsonValue>) -> Result<(), FirebaseError> 
     Ok(())
 }
 
+fn is_scalar(value: &JsonValue) -> bool {
+    value.is_string() || value.is_number() || value.is_boolean()
+}
+
+fn is_item(value: &JsonValue) -> bool {
+    value.as_object().is_some_and(|item| {
+        item.iter()
+            .all(|(key, value)| is_valid_identifier(key) && is_scalar(value))
+    })
+}
+
+fn validate_items(value: &JsonValue) -> Result<(), FirebaseError> {
+    let items = value
+        .as_array()
+        .is_some_and(|items| items.iter().all(is_item));
+    if items {
+        Ok(())
+    } else {
+        Err(invalid(
+            "logEvent: the param 'items' must be a list of objects of strings, numbers and booleans",
+        ))
+    }
+}
+
 pub fn validate_user_property(key: &str, value: &JsonValue) -> Result<(), FirebaseError> {
-    if key.starts_with("google_") {
+    if key.starts_with("google_") || key.starts_with("firebase_") {
         return Err(invalid(format!(
             "setUserProperty: the property name '{key}' uses a reserved prefix and can not be used"
         )));
     }
-    if !is_valid_identifier(key) {
+    if !is_valid_identifier(key) || key.len() > MAX_USER_PROPERTY_NAME {
         return Err(invalid(format!(
             "setUserProperty: invalid property name '{key}'. Names must start with an alphabetic \
-             character and contain 1 to 40 alphanumeric characters or underscores"
+             character and contain 1 to {MAX_USER_PROPERTY_NAME} alphanumeric characters or underscores"
         )));
     }
-    if !value.is_string() && !value.is_number() && !value.is_boolean() {
+    if !value.is_null() && !is_scalar(value) {
         return Err(invalid(format!(
-            "setUserProperty: the value of '{key}' must be a string, number or boolean"
+            "setUserProperty: the value of '{key}' must be a string, number, boolean or null"
         )));
     }
     Ok(())
@@ -175,5 +203,28 @@ mod tests {
         assert!(validate_user_property("google_secret", &json!("x")).is_err());
         assert!(validate_user_property("1bad", &json!("x")).is_err());
         assert!(validate_user_property("difficulty", &json!({"deep": 1})).is_err());
+    }
+
+    #[test]
+    fn items_are_a_list_of_flat_objects() {
+        let items = json!({ "items": [{ "item_id": "sku-1", "price": 9.5, "quantity": 2 }] });
+        assert!(validate_params(Some(&items)).is_ok());
+        for bad in [
+            json!({ "items": "sku-1" }),
+            json!({ "items": ["sku-1"] }),
+            json!({ "items": [{ "nested": {} }] }),
+            json!({ "items": [{ "bad key": 1 }] }),
+            json!({ "others": [{ "item_id": "sku-1" }] }),
+        ] {
+            assert!(validate_params(Some(&bad)).is_err(), "{bad} must fail");
+        }
+    }
+
+    #[test]
+    fn a_user_property_name_has_at_most_24_characters_and_null_clears_it() {
+        assert!(validate_user_property(&"a".repeat(24), &json!("x")).is_ok());
+        assert!(validate_user_property(&"a".repeat(25), &json!("x")).is_err());
+        assert!(validate_user_property("firebase_x", &json!("x")).is_err());
+        assert!(validate_user_property("difficulty", &JsonValue::Null).is_ok());
     }
 }

@@ -1,6 +1,6 @@
 import { requestText } from "../core/http";
 import { CODES, FirebaseError } from "../core/error";
-import type { Batch, Transport } from "./types";
+import type { AnalyticsEvent, Batch, EventParams, Transport } from "./types";
 
 export const MP_BASE_URL = "https://www.google-analytics.com";
 export const COLLECTOR_DEFAULT_ENDPOINT = "http://127.0.0.1:18742";
@@ -11,6 +11,15 @@ export function mpCollectUrl(
   measurementId: string,
 ): string {
   return `${baseUrl.replace(/\/+$/, "")}/mp/collect?api_secret=${encodeURIComponent(apiSecret)}&measurement_id=${encodeURIComponent(measurementId)}`;
+}
+
+function mpParams(event: AnalyticsEvent): EventParams {
+  return {
+    ...(event.sessionId === undefined ? {} : { session_id: String(event.sessionId) }),
+    ...(event.engagementMs === undefined ? {} : { engagement_time_msec: event.engagementMs }),
+    ...(event.debug ? { debug_mode: 1 } : {}),
+    ...event.params,
+  };
 }
 
 export function mpCollectRequest(
@@ -25,11 +34,17 @@ export function mpCollectRequest(
     non_personalized_ads: batch.nonPersonalizedAds,
     events: batch.events.map((event) => ({
       name: event.name,
-      params: event.params,
+      params: mpParams(event),
       timestamp_micros: event.timestampMs * 1000,
     })),
   };
   if (batch.userId !== null) body.user_id = batch.userId;
+  if (batch.adUserData || batch.adPersonalization) {
+    body.consent = {
+      ...(batch.adUserData ? { ad_user_data: batch.adUserData.toUpperCase() } : {}),
+      ...(batch.adPersonalization ? { ad_personalization: batch.adPersonalization.toUpperCase() } : {}),
+    };
+  }
   return { url: mpCollectUrl(baseUrl, apiSecret, measurementId), body: JSON.stringify(body) };
 }
 
@@ -44,6 +59,7 @@ export function toCollectorLines(batch: Batch): string {
         timestamp_ms: event.timestampMs,
       };
       if (batch.userId !== null) line.user_id = batch.userId;
+      if (event.sessionId !== undefined) line.session_id = event.sessionId;
       return JSON.stringify(line);
     })
     .join("\n");

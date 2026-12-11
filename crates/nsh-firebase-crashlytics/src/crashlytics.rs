@@ -1,17 +1,35 @@
-use std::sync::Arc;
-
-use serde_json::{Value as JsonValue, json};
+use std::{fmt::Display, future::Future, sync::Arc};
 
 use nsh_firebase_core::{
-    error::{FirebaseError, HOST_ERROR, INVALID_ARGUMENT},
+    call, default_host,
+    error::{FirebaseError, INVALID_ARGUMENT},
     host::FirebaseHost,
+    is_native_supported,
+    wire::WireCall,
+    wire_gen::{
+        CrashlyticsCheckForUnsentReports, CrashlyticsCrash, CrashlyticsDeleteUnsentReports,
+        CrashlyticsDidCrashDuringPreviousExecution, CrashlyticsIsCollectionEnabled, CrashlyticsLog,
+        CrashlyticsLogArgs, CrashlyticsRecordError, CrashlyticsSendUnsentReports,
+        CrashlyticsSetCollectionEnabled, CrashlyticsSetCollectionEnabledArgs,
+        CrashlyticsSetCustomKey, CrashlyticsSetCustomKeyArgs, CrashlyticsSetUserId,
+        CrashlyticsSetUserIdArgs, Empty,
+    },
 };
+use serde_json::Value as JsonValue;
 
-use crate::types::{RecordError, is_custom_value, unavailable_error, wire};
+use crate::types::{RecordError, is_custom_value, named};
 
 #[derive(Clone)]
 pub struct Crashlytics {
     host: Arc<dyn FirebaseHost>,
+}
+
+pub fn get_crashlytics() -> Crashlytics {
+    Crashlytics::new(default_host())
+}
+
+pub async fn is_supported() -> bool {
+    is_native_supported(CrashlyticsLog::NAME).await
 }
 
 impl Crashlytics {
@@ -19,24 +37,20 @@ impl Crashlytics {
         Self { host }
     }
 
-    async fn call(&self, name: &str, args: JsonValue) -> Result<JsonValue, FirebaseError> {
-        match self.host.call(name, args).await {
-            Ok(value) => Ok(value),
-            Err(error) if error.code == nsh_firebase_core::error::UNAVAILABLE => {
-                Err(unavailable_error())
-            }
-            Err(error) => Err(error),
-        }
+    async fn call<C: WireCall>(&self, args: &C::Args) -> Result<C::Reply, FirebaseError> {
+        call::<C>(&*self.host, args).await.map_err(named)
     }
 
     pub async fn log(&self, message: &str) -> Result<(), FirebaseError> {
-        self.call(wire::LOG, json!({ "message": message })).await?;
-        Ok(())
+        let args = CrashlyticsLogArgs {
+            message: message.to_owned(),
+        };
+        self.call::<CrashlyticsLog>(&args).await.map(drop)
     }
 
     pub async fn set_user_id(&self, id: &str) -> Result<(), FirebaseError> {
-        self.call(wire::SET_USER_ID, json!({ "id": id })).await?;
-        Ok(())
+        let args = CrashlyticsSetUserIdArgs { id: id.to_owned() };
+        self.call::<CrashlyticsSetUserId>(&args).await.map(drop)
     }
 
     pub async fn set_attribute(&self, key: &str, value: JsonValue) -> Result<(), FirebaseError> {
@@ -46,9 +60,11 @@ impl Crashlytics {
                 "crashlytics custom keys take a string, number or boolean",
             ));
         }
-        self.call(wire::SET_CUSTOM_KEY, json!({ "key": key, "value": value }))
-            .await?;
-        Ok(())
+        let args = CrashlyticsSetCustomKeyArgs {
+            key: key.to_owned(),
+            value,
+        };
+        self.call::<CrashlyticsSetCustomKey>(&args).await.map(drop)
     }
 
     pub async fn set_attributes(
@@ -62,30 +78,69 @@ impl Crashlytics {
     }
 
     pub async fn record_error(&self, error: &RecordError) -> Result<(), FirebaseError> {
-        let mut args = json!({ "code": error.code, "message": &error.message });
-        if let Some(stack) = &error.stack {
-            args["stack"] = json!(stack);
+        self.call::<CrashlyticsRecordError>(&error.args())
+            .await
+            .map(drop)
+    }
+
+    pub async fn capture_errors<T, E: Display>(
+        &self,
+        work: impl Future<Output = Result<T, E>>,
+    ) -> Result<T, E> {
+        let result = work.await;
+        if let Err(error) = &result {
+            let _ = self
+                .record_error(&RecordError::message(error.to_string()))
+                .await;
         }
-        self.call(wire::RECORD_ERROR, args).await?;
-        Ok(())
+        result
+    }
+
+    pub async fn crash(&self) -> Result<(), FirebaseError> {
+        self.call::<CrashlyticsCrash>(&Empty {}).await.map(drop)
+    }
+
+    pub async fn set_crashlytics_collection_enabled(
+        &self,
+        enabled: bool,
+    ) -> Result<(), FirebaseError> {
+        self.call::<CrashlyticsSetCollectionEnabled>(&CrashlyticsSetCollectionEnabledArgs {
+            enabled,
+        })
+        .await
+        .map(drop)
+    }
+
+    pub async fn is_crashlytics_collection_enabled(&self) -> Result<bool, FirebaseError> {
+        let reply = self
+            .call::<CrashlyticsIsCollectionEnabled>(&Empty {})
+            .await?;
+        Ok(reply.enabled)
+    }
+
+    pub async fn check_for_unsent_reports(&self) -> Result<bool, FirebaseError> {
+        let reply = self
+            .call::<CrashlyticsCheckForUnsentReports>(&Empty {})
+            .await?;
+        Ok(reply.unsent)
+    }
+
+    pub async fn delete_unsent_reports(&self) -> Result<(), FirebaseError> {
+        self.call::<CrashlyticsDeleteUnsentReports>(&Empty {})
+            .await
+            .map(drop)
     }
 
     pub async fn send_unsent_reports(&self) -> Result<(), FirebaseError> {
-        self.call(wire::SEND_UNSENT_REPORTS, JsonValue::Null)
-            .await?;
-        Ok(())
+        self.call::<CrashlyticsSendUnsentReports>(&Empty {})
+            .await
+            .map(drop)
     }
 
     pub async fn did_crash_on_previous_execution(&self) -> Result<bool, FirebaseError> {
-        let reply = self.call(wire::DID_CRASH, JsonValue::Null).await?;
-        reply
-            .get("crashed")
-            .and_then(JsonValue::as_bool)
-            .ok_or_else(|| {
-                FirebaseError::new(
-                    HOST_ERROR,
-                    format!("`{}` answered without a crashed flag", wire::DID_CRASH),
-                )
-            })
+        let reply = self
+            .call::<CrashlyticsDidCrashDuringPreviousExecution>(&Empty {})
+            .await?;
+        Ok(reply.crashed)
     }
 }

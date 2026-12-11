@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-analytics"
-description = "Firebase analytics for Native Shell Rust apps: events, user properties, screen views, consent, a clock-driven batching queue and pluggable transports"
+description = "Firebase analytics for Native Shell Rust apps: events with items and the standard event helpers, user properties, screen views, consent, collection control, sessions and a persisted batching queue with pluggable transports"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,6 +13,7 @@ include = ["/Cargo.toml", "/src/**"]
 [dependencies]
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
+serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]

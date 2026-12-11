@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { Monitor, instrumentFetch, nextEventId } from "nsh-firebase/monitor";
+import { Monitor, instrumentFetch, nextEventId, redactUrl } from "nsh-firebase/monitor";
 
 const LISTENER_FAILED = "a listener failed";
 
@@ -25,6 +25,17 @@ export function MonitorExerciseApp() {
       .then((outcome) => line.set(`${outcome} recorded=${monitor.length} heard=${heard}`));
   };
 
+  const secret = () => {
+    const quiet = new Monitor();
+    instrumentFetch(quiet)("http://127.0.0.1:19000/todos.json?key=secret")
+      .then((response) => response.text())
+      .then(() => {
+        const [event] = quiet.events();
+        const cut = redactUrl("https://user:pass@a.test:99/me@home?x=1#y");
+        line.set(`secret: ${event.url} ${event.responseBytes} ${cut} ${redactUrl("/relative?auth=1")}`);
+      });
+  };
+
   const ids = () => line.set(`ids: ${nextEventId()} ${nextEventId()}`);
 
   return (
@@ -32,6 +43,9 @@ export function MonitorExerciseApp() {
       <Text testID="state">{line()}</Text>
       <View testID="fetch" role="button" onPress={fetchOnce} class="bg-primary p-2">
         <Text class="text-primary-foreground">fetch</Text>
+      </View>
+      <View testID="secret" role="button" onPress={secret} class="bg-primary p-2">
+        <Text class="text-primary-foreground">secret</Text>
       </View>
       <View testID="ids" role="button" onPress={ids} class="bg-primary p-2">
         <Text class="text-primary-foreground">ids</Text>

@@ -1,6 +1,10 @@
-export { PROBE_TRACE_NAME, Perfmon, START_TRACE, STOP_TRACE, RECORD_HTTP_METRIC, createPerfmon } from "./perfmon";
+export { SDK_VERSION } from "../core/version";
+export { measureFetch } from "./fetch";
+export * from "./functions";
+export { HttpMetric } from "./metric";
+export { Perfmon, RECORD_HTTP_METRIC, START_TRACE, STOP_TRACE, createPerfmon } from "./perfmon";
 export type { PerfmonOptions, TraceHandle } from "./perfmon";
-export { httpMetric } from "./records";
 export type { HttpMetricRecord, PerfRecord, TraceRecord } from "./records";
+export { ScreenTrace, Trace } from "./trace";
 export { BatchingTransport, HttpLineTransport } from "./transport";
 export type { PerfTransport } from "./transport";

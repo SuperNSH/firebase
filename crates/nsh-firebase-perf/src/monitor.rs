@@ -3,7 +3,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::event::NetworkEvent;
+use nsh_firebase_core::lock;
+
+use crate::event::{NetworkEvent, redact_url};
 
 pub const DEFAULT_CAPACITY: usize = 500;
 
@@ -12,7 +14,6 @@ pub struct MonitorId(pub u64);
 
 type Listener = Arc<dyn Fn(&NetworkEvent) + Send + Sync>;
 
-#[derive(Default)]
 pub struct Monitor {
     events: Mutex<VecDeque<NetworkEvent>>,
     listeners: Mutex<Subscriptions>,
@@ -23,6 +24,12 @@ pub struct Monitor {
 struct Subscriptions {
     by_id: Vec<(u64, Listener)>,
     next_id: u64,
+}
+
+impl Default for Monitor {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Monitor {
@@ -38,35 +45,30 @@ impl Monitor {
         }
     }
 
-    pub fn record(&self, event: NetworkEvent) {
-        let last = {
-            let mut events = self.events.lock().expect("monitor lock");
+    pub fn record(&self, mut event: NetworkEvent) {
+        event.url = redact_url(&event.url);
+        {
+            let mut events = lock(&self.events);
             while events.len() >= self.capacity {
                 events.pop_front();
             }
-            events.push_back(event);
-            events.back().expect("an event was just pushed").clone()
-        };
+            events.push_back(event.clone());
+        }
         let snapshot: Vec<Listener> = {
-            let listeners = self.listeners.lock().expect("monitor lock");
+            let listeners = lock(&self.listeners);
             listeners.by_id.iter().map(|(_, l)| Arc::clone(l)).collect()
         };
         for listener in snapshot {
-            listener(&last);
+            listener(&event);
         }
     }
 
     pub fn events(&self) -> Vec<NetworkEvent> {
-        self.events
-            .lock()
-            .expect("monitor lock")
-            .iter()
-            .cloned()
-            .collect()
+        lock(&self.events).iter().cloned().collect()
     }
 
     pub fn len(&self) -> usize {
-        self.events.lock().expect("monitor lock").len()
+        lock(&self.events).len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -74,7 +76,7 @@ impl Monitor {
     }
 
     pub fn subscribe(&self, listener: impl Fn(&NetworkEvent) + Send + Sync + 'static) -> MonitorId {
-        let mut listeners = self.listeners.lock().expect("monitor lock");
+        let mut listeners = lock(&self.listeners);
         listeners.next_id += 1;
         let id = listeners.next_id;
         listeners.by_id.push((id, Arc::new(listener)));
@@ -82,9 +84,7 @@ impl Monitor {
     }
 
     pub fn unsubscribe(&self, id: MonitorId) {
-        self.listeners
-            .lock()
-            .expect("monitor lock")
+        lock(&self.listeners)
             .by_id
             .retain(|(known, _)| *known != id.0);
     }
@@ -154,5 +154,21 @@ mod tests {
         monitor.subscribe(move |_| tx.send(reader.len()).unwrap());
         monitor.record(event("e1", 1.0));
         assert_eq!(rx.recv(), Ok(1));
+    }
+
+    #[test]
+    fn a_recorded_url_keeps_no_query() {
+        let monitor = Monitor::new();
+        let mut secret = event("e1", 1.0);
+        secret.url = "http://api.test/a?key=secret".to_owned();
+        monitor.record(secret);
+        assert_eq!(monitor.events()[0].url, "http://api.test/a");
+    }
+
+    #[test]
+    fn a_default_monitor_records() {
+        let monitor = Monitor::default();
+        monitor.record(event("e1", 1.0));
+        assert_eq!(monitor.len(), 1);
     }
 }

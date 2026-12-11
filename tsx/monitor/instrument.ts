@@ -1,5 +1,15 @@
+import { redact } from "../core/redact";
 import { NETWORK_INITIATOR, nextEventId, splitHostPath, type NetworkEvent } from "./event";
 import type { Monitor } from "./monitor";
+
+export function bodyBytes(body: unknown): number | null {
+  if (typeof body === "string") return new TextEncoder().encode(body).byteLength;
+  return body instanceof Uint8Array || body instanceof DataView ? body.byteLength : null;
+}
+
+export function byteCount(header: string | null): number | null {
+  return header !== null && /^\d+$/.test(header) ? Number(header) : null;
+}
 
 export function instrumentFetch(
   monitor: Monitor,
@@ -8,13 +18,7 @@ export function instrumentFetch(
   return async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
     const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-    const body = init?.body;
-    const requestBytes =
-      typeof body === "string"
-        ? new TextEncoder().encode(body).byteLength
-        : body instanceof Uint8Array || body instanceof DataView
-          ? body.byteLength
-          : null;
+    const requestBytes = bodyBytes(init?.body);
 
     const startedAtMs = Date.now();
     const start = performance.now();
@@ -34,13 +38,12 @@ export function instrumentFetch(
         ttfbMs: null,
         requestBytes,
         responseBytes: null,
-        error: thrown instanceof Error ? thrown.message : String(thrown),
+        error: redact(thrown instanceof Error ? thrown.message : String(thrown)),
         initiator: NETWORK_INITIATOR,
       });
       throw thrown;
     }
     const ttfbMs = performance.now() - start;
-    const contentLength = response.headers.get("content-length");
     monitor.record({
       id: nextEventId(),
       method,
@@ -52,7 +55,7 @@ export function instrumentFetch(
       durationMs: ttfbMs,
       ttfbMs,
       requestBytes,
-      responseBytes: contentLength === null ? null : Number(contentLength) || null,
+      responseBytes: byteCount(response.headers.get("content-length")),
       error: null,
       initiator: NETWORK_INITIATOR,
     });

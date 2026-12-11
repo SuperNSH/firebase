@@ -1,27 +1,43 @@
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    cell::RefCell,
+    collections::BTreeMap,
+    sync::{
+        Arc, Mutex, MutexGuard, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
 };
 
-use serde_json::Value as JsonValue;
+use nsh_core::{
+    platform::Lifecycle,
+    prelude::{Owner, effect, lifecycle, spawn, timer, try_os},
+};
+use nsh_firebase_core::{FirebaseApp, FirebaseError, app::DEFAULT_APP, lock};
+use serde_json::{Map, Value as JsonValue};
 
-use crate::sync::lock;
 use crate::{
     clock::{Clock, SystemClock},
-    model::{AnalyticsConfig, AnalyticsEvent, Consent},
+    model::{AnalyticsConfig, AnalyticsEvent, Consent, ConsentStatus},
     queue::{Action, QueueState},
-    storage::{KeyValueStorage, MemoryStorage, ensure_client_id},
+    storage::{CLIENT_ID_KEY, EngineStorage, KeyValueStorage, ensure_client_id, random_client_id},
     transport::{CollectorTransport, InMemoryTransport, MeasurementProtocolTransport, Transport},
     validate::{validate_event_name, validate_params, validate_user_property},
 };
-use nsh_firebase_core::{FirebaseApp, FirebaseError, FirebaseHost};
 
-pub const NATIVE_LOG_EVENT: &str = "firebase.analytics.logEvent";
-pub const NATIVE_SET_USER_PROPERTY: &str = "firebase.analytics.setUserProperty";
-pub const NATIVE_SET_USER_ID: &str = "firebase.analytics.setUserId";
-pub const NATIVE_LOG_SCREEN_VIEW: &str = "firebase.analytics.logScreenView";
-pub const NATIVE_SET_CONSENT: &str = "firebase.analytics.setConsent";
-pub const NATIVE_SET_DEBUG_VIEW: &str = "firebase.analytics.setDebugViewEnabled";
+const STATE_KEY: &str = "nsh.firebase.analytics.state";
+
+fn state_key(app: &FirebaseApp) -> String {
+    if app.name == DEFAULT_APP {
+        STATE_KEY.to_owned()
+    } else {
+        format!("{STATE_KEY}.{}", app.name)
+    }
+}
+
+thread_local! {
+    static ENGINE_CLIENTS: RefCell<BTreeMap<String, Weak<Shared>>> =
+        const { RefCell::new(BTreeMap::new()) };
+}
 
 struct SendingGuard<'a>(&'a AtomicBool);
 
@@ -31,12 +47,71 @@ impl Drop for SendingGuard<'_> {
     }
 }
 
-pub struct Analytics {
+struct Shared {
     app: Arc<FirebaseApp>,
     transport: Arc<dyn Transport>,
     clock: Arc<dyn Clock>,
+    storage: Arc<dyn KeyValueStorage>,
     state: Mutex<QueueState>,
     sending: AtomicBool,
+    waiting: AtomicBool,
+}
+
+impl Shared {
+    fn lock(&self) -> MutexGuard<'_, QueueState> {
+        lock(&self.state)
+    }
+
+    fn save(&self) {
+        let saved = self.lock().saved();
+        if let Ok(text) = serde_json::to_string(&saved) {
+            self.storage.set(&state_key(&self.app), &text);
+        }
+    }
+
+    fn change<R>(&self, change: impl FnOnce(&mut QueueState) -> R) -> R {
+        let result = change(&mut self.lock());
+        self.save();
+        result
+    }
+
+    fn wait(&self) -> Option<Duration> {
+        let state = self.lock();
+        if state.pending() == 0 || state.blocked() || self.app.is_deleted() {
+            self.waiting.store(false, Ordering::SeqCst);
+            return None;
+        }
+        let ms = state.next_send_at_ms.saturating_sub(self.clock.now_ms());
+        Some(Duration::from_millis(ms.max(1)))
+    }
+
+    async fn poll(&self, now_ms: u64, force: bool) -> Result<(), FirebaseError> {
+        if self.sending.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let _guard = SendingGuard(&self.sending);
+        loop {
+            let action = self.lock().take_action(now_ms, force);
+            let Action::Send { batch } = action else {
+                return Ok(());
+            };
+            let result = self.transport.send(&batch).await;
+            self.change(|state| match &result {
+                Ok(()) => state.record_success(now_ms),
+                Err(_) => state.record_failure(now_ms),
+            });
+            result?;
+            if !force {
+                return Ok(());
+            }
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct Analytics {
+    shared: Arc<Shared>,
+    prefers_native: bool,
 }
 
 impl Analytics {
@@ -45,13 +120,24 @@ impl Analytics {
         transport: Arc<dyn Transport>,
         config: AnalyticsConfig,
     ) -> Result<Self, FirebaseError> {
-        Self::with_parts(
+        let key = state_key(app);
+        let holds_events = ENGINE_CLIENTS.with_borrow(|clients| {
+            clients
+                .get(&key)
+                .is_some_and(|client| client.strong_count() > 0)
+        });
+        let client = Self::build(
             app,
             transport,
             Arc::new(SystemClock),
-            Arc::new(MemoryStorage::new()),
+            Arc::new(EngineStorage),
             config,
-        )
+            !holds_events,
+        )?;
+        ENGINE_CLIENTS.with_borrow_mut(|clients| {
+            clients.insert(key, Arc::downgrade(&client.shared));
+        });
+        Ok(client)
     }
 
     pub fn with_parts(
@@ -61,18 +147,42 @@ impl Analytics {
         storage: Arc<dyn KeyValueStorage>,
         config: AnalyticsConfig,
     ) -> Result<Self, FirebaseError> {
+        Self::build(app, transport, clock, storage, config, true)
+    }
+
+    fn build(
+        app: &Arc<FirebaseApp>,
+        transport: Arc<dyn Transport>,
+        clock: Arc<dyn Clock>,
+        storage: Arc<dyn KeyValueStorage>,
+        config: AnalyticsConfig,
+        restores_events: bool,
+    ) -> Result<Self, FirebaseError> {
         config.validate()?;
         let client_id = ensure_client_id(storage.as_ref());
         let next_send_at = clock.now_ms().saturating_add(config.flush_interval_ms);
         let mut state = QueueState::new(config, next_send_at);
         state.client_id = client_id;
-        Ok(Self {
-            app: Arc::clone(app),
-            transport,
-            clock,
-            state: Mutex::new(state),
-            sending: AtomicBool::new(false),
-        })
+        state.collects_by_default = app.automatic_data_collection_enabled();
+        let saved = storage.get(&state_key(app));
+        if let Some(saved) = saved.and_then(|text| serde_json::from_str(&text).ok()) {
+            state.restore(saved, restores_events);
+        }
+        let analytics = Self {
+            shared: Arc::new(Shared {
+                app: Arc::clone(app),
+                transport,
+                clock,
+                storage,
+                state: Mutex::new(state),
+                sending: AtomicBool::new(false),
+                waiting: AtomicBool::new(false),
+            }),
+            prefers_native: false,
+        };
+        analytics.follow_lifecycle();
+        analytics.schedule();
+        Ok(analytics)
     }
 
     pub fn with_collector(
@@ -90,15 +200,16 @@ impl Analytics {
         measurement_id: impl Into<String>,
         config: AnalyticsConfig,
     ) -> Result<Self, FirebaseError> {
-        Self::new(
-            app,
-            Arc::new(MeasurementProtocolTransport::new(
-                base_url,
-                api_secret,
-                measurement_id,
-            )),
-            config,
-        )
+        let prefers_native = !config.force_pure;
+        let transport = MeasurementProtocolTransport::new(base_url, api_secret, measurement_id);
+        Ok(Self {
+            prefers_native,
+            ..Self::new(app, Arc::new(transport), config)?
+        })
+    }
+
+    pub(crate) fn prefers_native(&self) -> bool {
+        self.prefers_native
     }
 
     pub fn recording(
@@ -121,12 +232,22 @@ impl Analytics {
     pub fn log_event(&self, name: &str, params: Option<JsonValue>) -> Result<(), FirebaseError> {
         validate_event_name(name)?;
         validate_params(params.as_ref())?;
-        let event = AnalyticsEvent::new(
-            name,
-            params.unwrap_or_else(|| JsonValue::Object(serde_json::Map::new())),
-            self.clock.now_ms(),
-        );
-        self.lock().push(event, self.clock.now_ms());
+        let now_ms = self.shared.clock.now_ms();
+        let params = params.unwrap_or_else(|| JsonValue::Object(Map::new()));
+        let event = AnalyticsEvent::new(name, params, now_ms);
+        let full = self.shared.change(|state| {
+            state.push(event, now_ms);
+            state.full()
+        });
+        if full && try_os().is_some() {
+            let shared = Arc::clone(&self.shared);
+            Owner::detached().run(|| {
+                spawn(async move {
+                    let _ = shared.poll(now_ms, false).await;
+                })
+            });
+        }
+        self.schedule();
         Ok(())
     }
 
@@ -135,7 +256,18 @@ impl Analytics {
         screen_name: &str,
         screen_class: Option<&str>,
     ) -> Result<(), FirebaseError> {
-        let mut params = serde_json::json!({ "screen_name": screen_name });
+        self.log_screen_view_with(screen_name, screen_class, None)
+    }
+
+    pub(crate) fn log_screen_view_with(
+        &self,
+        screen_name: &str,
+        screen_class: Option<&str>,
+        params: Option<JsonValue>,
+    ) -> Result<(), FirebaseError> {
+        validate_params(params.as_ref())?;
+        let mut params = params.unwrap_or_else(|| JsonValue::Object(Map::new()));
+        params["screen_name"] = JsonValue::from(screen_name);
         if let Some(class) = screen_class {
             params["screen_class"] = JsonValue::from(class);
         }
@@ -144,144 +276,136 @@ impl Analytics {
 
     pub fn set_user_property(&self, key: &str, value: JsonValue) -> Result<(), FirebaseError> {
         validate_user_property(key, &value)?;
-        self.lock().set_user_property(key, value);
+        self.shared
+            .change(|state| state.set_user_property(key, value));
         Ok(())
     }
 
     pub fn set_user_id(&self, user_id: Option<&str>) {
-        self.lock().set_user_id(user_id);
+        self.shared.change(|state| state.set_user_id(user_id));
     }
 
     pub fn set_consent(&self, consent: Consent) {
-        self.lock().set_consent(consent);
+        self.shared.change(|state| state.set_consent(consent));
+        self.schedule();
     }
 
-    pub fn set_debug_view_enabled(&self, _enabled: bool) {}
-
-    pub fn app(&self) -> &Arc<FirebaseApp> {
-        &self.app
+    pub fn set_debug_view_enabled(&self, enabled: bool) {
+        self.shared.lock().debug = enabled;
     }
 
-    pub fn client_id(&self) -> String {
-        self.lock().client_id.clone()
+    pub fn set_analytics_collection_enabled(&self, enabled: bool) {
+        self.shared
+            .change(|state| state.collection_enabled = Some(enabled));
+        self.schedule();
     }
 
-    pub fn pending(&self) -> usize {
-        self.lock().pending()
+    pub fn set_session_timeout_duration(&self, ms: u64) {
+        self.shared.lock().session.timeout_ms = ms;
     }
 
-    pub fn dropped(&self) -> u64 {
-        self.lock().dropped_events
+    pub fn reset_analytics_data(&self) {
+        let client_id = random_client_id();
+        self.shared.storage.set(CLIENT_ID_KEY, &client_id);
+        let now_ms = self.shared.clock.now_ms();
+        self.shared.change(|state| state.reset(client_id, now_ms));
     }
 
-    pub fn next_send_at_ms(&self) -> u64 {
-        self.lock().next_send_at_ms
-    }
-
-    pub async fn poll(&self, now_ms: u64) -> Result<(), FirebaseError> {
-        self.poll_inner(now_ms, false).await
-    }
-
-    pub async fn flush(&self) -> Result<(), FirebaseError> {
-        self.poll_inner(self.clock.now_ms(), true).await
-    }
-
-    async fn poll_inner(&self, now_ms: u64, force: bool) -> Result<(), FirebaseError> {
-        if self.sending.swap(true, Ordering::SeqCst) {
-            return Ok(());
-        }
-        let _guard = SendingGuard(&self.sending);
-        let action = self.lock().take_action(now_ms, force);
-        let Action::Send { batch } = action else {
-            return Ok(());
-        };
-        let result = self.transport.send(&batch).await;
-        match result {
-            Ok(()) => self.lock().record_success(now_ms),
-            Err(error) => {
-                self.lock().record_failure(now_ms);
-                return Err(error);
-            }
-        }
+    pub fn set_default_event_parameters(
+        &self,
+        params: Option<JsonValue>,
+    ) -> Result<(), FirebaseError> {
+        validate_params(params.as_ref())?;
+        let params = params.and_then(|params| params.as_object().cloned());
+        self.shared
+            .change(|state| state.default_params = params.unwrap_or_default());
         Ok(())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, QueueState> {
-        lock(&self.state)
+    pub fn get_app_instance_id(&self) -> Option<String> {
+        let state = self.shared.lock();
+        let denied = state.consent.analytics_storage == ConsentStatus::Denied;
+        (!denied).then(|| state.client_id.clone())
+    }
+
+    pub fn get_session_id(&self) -> Option<i64> {
+        let now_ms = self.shared.clock.now_ms();
+        self.shared.lock().session.id(now_ms)
+    }
+
+    pub fn app(&self) -> &Arc<FirebaseApp> {
+        &self.shared.app
+    }
+
+    pub fn client_id(&self) -> String {
+        self.shared.lock().client_id.clone()
+    }
+
+    pub fn pending(&self) -> usize {
+        self.shared.lock().pending()
+    }
+
+    pub fn dropped(&self) -> u64 {
+        self.shared.lock().dropped_events
+    }
+
+    pub fn next_send_at_ms(&self) -> u64 {
+        self.shared.lock().next_send_at_ms
+    }
+
+    pub async fn poll(&self, now_ms: u64) -> Result<(), FirebaseError> {
+        self.shared.poll(now_ms, false).await
+    }
+
+    pub async fn flush(&self) -> Result<(), FirebaseError> {
+        self.shared.poll(self.shared.clock.now_ms(), true).await
+    }
+
+    fn schedule(&self) {
+        let shared = &self.shared;
+        if try_os().is_none() || shared.waiting.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let shared = Arc::downgrade(shared);
+        // why: NSH cancels a task with its component, and the queue outlives the screen that logged.
+        Owner::detached().run(|| spawn(send_when_due(shared)));
+    }
+
+    fn follow_lifecycle(&self) {
+        if try_os().is_none() {
+            return;
+        }
+        let shared = Arc::downgrade(&self.shared);
+        Owner::detached().run(|| {
+            effect(move || {
+                let background = lifecycle() == Lifecycle::Background;
+                let Some(shared) = shared.upgrade() else {
+                    return;
+                };
+                let now_ms = shared.clock.now_ms();
+                if !background {
+                    shared.lock().session.foreground(now_ms);
+                    return;
+                }
+                shared.lock().session.background(now_ms);
+                Owner::detached().run(|| {
+                    spawn(async move {
+                        let _ = shared.poll(now_ms, true).await;
+                    })
+                });
+            });
+        });
     }
 }
 
-pub struct NativeAnalytics {
-    host: Arc<dyn FirebaseHost>,
-}
-
-impl NativeAnalytics {
-    pub fn new(host: Arc<dyn FirebaseHost>) -> Self {
-        Self { host }
-    }
-
-    pub fn log_event(&self, name: &str, params: Option<JsonValue>) -> Result<(), FirebaseError> {
-        validate_event_name(name)?;
-        validate_params(params.as_ref())?;
-        self.host.post(
-            NATIVE_LOG_EVENT,
-            serde_json::json!({
-                "name": name,
-                "params": params.unwrap_or_else(|| JsonValue::Object(serde_json::Map::new())),
-            }),
-        )
-    }
-
-    pub fn log_screen_view(
-        &self,
-        screen_name: &str,
-        screen_class: Option<&str>,
-    ) -> Result<(), FirebaseError> {
-        self.host.post(
-            NATIVE_LOG_SCREEN_VIEW,
-            serde_json::json!({
-                "screenName": screen_name,
-                "screenClass": screen_class,
-            }),
-        )
-    }
-
-    pub fn set_user_property(&self, key: &str, value: JsonValue) -> Result<(), FirebaseError> {
-        validate_user_property(key, &value)?;
-        self.host.post(
-            NATIVE_SET_USER_PROPERTY,
-            serde_json::json!({ "key": key, "value": value }),
-        )
-    }
-
-    pub fn set_user_id(&self, user_id: Option<&str>) -> Result<(), FirebaseError> {
-        self.host
-            .post(NATIVE_SET_USER_ID, serde_json::json!({ "userId": user_id }))
-    }
-
-    pub fn set_consent(&self, consent: &Consent) -> Result<(), FirebaseError> {
-        let status = |status: Option<crate::model::ConsentStatus>| {
-            status.map(|status| match status {
-                crate::model::ConsentStatus::Granted => "granted",
-                crate::model::ConsentStatus::Denied => "denied",
-            })
+async fn send_when_due(shared: Weak<Shared>) {
+    while let Some(delay) = shared.upgrade().and_then(|shared| shared.wait()) {
+        timer(delay).await;
+        let Some(shared) = shared.upgrade() else {
+            return;
         };
-        self.host.post(
-            NATIVE_SET_CONSENT,
-            serde_json::json!({
-                "analyticsStorage": status(Some(consent.analytics_storage)),
-                "adStorage": status(consent.ad_storage),
-                "adUserData": status(consent.ad_user_data),
-                "adPersonalization": status(consent.ad_personalization),
-            }),
-        )
-    }
-
-    pub fn set_debug_view_enabled(&self, enabled: bool) -> Result<(), FirebaseError> {
-        self.host.post(
-            NATIVE_SET_DEBUG_VIEW,
-            serde_json::json!({ "enabled": enabled }),
-        )
+        let now_ms = shared.clock.now_ms();
+        let _ = shared.poll(now_ms, false).await;
     }
 }
 
@@ -290,7 +414,8 @@ mod tests {
     use super::*;
     use crate::clock::ManualClock;
     use crate::model::ConsentStatus;
-    use nsh_firebase_core::error::{INVALID_ARGUMENT, NETWORK};
+    use crate::storage::MemoryStorage;
+    use nsh_firebase_core::error::NETWORK;
     use serde_json::json;
     use std::future::Future;
     use std::pin::Pin;
@@ -303,114 +428,6 @@ mod tests {
             "analytics-client-test",
         )
         .unwrap()
-    }
-
-    #[derive(Default)]
-    struct RecordingHost {
-        posts: Mutex<Vec<(String, JsonValue)>>,
-    }
-
-    impl RecordingHost {
-        fn posts(&self) -> Vec<(String, JsonValue)> {
-            self.posts.lock().expect("recording host lock").clone()
-        }
-    }
-
-    impl FirebaseHost for RecordingHost {
-        fn call(&self, name: &str, _args: JsonValue) -> nsh_firebase_core::host::HostCallFuture {
-            let name = name.to_owned();
-            Box::pin(async move {
-                Err(FirebaseError::from_host_code(
-                    "ERR_NSH_HOST_ERROR",
-                    format!("`{name}` unhandled"),
-                ))
-            })
-        }
-
-        fn post(&self, name: &str, args: JsonValue) -> Result<(), FirebaseError> {
-            self.posts
-                .lock()
-                .expect("recording host lock")
-                .push((name.to_owned(), args));
-            Ok(())
-        }
-    }
-
-    fn recording_native() -> (NativeAnalytics, Arc<RecordingHost>) {
-        let host = Arc::new(RecordingHost::default());
-        let native = NativeAnalytics::new(Arc::clone(&host) as Arc<dyn FirebaseHost>);
-        (native, host)
-    }
-
-    #[test]
-    fn native_log_event_posts_the_handler_payload() {
-        let (native, host) = recording_native();
-        native.log_event("level_up", None).unwrap();
-        assert_eq!(
-            host.posts(),
-            vec![(
-                NATIVE_LOG_EVENT.to_owned(),
-                json!({"name": "level_up", "params": {}}),
-            )]
-        );
-    }
-
-    #[test]
-    fn native_set_consent_posts_all_four_keys_with_nulls() {
-        let (native, host) = recording_native();
-        native
-            .set_consent(&Consent {
-                analytics_storage: ConsentStatus::Granted,
-                ad_storage: Some(ConsentStatus::Denied),
-                ..Consent::default()
-            })
-            .unwrap();
-        assert_eq!(
-            host.posts(),
-            vec![(
-                NATIVE_SET_CONSENT.to_owned(),
-                json!({
-                    "analyticsStorage": "granted",
-                    "adStorage": "denied",
-                    "adUserData": null,
-                    "adPersonalization": null,
-                }),
-            )]
-        );
-    }
-
-    #[test]
-    fn native_screen_view_nulls_the_absent_class() {
-        let (native, host) = recording_native();
-        native.log_screen_view("Map", None).unwrap();
-        native
-            .log_screen_view("Inventory", Some("InventoryScreen"))
-            .unwrap();
-        assert_eq!(
-            host.posts(),
-            vec![
-                (
-                    NATIVE_LOG_SCREEN_VIEW.to_owned(),
-                    json!({"screenName": "Map", "screenClass": null}),
-                ),
-                (
-                    NATIVE_LOG_SCREEN_VIEW.to_owned(),
-                    json!({"screenName": "Inventory", "screenClass": "InventoryScreen"}),
-                ),
-            ]
-        );
-    }
-
-    #[test]
-    fn native_validation_rejects_before_any_post() {
-        let (native, host) = recording_native();
-        let error = native.log_event("session_start", None).unwrap_err();
-        assert_eq!(error.code, INVALID_ARGUMENT);
-        let error = native
-            .set_user_property("google_guild", json!("nsh"))
-            .unwrap_err();
-        assert_eq!(error.code, INVALID_ARGUMENT);
-        assert!(host.posts().is_empty(), "a rejected call must not post");
     }
 
     struct FlakyTransport {

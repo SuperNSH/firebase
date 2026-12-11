@@ -1,8 +1,31 @@
 use std::collections::VecDeque;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
 
-use crate::model::{AnalyticsConfig, AnalyticsEvent, Batch, Consent, ConsentStatus};
+use crate::{
+    model::{AnalyticsConfig, AnalyticsEvent, Batch, Consent, ConsentStatus},
+    session::{SavedSession, Session},
+};
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Saved {
+    #[serde(default)]
+    collection_enabled: Option<bool>,
+    #[serde(default)]
+    consent: Consent,
+    #[serde(default)]
+    user_id: Option<String>,
+    #[serde(default)]
+    user_properties: Map<String, JsonValue>,
+    #[serde(default)]
+    default_params: Map<String, JsonValue>,
+    #[serde(default)]
+    session: Option<SavedSession>,
+    #[serde(default)]
+    events: Vec<AnalyticsEvent>,
+}
 
 pub(crate) enum Action {
     None,
@@ -20,10 +43,16 @@ pub(crate) struct QueueState {
     pub user_id: Option<String>,
     pub user_properties: JsonValue,
     pub dropped_events: u64,
+    pub collection_enabled: Option<bool>,
+    pub collects_by_default: bool,
+    pub default_params: Map<String, JsonValue>,
+    pub session: Session,
+    pub debug: bool,
 }
 
 impl QueueState {
     pub fn new(config: AnalyticsConfig, next_send_at_ms: u64) -> Self {
+        let now_ms = next_send_at_ms.saturating_sub(config.flush_interval_ms);
         Self {
             config,
             client_id: String::new(),
@@ -35,7 +64,67 @@ impl QueueState {
             user_id: None,
             user_properties: JsonValue::Object(Map::new()),
             dropped_events: 0,
+            collection_enabled: None,
+            collects_by_default: true,
+            default_params: Map::new(),
+            session: Session::new(now_ms),
+            debug: false,
         }
+    }
+
+    pub fn blocked(&self) -> bool {
+        self.consent.analytics_storage == ConsentStatus::Denied
+            || !self.collection_enabled.unwrap_or(self.collects_by_default)
+    }
+
+    pub fn full(&self) -> bool {
+        self.queue.len() >= self.config.max_batch_size
+    }
+
+    pub fn saved(&self) -> Saved {
+        let in_flight = self.in_flight.iter().flat_map(|batch| &batch.events);
+        Saved {
+            collection_enabled: self.collection_enabled,
+            consent: self.consent,
+            user_id: self.user_id.clone(),
+            user_properties: self
+                .user_properties
+                .as_object()
+                .cloned()
+                .unwrap_or_default(),
+            default_params: self.default_params.clone(),
+            session: self.session.saved(),
+            events: in_flight.chain(&self.queue).cloned().collect(),
+        }
+    }
+
+    pub fn restore(&mut self, saved: Saved, with_events: bool) {
+        self.collection_enabled = saved.collection_enabled;
+        self.consent = saved.consent;
+        self.user_id = saved.user_id;
+        self.user_properties = JsonValue::Object(saved.user_properties);
+        self.default_params = saved.default_params;
+        self.session.restore(saved.session);
+        if with_events {
+            self.queue = saved.events.into();
+        }
+        while self.queue.len() > self.config.max_queue_size {
+            self.queue.pop_front();
+            self.dropped_events += 1;
+        }
+    }
+
+    pub fn reset(&mut self, client_id: String, now_ms: u64) {
+        let timeout_ms = self.session.timeout_ms;
+        self.client_id = client_id;
+        self.queue.clear();
+        self.in_flight = None;
+        self.attempt = 0;
+        self.user_id = None;
+        self.user_properties = JsonValue::Object(Map::new());
+        self.default_params = Map::new();
+        self.session = Session::new(now_ms);
+        self.session.timeout_ms = timeout_ms;
     }
 
     pub fn pending(&self) -> usize {
@@ -46,11 +135,20 @@ impl QueueState {
                 .map_or(0, |batch| batch.events.len())
     }
 
-    pub fn push(&mut self, event: AnalyticsEvent, now_ms: u64) {
-        if self.consent.analytics_storage == ConsentStatus::Denied {
+    pub fn push(&mut self, mut event: AnalyticsEvent, now_ms: u64) {
+        if self.blocked() {
             self.dropped_events += 1;
             return;
         }
+        if let Some(params) = event.params.as_object_mut() {
+            for (name, value) in &self.default_params {
+                params.entry(name).or_insert_with(|| value.clone());
+            }
+        }
+        let (session_id, engagement_ms) = self.session.touch(now_ms);
+        event.session_id = Some(session_id);
+        event.engagement_ms = Some(engagement_ms);
+        event.debug = self.debug;
         if self.queue.len() >= self.config.max_queue_size {
             self.queue.pop_front();
             self.dropped_events += 1;
@@ -62,7 +160,7 @@ impl QueueState {
     }
 
     pub fn take_action(&mut self, now_ms: u64, force: bool) -> Action {
-        if self.consent.analytics_storage == ConsentStatus::Denied {
+        if self.blocked() {
             return Action::None;
         }
         if let Some(in_flight) = self.in_flight.clone() {
@@ -71,8 +169,7 @@ impl QueueState {
             }
             return Action::None;
         }
-        let full = self.queue.len() >= self.config.max_batch_size;
-        if self.queue.is_empty() || !(force || full || now_ms >= self.next_send_at_ms) {
+        if self.queue.is_empty() || !(force || self.full() || now_ms >= self.next_send_at_ms) {
             return Action::None;
         }
         let events: Vec<_> = self
@@ -84,6 +181,8 @@ impl QueueState {
             user_id: self.user_id.clone(),
             user_properties: self.user_properties_mp(),
             non_personalized_ads: self.consent.non_personalized_ads(),
+            ad_user_data: self.consent.ad_user_data,
+            ad_personalization: self.consent.ad_personalization,
             events,
         };
         self.in_flight = Some(batch.clone());
@@ -134,7 +233,11 @@ impl QueueState {
 
     pub fn set_user_property(&mut self, key: &str, value: JsonValue) {
         if let Some(object) = self.user_properties.as_object_mut() {
-            object.insert(key.to_owned(), value);
+            if value.is_null() {
+                object.remove(key);
+            } else {
+                object.insert(key.to_owned(), value);
+            }
         }
     }
 
@@ -156,6 +259,7 @@ mod tests {
 
     fn config() -> AnalyticsConfig {
         AnalyticsConfig {
+            force_pure: false,
             flush_interval_ms: 10_000,
             max_batch_size: 3,
             max_queue_size: 6,

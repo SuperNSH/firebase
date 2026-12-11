@@ -1,4 +1,4 @@
-import { isNetworkError, type NetworkEvent } from "./event";
+import { isNetworkError, type NetworkEvent, redactUrl } from "./event";
 
 export const DEFAULT_CAPACITY = 500;
 
@@ -61,7 +61,8 @@ export class Monitor {
     this.capacity = Math.max(1, options?.capacity ?? DEFAULT_CAPACITY);
   }
 
-  record(event: NetworkEvent): void {
+  record(recorded: NetworkEvent): void {
+    const event = { ...recorded, url: redactUrl(recorded.url) };
     while (this.ring.length >= this.capacity) this.ring.shift();
     this.ring.push(event);
     for (const listener of [...this.byId.values()]) {
