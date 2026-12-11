@@ -161,7 +161,7 @@ struct Local {
     timer: Option<Spawned<()>>,
     retry: Duration,
     notified_token: Option<String>,
-    disposer: Option<Subscription>,
+    _disposer: Option<Subscription>,
 }
 
 thread_local! {
@@ -263,7 +263,7 @@ impl Auth {
         };
         let local = Local {
             retry: FIRST_RETRY,
-            disposer: Some(app.on_delete(move || forget(id))),
+            _disposer: Some(app.on_delete(move || forget(id))),
             ..Local::default()
         };
         LOCALS.with_borrow_mut(|locals| locals.insert(id, local));
