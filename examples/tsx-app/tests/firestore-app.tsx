@@ -254,7 +254,7 @@ export function FirestoreExerciseApp() {
   };
 
   return (
-    <View class="flex-1 gap-1 bg-background p-4">
+    <View class="flex-1 flex-row flex-wrap gap-1 bg-background p-4">
       <Text testID="state">{line()}</Text>
       {Object.keys(cases).map((name) => (
         <View testID={name} role="button" onPress={() => run(name)} class="bg-primary">

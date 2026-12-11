@@ -371,6 +371,7 @@ fn an_update_of_a_missing_document_fails() {
     let mut config = EngineConfig::new(Root::of::<SandboxApp>());
     config.network = Some(network());
     let mut app = Headless::start(config).unwrap();
+    app.wait_for("text:ready").unwrap();
     app.press("id:update-missing").unwrap();
     app.wait_for(r"text:/^update-missing: firestore\/not-found/")
         .unwrap();

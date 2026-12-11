@@ -23,6 +23,7 @@ pub trait FirestoreDataConverter {
         model: &Self::Model,
     ) -> Result<Fields, FirebaseError>;
 
+    #[allow(clippy::wrong_self_convention)]
     fn from_firestore(&self, snapshot: &DocumentSnapshot) -> Result<Self::Model, FirebaseError>;
 }
 
