@@ -30,14 +30,20 @@ public final class NshFirebaseBridge {
     public static String products() {
         StringBuilder names = new StringBuilder();
         for (Map.Entry<String, String> product : SDK_CLASSES.entrySet()) {
-            if (!isLinked(product.getValue())) continue;
+            if (!isPresent(product.getValue())) continue;
             if (names.length() > 0) names.append(',');
             names.append(product.getKey());
         }
         return names.toString();
     }
 
-    private static boolean isLinked(String sdkClass) {
+    private static boolean isLinked(String call) {
+        String[] parts = call.split("\\.");
+        String sdkClass = parts.length > 1 ? SDK_CLASSES.get(parts[1]) : null;
+        return sdkClass == null || isPresent(sdkClass);
+    }
+
+    private static boolean isPresent(String sdkClass) {
         try {
             Class.forName(sdkClass, false, NshFirebaseBridge.class.getClassLoader());
             return true;
@@ -63,6 +69,10 @@ public final class NshFirebaseBridge {
 
     private static void dispatch(Context context, String name, JSONObject args, NshFirebaseReply reply)
             throws JSONException {
+        if (!isLinked(name)) {
+            reply.fail("core/unavailable", "the app carries no Firebase SDK for " + name);
+            return;
+        }
         switch (name) {
             case "firebase.core.capabilities":
                 NshFirebaseCore.capabilities(context, reply);

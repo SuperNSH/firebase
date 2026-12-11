@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace 'dev.nsh.firebase.bridge'
-    compileSdk 36
+    compileSdk 35
 
     defaultConfig {
         minSdk 26
