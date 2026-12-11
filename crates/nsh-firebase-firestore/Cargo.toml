@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-firestore"
-description = "Firebase Cloud Firestore for Native Shell Rust apps: documents CRUD and structured queries over the v1 REST surface, with native routing through the firebase.firestore.* handlers"
+description = "Cloud Firestore for Native Shell Rust apps: typed documents, queries, aggregates, batches and transactions over the v1 REST surface, on every target"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,11 +11,12 @@ keywords = ["nshm", "nsh", "firebase", "firestore", "documents"]
 include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
+base64 = "0.22"
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
+serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]
 nsh-engine = { workspace = true, features = ["net"] }
 nsh-testing = { workspace = true }
-tokio = { version = "1", features = ["rt", "macros"] }

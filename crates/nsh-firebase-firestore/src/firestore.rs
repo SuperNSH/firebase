@@ -1,91 +1,277 @@
-use std::sync::{Arc, Mutex};
+use std::{
+    cell::RefCell,
+    fmt,
+    sync::{Arc, Mutex},
+};
 
 use nsh_core::{element::HttpResponse, platform::HttpRequest};
-use nsh_firebase_core::{FirebaseApp, FirebaseError, FirebaseHost, send};
-use serde_json::Value as JsonValue;
-use serde_json::json;
-
-use crate::wire::{
-    self, DocSnapshot, FirestoreQuery, QueryDoc, ensure_ok, parse_body, query_doc_from,
-    snapshot_from,
+use nsh_firebase_core::{
+    AuthScheme, EmulatedService, EmulatorEndpoint, FirebaseApp, FirebaseError, FirebaseService,
+    RequestHeaderOptions, lock, send,
 };
+use serde_json::{Value as JsonValue, json};
+
+use crate::{
+    codec::{decode_fields, fields_from_json, fields_to_json, value_from_json},
+    mock_token::MockUserToken,
+    query::{Direction, Query, WhereOp},
+    reference::{CollectionReference, DocumentReference},
+    snapshot::StoredDocument,
+    transaction::{Transaction, TransactionOptions, run_transaction},
+    wire::{
+        DEFAULT_DATABASE, FAILED_PRECONDITION, Object, emulator_base, encode_path, ensure_ok,
+        invalid_argument, invalid_response, is_missing_document, parse_body, parse_stream,
+        split_collection_path, split_doc_path,
+    },
+    write::{SetOptions, WriteBatch},
+};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DocSnapshot {
+    pub exists: bool,
+    pub data: Option<JsonValue>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueryDoc {
+    pub id: String,
+    pub data: JsonValue,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct WhereFilter {
+    pub field: String,
+    pub op: WhereOp,
+    pub value: JsonValue,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OrderBy {
+    pub field: String,
+    pub direction: Direction,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FirestoreQuery {
+    pub collection_path: String,
+    pub r#where: Option<WhereFilter>,
+    pub order_by: Vec<OrderBy>,
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FirestoreSettings {
+    pub host: Option<String>,
+    pub ssl: Option<bool>,
+}
+
+#[derive(Default)]
+struct State {
+    base: Option<String>,
+    auth_token: Option<String>,
+    terminated: bool,
+}
+
+struct Inner {
+    app: Arc<FirebaseApp>,
+    database_id: String,
+    state: Mutex<State>,
+}
 
 #[derive(Clone)]
 pub struct Firestore {
-    project_id: String,
-    rest_base: String,
-    host: Option<Arc<dyn FirebaseHost>>,
-    auth_token: Arc<Mutex<Option<String>>>,
+    inner: Arc<Inner>,
+}
+
+impl PartialEq for Firestore {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+}
+
+impl fmt::Debug for Firestore {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Firestore({})", self.database_name())
+    }
+}
+
+thread_local! {
+    static INSTANCES: RefCell<Vec<Firestore>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn get_firestore(app: &Arc<FirebaseApp>, database_id: Option<&str>) -> Firestore {
+    let database_id = database_id.unwrap_or(DEFAULT_DATABASE);
+    INSTANCES.with_borrow_mut(|instances| {
+        instances.retain(|known| !known.inner.app.is_deleted() && !known.is_terminated());
+        let found = instances
+            .iter()
+            .find(|known| {
+                Arc::ptr_eq(&known.inner.app, app) && known.inner.database_id == database_id
+            })
+            .cloned();
+        found.unwrap_or_else(|| {
+            let firestore = Firestore::build(app, database_id, State::default());
+            instances.push(firestore.clone());
+            firestore
+        })
+    })
+}
+
+pub fn initialize_firestore(
+    app: &Arc<FirebaseApp>,
+    settings: &FirestoreSettings,
+    database_id: Option<&str>,
+) -> Result<Firestore, FirebaseError> {
+    let firestore = get_firestore(app, database_id);
+    firestore.settings(settings)?;
+    Ok(firestore)
 }
 
 impl Firestore {
     pub fn new(app: &Arc<FirebaseApp>) -> Self {
+        get_firestore(app, None)
+    }
+
+    fn build(app: &Arc<FirebaseApp>, database_id: &str, state: State) -> Self {
         Self {
-            project_id: app.options.project_id.clone(),
-            rest_base: wire::emulator_base(None),
-            host: None,
-            auth_token: Arc::new(Mutex::new(None)),
+            inner: Arc::new(Inner {
+                app: Arc::clone(app),
+                database_id: database_id.to_owned(),
+                state: Mutex::new(state),
+            }),
         }
     }
 
-    pub fn with_rest_base(mut self, rest_base: impl Into<String>) -> Self {
-        self.rest_base = rest_base.into();
-        self
+    pub fn with_rest_base(self, rest_base: impl Into<String>) -> Self {
+        let state = State {
+            base: Some(rest_base.into()),
+            auth_token: lock(&self.inner.state).auth_token.clone(),
+            terminated: false,
+        };
+        Self::build(&self.inner.app, &self.inner.database_id, state)
     }
 
-    pub fn with_host(mut self, host: Arc<dyn FirebaseHost>) -> Self {
-        self.host = Some(host);
-        self
+    pub fn app(&self) -> &Arc<FirebaseApp> {
+        &self.inner.app
+    }
+
+    pub fn database_id(&self) -> &str {
+        &self.inner.database_id
+    }
+
+    pub fn database_name(&self) -> String {
+        format!(
+            "projects/{}/databases/{}",
+            self.inner.app.options.project_id, self.inner.database_id
+        )
+    }
+
+    pub fn rest_base(&self) -> String {
+        if let Some(base) = lock(&self.inner.state).base.clone() {
+            return base;
+        }
+        let app = &self.inner.app;
+        let url = app.service_url(FirebaseService::Firestore, "");
+        if url.starts_with("https://") && app.options.project_id.starts_with("demo-") {
+            return emulator_base(None);
+        }
+        url
+    }
+
+    pub fn settings(&self, settings: &FirestoreSettings) -> Result<(), FirebaseError> {
+        let Some(host) = &settings.host else {
+            return Ok(());
+        };
+        if host.is_empty() {
+            return Err(invalid_argument("the host of the settings is empty"));
+        }
+        let scheme = if settings.ssl.unwrap_or(true) {
+            "https"
+        } else {
+            "http"
+        };
+        lock(&self.inner.state).base = Some(format!("{scheme}://{host}"));
+        Ok(())
+    }
+
+    pub fn use_emulator(
+        &self,
+        host: &str,
+        port: u16,
+        mock_user_token: Option<MockUserToken>,
+    ) -> Result<(), FirebaseError> {
+        if let Some(user) = mock_user_token {
+            let token = user.token(&self.inner.app.options.project_id)?;
+            self.set_auth_token(Some(token));
+        }
+        lock(&self.inner.state).base = None;
+        self.inner.app.connect_emulator(
+            EmulatedService::Firestore,
+            EmulatorEndpoint {
+                host: Some(host.to_owned()),
+                port,
+            },
+        );
+        Ok(())
     }
 
     pub fn set_auth_token(&self, token: Option<String>) {
-        *self.auth_token.lock().expect("auth token") = token;
+        lock(&self.inner.state).auth_token = token;
     }
 
-    fn auth(&self) -> Option<String> {
-        self.auth_token.lock().expect("auth token").clone()
+    pub fn terminate(&self) {
+        lock(&self.inner.state).terminated = true;
+    }
+
+    pub fn is_terminated(&self) -> bool {
+        lock(&self.inner.state).terminated
+    }
+
+    pub fn doc(&self, path: &str) -> Result<DocumentReference, FirebaseError> {
+        Ok(DocumentReference::new(self.clone(), split_doc_path(path)?))
+    }
+
+    pub fn collection(&self, path: &str) -> Result<CollectionReference, FirebaseError> {
+        let segments = split_collection_path(path)?;
+        Ok(CollectionReference::new(self.clone(), segments))
+    }
+
+    pub fn collection_group(&self, collection_id: &str) -> Result<Query, FirebaseError> {
+        if collection_id.is_empty() || collection_id.contains('/') {
+            return Err(invalid_argument(
+                "a collection group is named by one collection id, without a slash",
+            ));
+        }
+        Ok(Query::of_group(self.clone(), collection_id))
+    }
+
+    pub fn batch(&self) -> WriteBatch {
+        WriteBatch::new(self.clone())
+    }
+
+    pub async fn run_transaction<T>(
+        &self,
+        options: TransactionOptions,
+        update: impl AsyncFnMut(&mut Transaction) -> Result<T, FirebaseError>,
+    ) -> Result<T, FirebaseError> {
+        run_transaction(self, options, update).await
     }
 
     pub async fn get_doc(&self, path: &str) -> Result<DocSnapshot, FirebaseError> {
-        wire::split_doc_path(path)?;
-        match &self.host {
-            Some(host) => {
-                let reply = self
-                    .call(host, wire::native::GET_DOC, json!({ "path": path }))
-                    .await?;
-                let exists = reply
-                    .get("exists")
-                    .and_then(JsonValue::as_bool)
-                    .ok_or_else(|| {
-                        wire::invalid_response(
-                            "`firebase.firestore.getDoc` answered without `exists`",
-                        )
-                    })?;
-                let data = if !exists {
-                    None
-                } else {
-                    let data = reply.get("data").filter(|data| data.is_object()).cloned();
-                    Some(data.ok_or_else(|| {
-                        wire::invalid_response(
-                            "`firebase.firestore.getDoc` answered without `data`",
-                        )
-                    })?)
-                };
-                Ok(DocSnapshot { exists, data })
-            }
-            None => {
-                let url = wire::document_url(&self.documents_base(), path)?;
-                let response = self.send(HttpRequest::get(url)).await?;
-                if response.status() == 404 {
-                    return Ok(DocSnapshot {
-                        exists: false,
-                        data: None,
-                    });
-                }
-                let document = parse_body(&ensure_ok(response)?.text())?;
-                snapshot_from(&document)
-            }
+        let path = format!("/{}", encode_path(&split_doc_path(path)?));
+        let response = self.request(&path, None).await?;
+        if is_missing_document(&response) {
+            return Ok(DocSnapshot {
+                exists: false,
+                data: None,
+            });
         }
+        let document = parse_body(&ensure_ok(response)?.text())?;
+        let fields = decode_fields(&document["fields"], self)?;
+        Ok(DocSnapshot {
+            exists: true,
+            data: Some(fields_to_json(&fields)?),
+        })
     }
 
     pub async fn set_doc(
@@ -94,31 +280,14 @@ impl Firestore {
         data: &JsonValue,
         merge: bool,
     ) -> Result<(), FirebaseError> {
-        let fields = wire::encode_fields(data)?;
-        let mask = merge.then(|| wire::leaf_paths(data)).transpose()?;
-        match &self.host {
-            Some(host) => {
-                let mut args = json!({ "path": path, "data": data });
-                if merge {
-                    args["merge"] = JsonValue::Bool(true);
-                }
-                self.call(host, wire::native::SET_DOC, args).await?;
-                Ok(())
-            }
-            None => {
-                let url = wire::document_url(&self.documents_base(), path)?;
-                let url = match &mask {
-                    Some(paths) => format!("{url}?{}", wire::merge_mask_query(paths)),
-                    None => url,
-                };
-                let body = json!({ "fields": fields }).to_string();
-                let request = HttpRequest::new("PATCH", url)
-                    .header("Content-Type", "application/json")
-                    .body(body);
-                ensure_ok(self.send(request).await?)?;
-                Ok(())
-            }
-        }
+        let options = if merge {
+            SetOptions::Merge
+        } else {
+            SetOptions::Overwrite
+        };
+        let reference = self.doc(path)?;
+        let data = fields_from_json(data, self)?;
+        reference.set_with(&data, &options).await
     }
 
     pub async fn add_doc(
@@ -126,339 +295,182 @@ impl Firestore {
         collection_path: &str,
         data: &JsonValue,
     ) -> Result<String, FirebaseError> {
-        wire::split_collection_path(collection_path)?;
-        let fields = wire::encode_fields(data)?;
-        match &self.host {
-            Some(host) => {
-                let reply = self
-                    .call(
-                        host,
-                        wire::native::ADD_DOC,
-                        json!({ "collectionPath": collection_path, "data": data }),
-                    )
-                    .await?;
-                reply
-                    .get("id")
-                    .and_then(JsonValue::as_str)
-                    .filter(|id| !id.is_empty())
-                    .map(str::to_owned)
-                    .ok_or_else(|| {
-                        wire::invalid_response(
-                            "`firebase.firestore.addDoc` answered without an `id`",
-                        )
-                    })
-            }
-            None => {
-                let url = wire::collection_url(&self.documents_base(), collection_path)?;
-                let body = json!({ "fields": fields }).to_string();
-                let request = HttpRequest::post(url, body.into_bytes())
-                    .header("Content-Type", "application/json");
-                let response = ensure_ok(self.send(request).await?)?;
-                Ok(query_doc_from(&parse_body(&response.text())?)?.id)
-            }
-        }
+        let collection = self.collection(collection_path)?;
+        let reference = collection.add(&fields_from_json(data, self)?).await?;
+        Ok(reference.id().to_owned())
     }
 
     pub async fn delete_doc(&self, path: &str) -> Result<(), FirebaseError> {
-        wire::split_doc_path(path)?;
-        match &self.host {
-            Some(host) => {
-                self.call(host, wire::native::DELETE_DOC, json!({ "path": path }))
-                    .await?;
-                Ok(())
-            }
-            None => {
-                let url = wire::document_url(&self.documents_base(), path)?;
-                let response = self.send(HttpRequest::new("DELETE", url)).await?;
-                if response.status() == 404 {
-                    return Ok(());
-                }
-                ensure_ok(response)?;
-                Ok(())
-            }
-        }
+        self.doc(path)?.delete().await
     }
 
     pub async fn run_query(&self, query: &FirestoreQuery) -> Result<Vec<QueryDoc>, FirebaseError> {
-        let plan = wire::run_query_plan(&self.rest_base, &self.project_id, query)?;
-        match &self.host {
-            Some(host) => {
-                let reply = self
-                    .call(host, wire::native::RUN_QUERY, plan.native_args)
-                    .await?;
-                docs_of(&reply)
-            }
-            None => {
-                let request = HttpRequest::post(plan.url, plan.body.to_string().into_bytes())
-                    .header("Content-Type", "application/json");
-                let response = ensure_ok(self.send(request).await?)?;
-                wire::docs_from_run_query(&response.text())
-            }
+        let mut built = self.collection(&query.collection_path)?.query();
+        if let Some(filter) = &query.r#where {
+            let value = value_from_json(&filter.value, self)?;
+            built = built.r#where(&filter.field, filter.op, value)?;
         }
+        for order in &query.order_by {
+            built = built.order_by(&order.field, order.direction)?;
+        }
+        if let Some(limit) = query.limit {
+            built = built.limit(limit)?;
+        }
+        let mut docs = Vec::new();
+        for doc in built.get().await?.docs() {
+            docs.push(QueryDoc {
+                id: doc.id().to_owned(),
+                data: fields_to_json(doc.data().unwrap_or(&Default::default()))?,
+            });
+        }
+        Ok(docs)
     }
 
-    fn documents_base(&self) -> String {
-        wire::documents_base(&self.rest_base, &self.project_id)
-    }
-
-    async fn call(
+    pub(crate) async fn lookup(
         &self,
-        host: &Arc<dyn FirebaseHost>,
-        name: &str,
-        args: JsonValue,
-    ) -> Result<JsonValue, FirebaseError> {
-        host.call(name, args).await
+        references: &[&DocumentReference],
+    ) -> Result<Vec<Option<StoredDocument>>, FirebaseError> {
+        let names: Vec<String> = references
+            .iter()
+            .map(|reference| reference.name())
+            .collect();
+        let results = self
+            .stream("batchGet", &[], json!({ "documents": names }))
+            .await?;
+        names
+            .iter()
+            .map(|name| {
+                for result in &results {
+                    if result.get("missing").is_some_and(|missing| missing == name) {
+                        return Ok(None);
+                    }
+                    if let Some(found) = result.get("found")
+                        && found["name"] == *name
+                    {
+                        return StoredDocument::from_wire(found, self).map(Some);
+                    }
+                }
+                Err(invalid_response(
+                    "the server left out a document it was asked for",
+                ))
+            })
+            .collect()
     }
 
-    async fn send(&self, mut request: HttpRequest) -> Result<HttpResponse, FirebaseError> {
-        if let Some(token) = self.auth() {
+    pub(crate) async fn run_structured_query(
+        &self,
+        parent: &[String],
+        structured_query: JsonValue,
+    ) -> Result<Vec<StoredDocument>, FirebaseError> {
+        let body = json!({ "structuredQuery": structured_query });
+        self.stream("runQuery", parent, body)
+            .await?
+            .iter()
+            .filter_map(|result| result.get("document"))
+            .map(|document| StoredDocument::from_wire(document, self))
+            .collect()
+    }
+
+    pub(crate) async fn run_aggregation(
+        &self,
+        parent: &[String],
+        query: JsonValue,
+    ) -> Result<JsonValue, FirebaseError> {
+        let body = json!({ "structuredAggregationQuery": query });
+        self.stream("runAggregationQuery", parent, body)
+            .await?
+            .iter()
+            .filter_map(|result| result.get("result"))
+            .map(|result| result["aggregateFields"].clone())
+            .find(JsonValue::is_object)
+            .ok_or_else(|| invalid_response("the aggregation answered without a result"))
+    }
+
+    pub(crate) async fn commit(&self, writes: Vec<JsonValue>) -> Result<(), FirebaseError> {
+        self.assert_running()?;
+        if writes.is_empty() {
+            return Ok(());
+        }
+        let body = json!({ "writes": writes });
+        ensure_ok(self.request(":commit", Some(&body)).await?)?;
+        Ok(())
+    }
+
+    async fn stream(
+        &self,
+        verb: &str,
+        parent: &[String],
+        body: JsonValue,
+    ) -> Result<Vec<Object>, FirebaseError> {
+        let path = if parent.is_empty() {
+            format!(":{verb}")
+        } else {
+            format!("/{}:{verb}", encode_path(parent))
+        };
+        let response = ensure_ok(self.request(&path, Some(&body)).await?)?;
+        parse_stream(verb, response.status(), &response.text())
+    }
+
+    async fn request(
+        &self,
+        path: &str,
+        body: Option<&JsonValue>,
+    ) -> Result<HttpResponse, FirebaseError> {
+        self.assert_running()?;
+        let documents = encode_path(&[
+            "projects".to_owned(),
+            self.inner.app.options.project_id.clone(),
+            "databases".to_owned(),
+            self.inner.database_id.clone(),
+            "documents".to_owned(),
+        ]);
+        let base = self.rest_base();
+        let url = format!("{}/v1/{documents}{path}", base.trim_end_matches('/'));
+        let (response, renewable) = self.attempt(&url, body, false).await?;
+        if response.status() == 401 && renewable {
+            return Ok(self.attempt(&url, body, true).await?.0);
+        }
+        Ok(response)
+    }
+
+    async fn attempt(
+        &self,
+        url: &str,
+        body: Option<&JsonValue>,
+        force_refresh: bool,
+    ) -> Result<(HttpResponse, bool), FirebaseError> {
+        let own_token = lock(&self.inner.state).auth_token.clone();
+        let headers = self
+            .inner
+            .app
+            .request_headers(RequestHeaderOptions {
+                auth: own_token.is_none().then_some(AuthScheme::Bearer),
+                force_refresh,
+                ..RequestHeaderOptions::default()
+            })
+            .await?;
+        let renewable = headers.iter().any(|(name, _)| name == "Authorization");
+        let mut request = match body {
+            Some(body) => HttpRequest::post(url, body.to_string().into_bytes())
+                .header("Content-Type", "application/json"),
+            None => HttpRequest::get(url),
+        };
+        for (name, value) in headers {
+            request = request.header(name, value);
+        }
+        if let Some(token) = own_token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
-        send(request).await
-    }
-}
-
-fn docs_of(reply: &JsonValue) -> Result<Vec<QueryDoc>, FirebaseError> {
-    let Some(docs) = reply.get("docs").and_then(JsonValue::as_array) else {
-        return Err(wire::invalid_response(
-            "`firebase.firestore.runQuery` answered without `docs`",
-        ));
-    };
-    let mut out = Vec::with_capacity(docs.len());
-    for doc in docs {
-        let id = doc
-            .get("id")
-            .and_then(JsonValue::as_str)
-            .filter(|id| !id.is_empty())
-            .ok_or_else(|| wire::invalid_response("a `docs` entry answered without an `id`"))?;
-        out.push(QueryDoc {
-            id: id.to_owned(),
-            data: doc.get("data").cloned().unwrap_or(JsonValue::Null),
-        });
-    }
-    Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::wire::{WhereFilter, WhereOp};
-    use nsh_firebase_core::error;
-    use serde_json::json;
-    use std::sync::Mutex as StdMutex;
-
-    fn app() -> Arc<FirebaseApp> {
-        nsh_firebase_core::initialize_app(
-            nsh_firebase_core::FirebaseOptions::demo(),
-            "firestore-service-test",
-        )
-        .unwrap()
+        Ok((send(request).await?, renewable))
     }
 
-    struct RecordingHost {
-        calls: StdMutex<Vec<(String, JsonValue)>>,
-        answers: StdMutex<Vec<JsonValue>>,
-    }
-
-    impl FirebaseHost for RecordingHost {
-        fn call(&self, name: &str, args: JsonValue) -> nsh_firebase_core::host::HostCallFuture {
-            self.calls
-                .lock()
-                .expect("call log")
-                .push((name.to_owned(), args));
-            let answer = self
-                .answers
-                .lock()
-                .expect("answers")
-                .pop()
-                .unwrap_or(JsonValue::Null);
-            Box::pin(async move { Ok(answer) })
+    fn assert_running(&self) -> Result<(), FirebaseError> {
+        if self.is_terminated() {
+            return Err(FirebaseError::new(
+                FAILED_PRECONDITION,
+                "the Firestore instance was terminated",
+            ));
         }
-
-        fn post(&self, _name: &str, _args: JsonValue) -> Result<(), FirebaseError> {
-            unimplemented!("firestore never posts")
-        }
-    }
-
-    fn host_with(replies: Vec<JsonValue>) -> (Firestore, Arc<RecordingHost>) {
-        let channel = Arc::new(RecordingHost {
-            calls: StdMutex::new(Vec::new()),
-            answers: StdMutex::new(replies),
-        });
-        let host = Firestore::new(&app()).with_host(Arc::clone(&channel) as _);
-        (host, channel)
-    }
-
-    fn calls_of(host: &RecordingHost) -> Vec<(String, JsonValue)> {
-        host.calls.lock().expect("call log").clone()
-    }
-
-    #[tokio::test]
-    async fn get_doc_routes_the_contract_args_and_reply() {
-        let reply = json!({
-            "exists": true,
-            "data": { "done": false, "title": "one" },
-        });
-        let (firestore, host) = host_with(vec![reply]);
-        let snapshot = firestore.get_doc("cities/LA").await.unwrap();
-        assert!(snapshot.exists);
-        assert_eq!(
-            snapshot.data,
-            Some(json!({ "done": false, "title": "one" }))
-        );
-        assert_eq!(
-            calls_of(&host),
-            vec![(
-                "firebase.firestore.getDoc".to_owned(),
-                json!({ "path": "cities/LA" })
-            )]
-        );
-    }
-
-    #[tokio::test]
-    async fn an_absent_native_document_reads_exists_false() {
-        let (firestore, host) = host_with(vec![json!({ "exists": false, "data": null })]);
-        let snapshot = firestore.get_doc("cities/LA").await.unwrap();
-        assert!(!snapshot.exists);
-        assert_eq!(snapshot.data, None);
-        assert_eq!(calls_of(&host).len(), 1);
-    }
-
-    #[tokio::test]
-    async fn a_reply_without_the_contract_shape_is_invalid_response() {
-        let (firestore, _host) = host_with(vec![json!({ "exists": true })]);
-        let error = firestore.get_doc("cities/LA").await.unwrap_err();
-        assert_eq!(error.code, wire::INVALID_RESPONSE);
-        assert!(error.message.contains("`data`"), "{error}");
-        let (firestore, _host) = host_with(vec![json!({})]);
-        let error = firestore.get_doc("cities/LA").await.unwrap_err();
-        assert_eq!(error.code, wire::INVALID_RESPONSE);
-    }
-
-    #[tokio::test]
-    async fn set_doc_routes_path_data_and_merge_only_when_set() {
-        let (firestore, host) = host_with(vec![json!({}), json!({})]);
-        firestore
-            .set_doc("cities/LA", &json!({ "pop": 500 }), false)
-            .await
-            .unwrap();
-        firestore
-            .set_doc("cities/LA", &json!({ "pop": 500 }), true)
-            .await
-            .unwrap();
-        assert_eq!(
-            calls_of(&host),
-            vec![
-                (
-                    "firebase.firestore.setDoc".to_owned(),
-                    json!({ "path": "cities/LA", "data": { "pop": 500 } })
-                ),
-                (
-                    "firebase.firestore.setDoc".to_owned(),
-                    json!({ "path": "cities/LA", "data": { "pop": 500 }, "merge": true })
-                ),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn add_doc_routes_the_collection_and_unwraps_the_id() {
-        let (firestore, host) = host_with(vec![json!({ "id": "SERVER1" })]);
-        let id = firestore
-            .add_doc("cities", &json!({ "pop": 500 }))
-            .await
-            .unwrap();
-        assert_eq!(id, "SERVER1");
-        assert_eq!(
-            calls_of(&host),
-            vec![(
-                "firebase.firestore.addDoc".to_owned(),
-                json!({ "collectionPath": "cities", "data": { "pop": 500 } })
-            )]
-        );
-        let (firestore, _host) = host_with(vec![json!({})]);
-        let error = firestore.add_doc("cities", &json!({})).await.unwrap_err();
-        assert_eq!(error.code, wire::INVALID_RESPONSE);
-    }
-
-    #[tokio::test]
-    async fn delete_doc_routes_the_path_and_run_query_unwraps_docs() {
-        let (firestore, host) = host_with(vec![
-            json!({ "docs": [
-                { "id": "N1", "data": { "n": 1 } },
-                { "id": "N2", "data": { "n": 2 } },
-            ] }),
-            json!({}),
-        ]);
-        firestore.delete_doc("cities/LA").await.unwrap();
-        let query = FirestoreQuery {
-            collection_path: "cities".to_owned(),
-            r#where: Some(WhereFilter {
-                field: "state".to_owned(),
-                op: WhereOp::Equal,
-                value: json!("CA"),
-            }),
-            ..FirestoreQuery::default()
-        };
-        let docs = firestore.run_query(&query).await.unwrap();
-        let want = vec![
-            QueryDoc {
-                id: "N1".to_owned(),
-                data: json!({ "n": 1 }),
-            },
-            QueryDoc {
-                id: "N2".to_owned(),
-                data: json!({ "n": 2 }),
-            },
-        ];
-        assert_eq!(docs, want);
-        let calls = calls_of(&host);
-        assert_eq!(calls.len(), 2);
-        assert_eq!(calls[0].0, "firebase.firestore.deleteDoc");
-        assert_eq!(calls[0].1, json!({ "path": "cities/LA" }));
-        assert_eq!(calls[1].0, "firebase.firestore.runQuery");
-        assert_eq!(
-            calls[1].1,
-            json!({
-                "collectionPath": "cities",
-                "where": { "field": "state", "op": "==", "value": "CA" },
-            })
-        );
-    }
-
-    #[tokio::test]
-    async fn a_run_query_reply_without_docs_is_invalid_response() {
-        let reply = json!({ "docs": [{ "data": {} }] });
-        let (firestore, _host) = host_with(vec![reply]);
-        let query = FirestoreQuery {
-            collection_path: "cities".to_owned(),
-            ..FirestoreQuery::default()
-        };
-        let error = firestore.run_query(&query).await.unwrap_err();
-        assert_eq!(error.code, wire::INVALID_RESPONSE);
-    }
-
-    #[tokio::test]
-    async fn both_tiers_refuse_bad_shapes_before_their_transport() {
-        let (firestore, host) = host_with(vec![json!({ "id": "x" })]);
-        let error = firestore.get_doc("odd").await.unwrap_err();
-        assert_eq!(error.code, error::INVALID_ARGUMENT);
-        assert!(calls_of(&host).is_empty());
-        let error = firestore
-            .set_doc("cities/LA", &json!([1]), false)
-            .await
-            .unwrap_err();
-        assert_eq!(error.code, error::INVALID_ARGUMENT);
-        let error = firestore
-            .set_doc("cities/LA", &json!({}), true)
-            .await
-            .unwrap_err();
-        assert_eq!(
-            error.message,
-            "a merge write needs at least one field; the REST patch mask cannot be empty"
-        );
-        let pure = Firestore::new(&app());
-        let error = pure.get_doc("cities").await.unwrap_err();
-        assert_eq!(error.code, error::INVALID_ARGUMENT);
+        Ok(())
     }
 }
