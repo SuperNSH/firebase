@@ -1,259 +1,191 @@
-import { signal, type Signal } from "nsh";
-import { FirebaseError, toFirebaseError } from "../core/error";
+import { FirebaseError } from "../core/error";
+import { Backoff, isTransient, storageError } from "./retry";
+import type { StorageRef } from "./storage";
+import { StorageTask } from "./task";
+import { jsonOf, type StorageResponse, type TokenProvider } from "./transport";
 import {
-  CANCELED,
+  CANNOT_SLICE_BLOB,
   CHUNK_SIZE,
+  INVALID_CHECKSUM,
+  MAX_CHUNK_SIZE,
   RETRY_LIMIT_EXCEEDED,
   SERVER_FILE_WRONG_SIZE,
-  mapStatusError as mapStatusErrorOf,
   parseObjectMetadata,
+  settableResource,
+  startUrl,
   type ObjectMetadata,
+  type SettableMetadata,
 } from "./wire";
 
-const PAUSED = "storage/paused";
+export type { UploadProgress, UploadState } from "./task";
 
-export type UploadState = "paused" | "running" | "done" | "error";
+export type UploadAuth = TokenProvider;
 
-export interface UploadProgress {
-  bytesTransferred: number;
-  totalBytes: number;
-  state: UploadState;
-}
-
-export interface UploadAuth {
-  (): string | null;
+export interface UploadSource {
+  size: number;
+  contentType: string | null;
+  slice(start: number, end: number): Uint8Array | Blob;
 }
 
 export interface UploadJob {
-  startUrl: string;
-  path: string;
-  startBody: string;
-  startContentType: string;
-  sessionUrl: string | null;
-  bytes: Uint8Array;
-  auth: UploadAuth | null;
+  open: () => Promise<UploadSource>;
+  size: number;
+  metadata?: SettableMetadata;
+  sessionUrl?: string;
 }
 
-export class UploadTask {
-  readonly progress: Signal<UploadProgress>;
-  readonly result: Promise<ObjectMetadata>;
+export function bytesSource(bytes: Uint8Array, contentType: string | null): UploadSource {
+  return { size: bytes.length, contentType, slice: (start, end) => bytes.slice(start, end) };
+}
 
-  private paused = false;
-  private cancelled = false;
+export class UploadTask extends StorageTask {
   private readonly job: UploadJob;
-  private ended = false;
-  private resolveResult!: (metadata: ObjectMetadata) => void;
-  private rejectResult!: (error: FirebaseError) => void;
+  private source: UploadSource | null = null;
+  private session: string | null;
+  private chunkSize = CHUNK_SIZE;
+  private backoff = new Backoff();
 
-  constructor(job: UploadJob, totalBytes: number) {
-    this.progress = signal({ bytesTransferred: 0, totalBytes, state: "running" });
+  constructor(ref: StorageRef, job: UploadJob) {
+    super(ref, job.size);
     this.job = job;
-    this.result = new Promise((resolve, reject) => {
-      this.resolveResult = resolve;
-      this.rejectResult = reject;
-    });
-    this.result.catch(() => {});
-    void this.run();
+    this.session = job.sessionUrl ?? null;
+    const given = job.metadata ? settableResource(job.metadata) : {};
+    this.metadata = { ...this.metadata, ...parseObjectMetadata({ ...given, bucket: ref.bucket, name: ref.fullPath }) };
+    this.start();
   }
 
   get sessionUrl(): string | null {
-    return this.job.sessionUrl;
+    return this.session;
   }
 
-  pause(): void {
-    if (this.progress().state !== "running") return;
-    this.paused = true;
-  }
-
-  resume(): void {
-    if (this.progress().state !== "paused") return;
-    this.paused = false;
-    this.setProgress(this.progress().bytesTransferred, "running");
-    void this.run();
-  }
-
-  cancel(): void {
-    this.cancelled = true;
-    if (this.progress().state === "paused") {
-      this.end(new FirebaseError(CANCELED, "the upload was canceled"));
-    }
-  }
-
-  private async run(): Promise<void> {
-    this.setRunning(this.progress().bytesTransferred);
-    try {
-      this.end(await this.runSession());
-    } catch (thrown) {
-      const error = toFirebaseError(thrown);
-      if (error.code === PAUSED && this.paused) {
-        this.setProgress(this.progress().bytesTransferred, "paused");
-        return;
-      }
-      this.end(error);
-    }
-  }
-
-  private async runSession(): Promise<ObjectMetadata> {
-    const total = this.progress().totalBytes;
-    const path = this.job.path;
-    const ensureOk = async (response: Response): Promise<void> => {
-      if (response.ok) return;
-      let body = "";
+  protected async transfer(signal: AbortSignal): Promise<ObjectMetadata> {
+    this.ref.assertObject();
+    const source = (this.source ??= await this.job.open());
+    if (signal.aborted) return this.metadata;
+    this.report(this.snapshot.bytesTransferred, source.size);
+    this.backoff = new Backoff();
+    this.chunkSize = CHUNK_SIZE;
+    for (;;) {
       try {
-        body = await response.text();
-      } catch {
+        return this.checked(await this.upload(source, signal));
+      } catch (thrown) {
+        const error = storageError(thrown);
+        if (signal.aborted || !isTransient(error)) throw error;
+        this.chunkSize = CHUNK_SIZE;
+        await this.backoff.afterFailure(error, this.ref.storage.maxUploadRetryTime, signal);
       }
-      throw mapStatusErrorOf(response.status, path, body);
-    };
-    let session = this.job.sessionUrl;
-    if (session === null) {
-      const response = await this.request(this.job.startUrl, {
-        method: "POST",
-        headers: {
-          "X-Goog-Upload-Protocol": "resumable",
-          "X-Goog-Upload-Command": "start",
-          "X-Goog-Upload-Header-Content-Length": String(total),
-          "X-Goog-Upload-Header-Content-Type": this.job.startContentType,
-          "Content-Type": "application/json; charset=utf-8",
-        },
-        body: this.job.startBody,
-      });
-      await ensureOk(response);
-      checkUploadStatus(response, ["active"]);
-      session = response.headers.get("X-Goog-Upload-URL");
-      if (!session) {
-        throw new FirebaseError(
-          RETRY_LIMIT_EXCEEDED,
-          "the start response has no X-Goog-Upload-URL",
-        );
-      }
-      this.job.sessionUrl = session;
     }
+  }
 
-    const query = await this.request(session, {
-      method: "POST",
-      headers: { "X-Goog-Upload-Command": "query" },
-    });
-    await ensureOk(query);
-    const queryStatus = checkUploadStatus(query, ["active", "final"]);
-    const rawSize = query.headers.get("X-Goog-Upload-Size-Received");
-    const sizeReceived = rawSize === null || rawSize === "" ? NaN : Number(rawSize);
-    if (!Number.isFinite(sizeReceived)) {
-      throw new FirebaseError(
-        RETRY_LIMIT_EXCEEDED,
-        "the query response has no X-Goog-Upload-Size-Received",
-      );
-    }
-    if (sizeReceived > total) {
+  protected override canceled(): void {
+    if (this.session === null) return;
+    this.send({ url: this.session, command: "cancel" }).catch(() => {});
+  }
+
+  private async upload(source: UploadSource, signal: AbortSignal): Promise<ObjectMetadata> {
+    const session = (this.session ??= await this.startSession(source, signal));
+    const query = await this.send({ url: session, command: "query", signal });
+    const status = uploadStatus(query, ["active", "final"]);
+    let offset = sizeReceived(query);
+    if (offset > source.size || (status === "final" && offset !== source.size)) {
       throw new FirebaseError(
         SERVER_FILE_WRONG_SIZE,
-        `the session holds ${sizeReceived} bytes, more than the ${total} to upload`,
+        `the server holds ${offset} bytes of the ${source.size} to upload`,
       );
     }
-    if (queryStatus === "final" && sizeReceived !== total) {
-      throw new FirebaseError(
-        SERVER_FILE_WRONG_SIZE,
-        `the session finalized at ${sizeReceived} bytes, not the ${total} to upload`,
-      );
-    }
-    this.setRunning(sizeReceived);
+    if (signal.aborted) return this.metadata;
+    if (status === "final") return this.ref.getMetadata();
+    this.report(offset, source.size);
 
-    let offset = sizeReceived;
-    while (offset < total) {
-      if (this.cancelled) {
-        throw new FirebaseError(CANCELED, "the upload was canceled");
-      }
-      if (this.paused) {
-        throw new FirebaseError(PAUSED, "the upload is paused; resume() continues it");
-      }
-      const end = Math.min(offset + CHUNK_SIZE, total);
-      const command = end === total ? "upload, finalize" : "upload";
-      const response = await this.request(session, {
-        method: "POST",
-        headers: {
-          "X-Goog-Upload-Command": command,
-          "X-Goog-Upload-Offset": String(offset),
-          "Content-Type": "application/octet-stream",
-        },
-        body: this.job.bytes.slice(offset, end),
+    while (!signal.aborted) {
+      const end = Math.min(offset + this.chunkSize, source.size);
+      const last = end === source.size;
+      const command = offset === end ? "finalize" : last ? "upload, finalize" : "upload";
+      const response = await this.send({
+        url: session,
+        command,
+        signal,
+        headers: { "X-Goog-Upload-Offset": String(offset), "Content-Type": "application/octet-stream" },
+        body: offset === end ? undefined : slice(source, offset, end),
       });
-      await ensureOk(response);
-      const status = checkUploadStatus(response, ["active", "final"]);
+      if (uploadStatus(response, last ? ["final"] : ["active", "final"]) === "final") {
+        return parseObjectMetadata(jsonOf(response));
+      }
+      if (signal.aborted) break;
       offset = end;
-      if (status === "final") {
-        return parseObjectMetadata(await response.json());
-      }
-      this.transferred(offset);
+      this.backoff.reset();
+      this.chunkSize = Math.min(this.chunkSize * 2, MAX_CHUNK_SIZE);
+      this.report(offset, source.size);
     }
+    return this.metadata;
+  }
 
-    if (this.cancelled) {
-      throw new FirebaseError(CANCELED, "the upload was canceled");
-    }
-    const finalize = await this.request(session, {
-      method: "POST",
+  private async startSession(source: UploadSource, signal: AbortSignal): Promise<string> {
+    const contentType = this.job.metadata?.contentType ?? source.contentType ?? "application/octet-stream";
+    const resource = this.job.metadata ? settableResource(this.job.metadata) : {};
+    const response = await this.send({
+      url: startUrl(this.ref.storage.objectsBase, this.ref.fullPath),
+      command: "start",
+      signal,
       headers: {
-        "X-Goog-Upload-Command": "finalize",
-        "X-Goog-Upload-Offset": String(offset),
-        "Content-Type": "application/octet-stream",
+        "X-Goog-Upload-Protocol": "resumable",
+        "X-Goog-Upload-Header-Content-Length": String(source.size),
+        "X-Goog-Upload-Header-Content-Type": contentType,
+        "Content-Type": "application/json; charset=utf-8",
       },
+      body: JSON.stringify({ ...resource, name: this.ref.fullPath, contentType }),
     });
-    await ensureOk(finalize);
-    checkUploadStatus(finalize, ["final"]);
-    return parseObjectMetadata(await finalize.json());
+    uploadStatus(response, ["active"]);
+    const session = response.headers.get("X-Goog-Upload-URL");
+    if (!session) {
+      throw new FirebaseError(RETRY_LIMIT_EXCEEDED, "the start response has no X-Goog-Upload-URL");
+    }
+    return session;
   }
 
-  private async request(url: string, init: RequestInit): Promise<Response> {
-    const headers = { ...(init.headers as Record<string, string>) };
-    const token = this.job.auth?.();
-    if (token) headers["Authorization"] = `Firebase ${token}`;
-    try {
-      return await fetch(url, { ...init, headers });
-    } catch (thrown) {
-      throw toFirebaseError(thrown);
-    }
-  }
-
-  private setProgress(bytesTransferred: number, state: UploadState): void {
-    const current = this.progress();
-    if (current.bytesTransferred === bytesTransferred && current.state === state) {
-      return;
-    }
-    this.progress.set({
-      bytesTransferred,
-      totalBytes: current.totalBytes,
-      state,
+  private send(request: {
+    url: string;
+    command: string;
+    signal?: AbortSignal;
+    headers?: Record<string, string>;
+    body?: string | Uint8Array | Blob;
+  }): Promise<StorageResponse> {
+    const { command, headers, ...rest } = request;
+    return this.ref.storage.transport.attempt({
+      ...rest,
+      kind: "upload",
+      path: this.ref.fullPath,
+      method: "POST",
+      headers: { "X-Goog-Upload-Command": command, ...headers },
     });
   }
 
-  private setRunning(bytesTransferred: number): void {
-    this.setProgress(bytesTransferred, "running");
-  }
-
-  private transferred(bytesTransferred: number): void {
-    if (this.progress().state === "running") {
-      this.setProgress(bytesTransferred, "running");
+  private checked(metadata: ObjectMetadata): ObjectMetadata {
+    const expected = this.job.metadata?.md5Hash;
+    if (expected && metadata.md5Hash && metadata.md5Hash !== expected) {
+      throw new FirebaseError(INVALID_CHECKSUM, "the uploaded object has another MD5 hash than the one given");
     }
-  }
-
-  private end(outcome: ObjectMetadata | FirebaseError): void {
-    if (this.ended) return;
-    this.ended = true;
-    const failed = outcome instanceof FirebaseError;
-    const snapshot = this.progress();
-    this.progress.set({
-      bytesTransferred: failed ? snapshot.bytesTransferred : snapshot.totalBytes,
-      totalBytes: snapshot.totalBytes,
-      state: failed ? "error" : "done",
-    });
-    if (outcome instanceof FirebaseError) {
-      this.rejectResult(outcome);
-    } else {
-      this.resolveResult(outcome);
-    }
+    return metadata;
   }
 }
 
-function checkUploadStatus(response: Response, allowed: string[]): string {
+function slice(source: UploadSource, start: number, end: number): Uint8Array | Blob {
+  try {
+    return source.slice(start, end);
+  } catch {
+    throw new FirebaseError(CANNOT_SLICE_BLOB, "the data to upload could not be read");
+  }
+}
+
+function sizeReceived(query: StorageResponse): number {
+  const size = query.headers.get("X-Goog-Upload-Size-Received");
+  if (!size || !/^\d+$/.test(size)) {
+    throw new FirebaseError(RETRY_LIMIT_EXCEEDED, "the query response has no X-Goog-Upload-Size-Received");
+  }
+  return Number(size);
+}
+
+function uploadStatus(response: StorageResponse, allowed: string[]): string {
   const status = response.headers.get("X-Goog-Upload-Status");
   if (!status || !allowed.includes(status)) {
     throw new FirebaseError(
