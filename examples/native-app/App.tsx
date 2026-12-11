@@ -1,8 +1,6 @@
 import { mount, signal, Text, View } from "nsh";
 import { probe } from "./probes/spike";
 
-if (Date.now() > 0) throw new Error("deliberate launch failure");
-
 const line = signal("probing");
 
 probe().then((result) => {
