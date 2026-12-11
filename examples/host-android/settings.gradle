@@ -19,3 +19,5 @@ rootProject.name = 'nsh-firebase-host-android'
 include ':app'
 include ':nshfirebase'
 project(':nshfirebase').projectDir = file('../../native/android')
+include ':bridge'
+project(':bridge').projectDir = file('../../native/android/bridge')

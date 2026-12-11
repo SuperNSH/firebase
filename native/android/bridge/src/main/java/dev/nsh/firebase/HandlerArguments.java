@@ -6,12 +6,12 @@ import com.google.firebase.analytics.FirebaseAnalytics.ConsentType;
 import java.util.EnumMap;
 import java.util.Map;
 
-final class HandlerArguments {
+public final class HandlerArguments {
     private static final long LONGEST_HTTP_METRIC_MS = 300_000;
 
     private HandlerArguments() {}
 
-    static Map<ConsentType, ConsentStatus> consent(Map<?, ?> args) {
+    public static Map<ConsentType, ConsentStatus> consent(Map<?, ?> args) {
         Map<ConsentType, ConsentStatus> consent = new EnumMap<>(ConsentType.class);
         putConsent(consent, args, "analyticsStorage", ConsentType.ANALYTICS_STORAGE);
         putConsent(consent, args, "adStorage", ConsentType.AD_STORAGE);
@@ -36,19 +36,19 @@ final class HandlerArguments {
         }
     }
 
-    static String userId(Map<?, ?> args) {
+    public static String userId(Map<?, ?> args) {
         Object value = value(args, "userId");
         return value == null ? null : String.valueOf(value);
     }
 
-    static String userPropertyName(Map<?, ?> args) {
+    public static String userPropertyName(Map<?, ?> args) {
         String name = text(args, "name");
         if (name == null) name = text(args, "key");
         if (name == null) throw new IllegalArgumentException("setUserProperty needs a name");
         return name;
     }
 
-    static String userPropertyValue(Map<?, ?> args) {
+    public static String userPropertyValue(Map<?, ?> args) {
         Object value = value(args, "value");
         if (value instanceof Double || value instanceof Float) {
             double number = ((Number) value).doubleValue();
@@ -59,23 +59,23 @@ final class HandlerArguments {
         return value == null ? null : String.valueOf(value);
     }
 
-    static String screenName(Map<?, ?> args) {
+    public static String screenName(Map<?, ?> args) {
         String name = text(args, "screenName");
         if (name == null) name = text(args, "name");
         if (name == null) throw new IllegalArgumentException("logScreenView needs a screenName");
         return name;
     }
 
-    static String screenClass(Map<?, ?> args) {
+    public static String screenClass(Map<?, ?> args) {
         String screenClass = text(args, "screenClass");
         return screenClass != null ? screenClass : text(args, "class");
     }
 
-    static boolean isTimed(Map<?, ?> args) {
+    public static boolean isTimed(Map<?, ?> args) {
         return number(args, "durationMs") != null;
     }
 
-    static HttpMetricArguments httpMetric(Map<?, ?> args) {
+    public static HttpMetricArguments httpMetric(Map<?, ?> args) {
         String url = text(args, "url");
         if (url == null) throw new IllegalArgumentException("recordHttpMetric needs a url");
         Number duration = number(args, "durationMs");
@@ -104,13 +104,13 @@ final class HandlerArguments {
         return value instanceof Number ? (Number) value : null;
     }
 
-    static final class HttpMetricArguments {
-        final String url;
-        final String method;
-        final long durationMs;
-        final Number status;
-        final Number requestBytes;
-        final Number responseBytes;
+    public static final class HttpMetricArguments {
+        public final String url;
+        public final String method;
+        public final long durationMs;
+        public final Number status;
+        public final Number requestBytes;
+        public final Number responseBytes;
 
         HttpMetricArguments(String url, String method, long durationMs, Number status,
                             Number requestBytes, Number responseBytes) {
@@ -122,7 +122,7 @@ final class HandlerArguments {
             this.responseBytes = responseBytes;
         }
 
-        boolean matches(long elapsedMs) {
+        public boolean matches(long elapsedMs) {
             return Math.abs(elapsedMs - durationMs) <= Math.max(20, durationMs / 10);
         }
     }

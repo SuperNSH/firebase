@@ -23,9 +23,38 @@ android {
 dependencies {
     compileOnly platform('com.google.firebase:firebase-bom:35.1.0')
     compileOnly 'com.google.firebase:firebase-analytics'
+    compileOnly 'com.google.firebase:firebase-appcheck'
+    compileOnly 'com.google.firebase:firebase-appcheck-debug'
+    compileOnly 'com.google.firebase:firebase-appcheck-playintegrity'
+    compileOnly 'com.google.firebase:firebase-appcheck-recaptcha'
+    compileOnly 'com.google.firebase:firebase-auth'
+    compileOnly 'com.google.firebase:firebase-config'
     compileOnly 'com.google.firebase:firebase-crashlytics'
+    compileOnly 'com.google.firebase:firebase-inappmessaging'
     compileOnly 'com.google.firebase:firebase-installations'
     compileOnly 'com.google.firebase:firebase-messaging'
+    compileOnly 'com.google.firebase:firebase-perf'
+    compileOnly 'com.google.firebase:firebase-pnv'
+    compileOnly 'com.google.android.gms:play-services-base:18.9.0'
+    compileOnly 'com.google.android.gms:play-services-games-v2:22.1.0'
+    compileOnly 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+    compileOnly 'androidx.core:core:1.13.1'
+    compileOnly 'androidx.credentials:credentials:1.5.0'
+    compileOnly 'androidx.credentials:credentials-play-services-auth:1.5.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+}
+
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+
+tasks.withType(Test).configureEach {
+    inputs.dir('../../../contract')
+    systemProperty 'nsh.contract', file('../../../contract').path
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
 }
