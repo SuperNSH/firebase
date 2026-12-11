@@ -23,6 +23,12 @@ pub(crate) fn read_chunk(path: &Path, offset: u64, length: u64) -> Result<Vec<u8
 }
 
 pub(crate) fn write_chunk(path: &Path, offset: u64, bytes: &[u8]) -> Result<()> {
+    if let Some(parent) = path
+        .parent()
+        .filter(|dir| offset == 0 && !dir.as_os_str().is_empty())
+    {
+        std::fs::create_dir_all(parent)?;
+    }
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
