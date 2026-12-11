@@ -1,5 +1,6 @@
 use std::{cell::RefCell, collections::VecDeque, rc::Rc};
 
+use nsh_core::prelude::{spawn, try_os};
 use serde_json::Value as JsonValue;
 
 use crate::{host::HostListener, subscription::Subscription, wire_gen::EVENT_QUEUE_LIMIT};
@@ -20,21 +21,19 @@ impl EventHub {
     }
 
     pub fn on(&self, event: &str, listener: HostListener) -> Subscription {
-        let (id, queued) = {
+        let id = {
             let mut state = self.0.borrow_mut();
             state.next_id += 1;
             let id = state.next_id;
-            state
-                .listeners
-                .push((id, event.to_owned(), Rc::clone(&listener)));
-            let (queued, kept) = std::mem::take(&mut state.queue)
-                .into_iter()
-                .partition::<Vec<_>, _>(|(name, _)| name == event);
-            state.queue = kept.into();
-            (id, queued)
+            state.listeners.push((id, event.to_owned(), listener));
+            id
         };
-        for (_, payload) in queued {
-            listener(&payload);
+        if try_os().is_some() {
+            let hub = self.clone();
+            let event = event.to_owned();
+            spawn(async move { hub.replay(&event) });
+        } else {
+            self.replay(event);
         }
         let state = Rc::downgrade(&self.0);
         Subscription::new(move || {
@@ -48,15 +47,7 @@ impl EventHub {
     }
 
     pub fn dispatch(&self, event: &str, payload: JsonValue) {
-        let listeners: Vec<HostListener> = self
-            .0
-            .borrow()
-            .listeners
-            .iter()
-            .filter(|(_, name, _)| name == event)
-            .map(|(_, _, listener)| Rc::clone(listener))
-            .collect();
-        if listeners.is_empty() {
+        if self.listeners(event).is_empty() {
             let mut state = self.0.borrow_mut();
             state.queue.push_back((event.to_owned(), payload));
             if state.queue.len() > EVENT_QUEUE_LIMIT {
@@ -64,9 +55,36 @@ impl EventHub {
             }
             return;
         }
-        for listener in listeners {
-            listener(&payload);
+        self.replay(event);
+        self.deliver(event, &payload);
+    }
+
+    fn replay(&self, event: &str) {
+        while !self.listeners(event).is_empty() {
+            let queued = {
+                let mut state = self.0.borrow_mut();
+                let index = state.queue.iter().position(|(name, _)| name == event);
+                index.and_then(|index| state.queue.remove(index))
+            };
+            let Some((_, payload)) = queued else { return };
+            self.deliver(event, &payload);
         }
+    }
+
+    fn deliver(&self, event: &str, payload: &JsonValue) {
+        for listener in self.listeners(event) {
+            listener(payload);
+        }
+    }
+
+    fn listeners(&self, event: &str) -> Vec<HostListener> {
+        self.0
+            .borrow()
+            .listeners
+            .iter()
+            .filter(|(_, name, _)| name == event)
+            .map(|(_, _, listener)| Rc::clone(listener))
+            .collect()
     }
 }
 
