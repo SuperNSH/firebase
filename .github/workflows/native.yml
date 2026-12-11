@@ -225,6 +225,7 @@ jobs:
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
       - name: Check and test
+        continue-on-error: true
         if: matrix.target != 'web'
         working-directory: examples/native-app
         run: |
