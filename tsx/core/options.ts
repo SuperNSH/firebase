@@ -68,16 +68,22 @@ export function demoOptions(): FirebaseOptions {
   };
 }
 
-const LOOPBACK = ["localhost", "127.0.0.1"];
+const DEFAULT_EMULATOR_HOST = "127.0.0.1";
+
+const LOOPBACK = ["localhost", DEFAULT_EMULATOR_HOST];
 
 const ANDROID_EMULATOR_HOST = "10.0.2.2";
 
+export function connectEmulator(options: FirebaseOptions, service: EmulatedService, endpoint: EmulatorEndpoint): void {
+  const emulator = (options.emulator ??= {});
+  const isLoopback = LOOPBACK.includes(endpoint.host ?? DEFAULT_EMULATOR_HOST);
+  const remap = platform.os === "android" && isLoopback && !emulator.keepLoopback;
+  emulator[service] = remap ? { ...endpoint, host: ANDROID_EMULATOR_HOST } : endpoint;
+}
+
 function emulatorUrl(options: FirebaseOptions, service: EmulatedService): string | null {
   const endpoint = options.emulator?.[service];
-  if (!endpoint) return null;
-  const host = endpoint.host ?? "127.0.0.1";
-  const remap = platform.os === "android" && !options.emulator?.keepLoopback && LOOPBACK.includes(host);
-  return `http://${remap ? ANDROID_EMULATOR_HOST : host}:${endpoint.port}`;
+  return endpoint ? `http://${endpoint.host ?? DEFAULT_EMULATOR_HOST}:${endpoint.port}` : null;
 }
 
 export function authBaseUrl(options: FirebaseOptions): string | null {

@@ -76,7 +76,7 @@ impl EmulatorOptions {
             endpoint.host.as_deref(),
             None | Some("127.0.0.1" | "localhost")
         );
-        if android && !loopback && !self.keep_loopback {
+        if android && loopback && !self.keep_loopback {
             endpoint.host = Some(ANDROID_EMULATOR_HOST.to_owned());
         }
         *self.slot(service) = Some(endpoint);
