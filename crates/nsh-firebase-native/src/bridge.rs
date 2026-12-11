@@ -105,7 +105,7 @@ impl Pending {
                 "the native call was dropped",
             )),
             Either::Right(_) => Err(NativeError::new(
-                "core/broken",
+                "core/timeout",
                 "the native call did not answer",
             )),
         }
@@ -114,16 +114,11 @@ impl Pending {
 
 impl Drop for Pending {
     fn drop(&mut self) {
-        if !cfg!(test) {
-            state().calls.remove(&self.id);
-        }
+        state().calls.remove(&self.id);
     }
 }
 
 pub(crate) fn complete(id: u64, ok: bool, json: String) {
-    if cfg!(test) {
-        return;
-    }
     let Some(sender) = state().calls.remove(&id) else {
         return;
     };
@@ -177,7 +172,6 @@ impl Drop for Events {
 }
 
 pub(crate) fn emit(name: String, json: String) {
-    let name = if cfg!(test) { String::new() } else { name };
     let event = NativeEvent { name, json };
     for listener in state().listeners.values() {
         let _ = listener.send(event.clone());

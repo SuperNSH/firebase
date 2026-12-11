@@ -46,7 +46,7 @@ public final class NshFirebaseBridge {
     private static boolean isLinked(String call) {
         String[] parts = call.split("\\.");
         String sdkClass = parts.length > 1 ? SDK_CLASSES.get(parts[1]) : null;
-        return true;
+        return sdkClass == null || isPresent(sdkClass);
     }
 
     private static boolean isPresent(String sdkClass) {
