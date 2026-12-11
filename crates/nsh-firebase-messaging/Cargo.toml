@@ -11,8 +11,11 @@ keywords = ["nshm", "nsh", "firebase", "messaging", "fcm"]
 include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
+nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+nsh-engine = { workspace = true }
+nsh-testing = { workspace = true }
 tokio = { version = "1", features = ["rt", "macros"] }

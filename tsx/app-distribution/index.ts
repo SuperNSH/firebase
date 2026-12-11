@@ -1,38 +1,54 @@
-import { CODES, FirebaseError, getApp } from "../core";
-import type { FirebaseApp } from "../core";
+import { getApp, knownCapabilities, nativeCall, type FirebaseApp, type WireCalls } from "../core";
 
-async function unavailable(): Promise<never> {
-  throw new FirebaseError(
-    CODES.unavailable,
-    "Firebase App Distribution is not implemented in nsh-firebase yet",
-    "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-  );
+export { SDK_VERSION } from "../core";
+
+type WireRelease = NonNullable<WireCalls["firebase.appDistribution.checkForUpdate"]["reply"]["release"]>;
+
+export interface AppDistributionRelease extends Omit<WireRelease, "releaseNotes"> {
+  releaseNotes: string | null;
 }
 
 export class AppDistribution {
   constructor(readonly app: FirebaseApp) {}
 
   isSupported(): boolean {
-    return false;
+    return knownCapabilities()?.products.includes("appDistribution") ?? false;
   }
 
-  isTesterSignedIn(): Promise<never> {
-    return unavailable();
+  async isTesterSignedIn(): Promise<boolean> {
+    return (await nativeCall("firebase.appDistribution.isTesterSignedIn", {})).signedIn;
   }
 
-  signInTester(): Promise<never> {
-    return unavailable();
+  async signInTester(): Promise<void> {
+    await nativeCall("firebase.appDistribution.signInTester", {});
   }
 
-  signOutTester(): Promise<never> {
-    return unavailable();
+  async signOutTester(): Promise<void> {
+    await nativeCall("firebase.appDistribution.signOutTester", {});
   }
 
-  checkForUpdate(): Promise<never> {
-    return unavailable();
+  async checkForUpdate(): Promise<AppDistributionRelease | null> {
+    const { release } = await nativeCall("firebase.appDistribution.checkForUpdate", {});
+    return release ? { ...release, releaseNotes: release.releaseNotes ?? null } : null;
   }
 }
 
 export function getAppDistribution(app: FirebaseApp = getApp()): AppDistribution {
   return new AppDistribution(app);
+}
+
+export function isTesterSignedIn(appDistribution: AppDistribution): Promise<boolean> {
+  return appDistribution.isTesterSignedIn();
+}
+
+export function signInTester(appDistribution: AppDistribution): Promise<void> {
+  return appDistribution.signInTester();
+}
+
+export function signOutTester(appDistribution: AppDistribution): Promise<void> {
+  return appDistribution.signOutTester();
+}
+
+export function checkForUpdate(appDistribution: AppDistribution): Promise<AppDistributionRelease | null> {
+  return appDistribution.checkForUpdate();
 }
