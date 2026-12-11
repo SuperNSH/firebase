@@ -10,8 +10,10 @@ import org.json.JSONObject;
 import org.junit.Test;
 
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
@@ -23,7 +25,11 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 
 public class ContractTest {
-    private static final Path CONTRACT = Path.of(System.getProperty("nsh.contract"));
+    private static final Path CONTRACT = Paths.get(System.getProperty("nsh.contract"));
+
+    private static String readUtf8(Path path) throws Exception {
+        return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+    }
 
     private static List<JSONObject> objects(JSONArray array) throws Exception {
         List<JSONObject> list = new ArrayList<>();
@@ -39,7 +45,7 @@ public class ContractTest {
 
     private static List<JSONObject> androidCalls() throws Exception {
         List<JSONObject> calls = new ArrayList<>();
-        JSONObject wire = new JSONObject(Files.readString(CONTRACT.resolve("wire.json")));
+        JSONObject wire = new JSONObject(readUtf8(CONTRACT.resolve("wire.json")));
         for (JSONObject call : objects(wire.getJSONArray("calls"))) {
             if (call.getJSONArray("platforms").toString().contains("\"android\"")) calls.add(call);
         }
@@ -48,7 +54,7 @@ public class ContractTest {
 
     private static JSONObject vector(String name) throws Exception {
         String[] parts = name.split("\\.");
-        return new JSONObject(Files.readString(
+        return new JSONObject(readUtf8(
                 CONTRACT.resolve("vectors").resolve(parts[1]).resolve(parts[2] + ".json")));
     }
 
@@ -108,7 +114,7 @@ public class ContractTest {
     public void everyReplyVectorIsWhatTheBridgeBuilds() throws Exception {
         Map<String, Method> builders = new HashMap<>();
         for (Method method : Wire.class.getMethods()) builders.put(method.getName(), method);
-        String wire = Files.readString(CONTRACT.resolve("wire.json"));
+        String wire = readUtf8(CONTRACT.resolve("wire.json"));
         for (JSONObject call : androidCalls()) {
             JSONObject shape = call.optJSONObject("reply");
             if (shape == null || shape.length() == 0) continue;
