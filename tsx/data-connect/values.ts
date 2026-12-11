@@ -26,7 +26,7 @@ export function listDeserializer<T>(deserializer: (item: unknown) => T): (items:
 export function nativeToJson(value: unknown): boolean | number | string {
   if (typeof value === "boolean" || typeof value === "string") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "bigint") return `${value}n`;
+  if (typeof value === "bigint") return value.toString();
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     const pad = (part: number, width: number) => String(part).padStart(width, "0");
     return `${pad(value.getFullYear(), 4)}-${pad(value.getMonth() + 1, 2)}-${pad(value.getDate(), 2)}`;
@@ -87,7 +87,7 @@ export class AnyValue {
 
 function plain(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
-  if (Array.isArray(value)) return value.map(String);
+  if (Array.isArray(value)) return value.map(plain);
   const coded = value as { toJson?: unknown; toJSON?: unknown };
   if (typeof coded.toJson === "function") return coded.toJson();
   if (typeof coded.toJSON === "function") return coded.toJSON();
@@ -131,7 +131,7 @@ export class Optional<T> {
   }
 
   toJson(): unknown {
-    if (!this.assigned) return null;
+    if (!this.assigned) return undefined;
     return this.current === null ? null : this.serializer(this.current);
   }
 
@@ -160,12 +160,12 @@ export class Timestamp {
     const date = new Date(0);
     date.setUTCFullYear(year, month - 1, day);
     const isDate = date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
-    if (!isDate || hour > 99 || minute > 59 || second > 59) throw codecFailed("the text is not a timestamp");
+    if (!isDate || hour > 23 || minute > 59 || second > 59) throw codecFailed("the text is not a timestamp");
     const zone = match[8] as string;
     const [offsetHours, offsetMinutes] = zone === "Z" ? [0, 0] : [Number(zone.slice(1, 3)), Number(zone.slice(4, 6))];
     const offset = (offsetHours * 60 + offsetMinutes) * (zone.startsWith("-") ? -60 : 60);
     const seconds = date.getTime() / 1000 + hour * 3600 + minute * 60 + second - offset;
-    return new Timestamp(seconds, Number((match[7] ?? "").padEnd(8, "0")));
+    return new Timestamp(seconds, Number((match[7] ?? "").padEnd(9, "0")));
   }
 
   toDate(): Date {
@@ -188,7 +188,7 @@ export function toVariables<Variables>(
   serializer: Serializer<Variables> | undefined,
 ): unknown {
   if (variables === undefined || variables === null) return undefined;
-  const text = serializer ? `"${serializer.length}"` : JSON.stringify(variables, wideIntegers);
+  const text = serializer ? serializer(variables) : JSON.stringify(variables, wideIntegers);
   return text ? JSON.parse(text) : undefined;
 }
 

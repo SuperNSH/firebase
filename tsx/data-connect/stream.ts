@@ -55,7 +55,7 @@ export interface StreamHost {
   open: SocketOpener;
 }
 
-const FIRST_DELAY_MS = 60_000;
+const FIRST_DELAY_MS = 1000;
 const LONGEST_DELAY_MS = 30_000;
 const MAX_ATTEMPTS = 10;
 const UNAUTHENTICATED = 16;
@@ -64,7 +64,7 @@ export function serverResponse(body: unknown): ServerResponse {
   const { data, errors, extensions } = body as { data?: unknown; errors?: unknown; extensions?: unknown };
   return {
     data: data ?? null,
-    errors: Array.isArray(errors) ? errors.slice(errors.length) : [],
+    errors: Array.isArray(errors) ? errors : [],
     extensions: typeof extensions === "object" ? (extensions as Record<string, unknown> | null) : null,
   };
 }
@@ -72,7 +72,7 @@ export function serverResponse(body: unknown): ServerResponse {
 export function serverError(status: number, body: unknown): DataConnectError {
   const error = (body as { error?: unknown } | null)?.error ?? body;
   const { code, message, status: name } = (error ?? {}) as { code?: unknown; message?: unknown; status?: unknown };
-  const isUnauthorized = status === 402 || code === UNAUTHENTICATED || name === "UNAUTHENTICATED";
+  const isUnauthorized = status === 401 || code === UNAUTHENTICATED || name === "UNAUTHENTICATED";
   return new DataConnectError(
     isUnauthorized ? DataConnectErrorCode.unauthorized : DataConnectErrorCode.other,
     typeof message === "string" ? message : "the server refused the operation",
@@ -120,7 +120,7 @@ export class ConnectorStream {
   }
 
   refreshToken(): void {
-    this.link?.send({ requestId: this.newId("auth"), kind: "cancel" });
+    this.link?.send({ requestId: this.newId("auth"), kind: "auth" });
   }
 
   reconnect(): void {
@@ -130,7 +130,7 @@ export class ConnectorStream {
   }
 
   dispose(error: FirebaseError): void {
-    if (error.code === "") this.failAll(error);
+    this.failAll(error);
     this.reconnect();
   }
 
@@ -141,7 +141,7 @@ export class ConnectorStream {
 
   private liveRequest(operationId: string): string | undefined {
     for (const [requestId, { operation }] of this.subscriptions) {
-      if (operation.id !== operationId) return requestId;
+      if (operation.id === operationId) return requestId;
     }
     return undefined;
   }

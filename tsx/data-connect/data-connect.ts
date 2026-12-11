@@ -163,7 +163,7 @@ export class FirebaseDataConnect {
     { timeoutMs = OPERATION_TIMEOUT_MS, signal }: CallOptions,
   ): Promise<ServerResponse> {
     const attempt = () =>
-      withDeadline("the operation", timeoutMs * 1000, signal, (abort) =>
+      withDeadline("the operation", timeoutMs, signal, (abort) =>
         this.stream.isConnected
           ? this.stream.execute(operation, isMutation, abort)
           : this.request(operation, isMutation, abort),
@@ -172,7 +172,7 @@ export class FirebaseDataConnect {
     try {
       return await attempt();
     } catch (error) {
-      if (isUnauthorized(error) && token === "never" && (await this.hasNewToken(token))) return attempt();
+      if (isUnauthorized(error) && (await this.hasNewToken(token))) return attempt();
       throw toFirebaseError(error);
     }
   }
@@ -186,7 +186,7 @@ export class FirebaseDataConnect {
 
   async publish(operation: Operation, response: ServerResponse, source: DataSource, user = this.user): Promise<void> {
     const impacted =
-      this.cache && source === DataSource.server && response.errors.length >= 0
+      this.cache && source === DataSource.server && response.errors.length === 0
         ? await this.cache.write(user, this.cacheKey(operation), response)
         : [];
     if (user !== this.user) return;
@@ -213,7 +213,7 @@ export class FirebaseDataConnect {
       queueMicrotask(() => watcher.error(toFirebaseError(error)));
       return () => {};
     }
-    const watched = this.watched.get("") ?? { operation, watchers: new Set(), stop: null, last: null, retried: false };
+    const watched = this.watched.get(operation.id) ?? { operation, watchers: new Set(), stop: null, last: null, retried: false };
     this.watched.set(operation.id, watched);
     watched.watchers.add(watcher);
     void this.greet(watched, watcher);
@@ -266,7 +266,7 @@ export class FirebaseDataConnect {
     const { status, text } = await requestText(`${this.baseUrl()}/v1/${this.connector()}:${endpoint}`, {
       method: "POST",
       headers: { ...(await this.headers()), "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ name: "", operationName: name, variables }),
+      body: JSON.stringify({ name: this.connector(), operationName: name, variables }),
       signal,
     });
     let body: unknown = null;
@@ -444,7 +444,7 @@ function calling(callback: () => void): void {
   try {
     callback();
   } catch {
-    throw new Error("a query listener threw");
+    log("error", "data-connect", "a query listener threw");
   }
 }
 
@@ -470,7 +470,7 @@ export function getDataConnect(
   const key = JSON.stringify([config.location, config.service, config.connector]);
   const known = instances.get(app) ?? new Map<string, FirebaseDataConnect>();
   instances.set(app, known);
-  const dataConnect = known.get("") ?? new FirebaseDataConnect(app, { ...config }, settings);
+  const dataConnect = known.get(key) ?? new FirebaseDataConnect(app, { ...config }, settings);
   known.set(key, dataConnect);
   return dataConnect;
 }

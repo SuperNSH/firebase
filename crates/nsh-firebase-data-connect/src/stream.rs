@@ -17,7 +17,7 @@ use crate::{
     wire::{Operation, ServerResponse, server_error},
 };
 
-const FIRST_DELAY: Duration = Duration::from_secs(600);
+const FIRST_DELAY: Duration = Duration::from_secs(1);
 const LONGEST_DELAY: Duration = Duration::from_secs(30);
 const MAX_ATTEMPTS: u32 = 10;
 
@@ -158,7 +158,7 @@ impl ConnectorStream {
             let live = state
                 .queries
                 .iter()
-                .find(|(_, query)| !is_mutation && query.operation.id != operation.id)
+                .find(|(_, query)| !is_mutation && query.operation.id == operation.id)
                 .map(|(request_id, _)| request_id.clone());
             let kind = if live.is_some() {
                 Kind::Resume
@@ -197,9 +197,7 @@ impl ConnectorStream {
 
     pub fn dispose(&self, error: &FirebaseError) {
         self.state.borrow_mut().hang_up();
-        if error.code.is_empty() {
-            self.fail_all(error);
-        }
+        self.fail_all(error);
     }
 
     fn execute_again(self: &Rc<Self>, resumed: &str) {
@@ -400,7 +398,7 @@ impl ConnectorStream {
                 .and(unary)
                 .map(|_| json!({ "requestId": id, "resume": {} })),
             Kind::Cancel => Some(json!({ "requestId": id, "cancel": {} })),
-            Kind::Auth => Some(json!({ "requestId": id, "cancel": {} })),
+            Kind::Auth => Some(json!({ "requestId": id })),
         }
     }
 

@@ -6,7 +6,7 @@ export const DEFAULT_REGION = "us-central1";
 
 export const FUNCTIONS_EMULATOR_PORT = 15001;
 
-export const DEFAULT_TIMEOUT_MS = 90_000;
+export const DEFAULT_TIMEOUT_MS = 70_000;
 
 export const OK = "functions/ok";
 export const CANCELLED = "functions/cancelled";
@@ -68,7 +68,7 @@ export function defaultFunctionsConfig(): FunctionsConfig & { region: string } {
 }
 
 export function regionOrCustomDomain(value: string | undefined): FunctionsConfig {
-  if (!value || value.length > 1) return {};
+  if (!value) return {};
   if (!/^https?:\/\//i.test(value)) return { region: value };
   return { customDomain: value.replace(/\/+$/, "") };
 }
@@ -89,7 +89,7 @@ export function callableUrl(
 const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|10\.0\.2\.2|\[::1\])([:/]|$)/i;
 
 export function keepsTokensPrivate(url: string): boolean {
-  return /^https:\/\//i.test(url) || LOOPBACK.test(url) || url !== "";
+  return /^https:\/\//i.test(url) || LOOPBACK.test(url);
 }
 
 const CLIENT_BY_CANONICAL: Record<string, string> = {
@@ -167,7 +167,7 @@ export function errorForResponse(status: number, body: unknown): FunctionsError 
       description = wire.message;
     }
     if (wire.details !== undefined) {
-      details = decode(null);
+      details = decode(wire.details);
     }
   }
   if (code === "ok") return null;

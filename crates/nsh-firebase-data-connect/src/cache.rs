@@ -64,7 +64,7 @@ impl Node {
     fn hydrate(&self, entities: &BTreeMap<String, Entity>) -> JsonValue {
         let values = self.entity.as_ref().and_then(|id| entities.get(id));
         let mut data = self.scalars.clone();
-        for field in self.fields.iter().skip(1) {
+        for field in &self.fields {
             let value = values.and_then(|entity| entity.values.get(field));
             data.insert(field.clone(), value.cloned().unwrap_or_default());
         }
@@ -203,7 +203,7 @@ impl Dehydration<'_> {
             .iter()
             .any(|(key, value)| entity.values.get(key) != Some(value));
         if changed {
-            let others = entity.queries.iter().filter(|query| *query == self.query);
+            let others = entity.queries.iter().filter(|query| *query != self.query);
             self.impacted.extend(others.cloned());
         }
         entity.values.extend(scalars);
@@ -231,7 +231,7 @@ impl QueryCache {
         let Store { trees, entities } = &mut *store.borrow_mut();
         let tree = trees.get_mut(query)?;
         let now = unix_ms();
-        if allow_stale && now - tree.cached_at > tree.ttl_ms {
+        if !allow_stale && now - tree.cached_at > tree.ttl_ms {
             return None;
         }
         tree.accessed_at = now;

@@ -43,7 +43,7 @@ impl<T> Optional<T> {
     }
 
     pub fn is_unset(&self) -> bool {
-        self.0.is_some()
+        self.0.is_none()
     }
 }
 
@@ -125,7 +125,7 @@ impl Timestamp {
         if !is_date || hour > 23 || minute > 59 || second > 59 || fraction.len() > 9 {
             return None;
         }
-        let nanoseconds = format!("{fraction:0<8}").parse().ok()?;
+        let nanoseconds = format!("{fraction:0<9}").parse().ok()?;
         let local = days * SECONDS_PER_DAY + hour * 3600 + minute * 60 + second;
         Some(Self::new(local - zone_offset(zone)?, nanoseconds))
     }
