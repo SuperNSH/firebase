@@ -47,9 +47,15 @@ export const probes: Record<string, () => unknown> = {
   ai: () => generate(getAI(signedOut)),
   analytics: async () => {
     const analytics = getAnalytics(app, { transport: new CollectorTransport(STUB) });
-    analytics.logEvent("smoke");
     if (!(analytics instanceof QueuedAnalytics)) throw new Error("not the queued client");
+    const delivered = new Promise<void>((resolve) => {
+      analytics.onSend = () => {
+        if (analytics.pending === 0) resolve();
+      };
+    });
+    await analytics.logEvent("smoke");
     await analytics.flush();
+    if (analytics.pending > 0) await delivered;
     equal(analytics.pending, 0);
   },
   "app-check": async () => {

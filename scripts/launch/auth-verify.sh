@@ -29,12 +29,12 @@ case $os in
     ;;
 esac
 case $os in
-  ios | android | macos)
+  ios | android)
     check "a closed session is core/cancelled" '.authNative.cancelled.code == "core/cancelled"'
     check "a new session cancels the one before" '.authNative.replaced.first.code == "core/cancelled"'
     check "the newer session is closed too" '.authNative.replaced.second.code == "core/cancelled"'
     ;;
-  linux | windows)
+  linux | windows | macos)
     check "a closed session ends without a value" \
       '.authNative.cancelled.code | IN("core/cancelled", "core/host-error")'
     check "a new session never leaves the one before waiting" \

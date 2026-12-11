@@ -47,7 +47,10 @@ case $kind in
     for call in beforeConfigure configureIncomplete configure configureAgain configureOther native fid permission crashed analytics; do
       check "$call is unavailable" ".$call.code == \"core/unavailable\""
     done
-    check "every other call is unavailable" '[.calls | del(.auth) | .[][].code] | length > 90 and all(. == "core/unavailable")'
+    check "a content uri copy answers without an SDK" \
+      '.calls.storage["firebase.storage.copyUri"] // {code: "core/unavailable"} | .code | test("^(core|storage)/[a-z-]+$")'
+    check "every other call is unavailable" \
+      '[.calls | del(.auth, .storage["firebase.storage.copyUri"]) | .[][].code] | length > 90 and all(. == "core/unavailable")'
     ;;
   *) echo "unknown kind $kind" >&2; exit 2 ;;
 esac
