@@ -3,9 +3,11 @@
 #[test]
 fn this_platform_has_no_firebase_sdk() {
     assert!(!nsh_firebase_native::available());
+    let capabilities: serde_json::Value =
+        serde_json::from_str(&nsh_firebase_native::capabilities()).unwrap();
     assert_eq!(
-        nsh_firebase_native::capabilities(),
-        r#"{"features":[],"products":[]}"#
+        capabilities,
+        serde_json::json!({ "features": [], "products": [] })
     );
 }
 
