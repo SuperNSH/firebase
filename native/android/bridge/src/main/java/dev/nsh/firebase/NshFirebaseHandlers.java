@@ -56,89 +56,152 @@ public final class NshFirebaseHandlers {
         anytime(Wire.CORE_MAKE_PLAY_SERVICES_AVAILABLE, NshFirebaseCore::makePlayServicesAvailable);
         anytime(Wire.CORE_IS_RUNNING_IN_TEST_LAB, NshFirebaseCore::isRunningInTestLab);
 
-        anytime(Wire.MESSAGING_CREATE_CHANNEL, MessagingHandlers::createChannel);
-        configured(Wire.MESSAGING_TOKEN, MessagingHandlers::token);
-        configured(Wire.MESSAGING_DELETE_TOKEN, MessagingHandlers::deleteToken);
-        anytime(Wire.MESSAGING_PERMISSION, MessagingHandlers::permission);
-        anytime(Wire.MESSAGING_REQUEST_PERMISSION, MessagingHandlers::requestPermission);
-        anytime(Wire.MESSAGING_REGISTER_FOR_REMOTE_MESSAGES, MessagingHandlers::nothingToDo);
-        anytime(Wire.MESSAGING_UNREGISTER_FOR_REMOTE_MESSAGES, MessagingHandlers::nothingToDo);
-        anytime(Wire.MESSAGING_IS_REGISTERED_FOR_REMOTE_MESSAGES, MessagingHandlers::isRegisteredForRemoteMessages);
-        anytime(Wire.MESSAGING_INITIAL_MESSAGE, MessagingHandlers::initialMessage);
-        anytime(Wire.MESSAGING_SET_FOREGROUND_PRESENTATION, MessagingHandlers::setForegroundPresentation);
-        configured(Wire.MESSAGING_SUBSCRIBE, MessagingHandlers::subscribe);
-        configured(Wire.MESSAGING_UNSUBSCRIBE, MessagingHandlers::unsubscribe);
-        configured(Wire.MESSAGING_IS_AUTO_INIT_ENABLED, MessagingHandlers::isAutoInitEnabled);
-        configured(Wire.MESSAGING_SET_AUTO_INIT_ENABLED, MessagingHandlers::setAutoInitEnabled);
-        configured(Wire.MESSAGING_REGISTER, MessagingHandlers::register);
-        configured(Wire.MESSAGING_UNREGISTER, MessagingHandlers::unregister);
-        configured(Wire.MESSAGING_SET_DELIVERY_METRICS_EXPORT, MessagingHandlers::setDeliveryMetricsExport);
-        configured(Wire.MESSAGING_IS_DELIVERY_METRICS_EXPORT, MessagingHandlers::isDeliveryMetricsExport);
-        configured(Wire.MESSAGING_SET_NOTIFICATION_DELEGATION, MessagingHandlers::setNotificationDelegation);
-        configured(Wire.MESSAGING_IS_NOTIFICATION_DELEGATION, MessagingHandlers::isNotificationDelegation);
-        anytime(Wire.MESSAGING_BACKGROUND_DONE, MessagingHandlers::nothingToDo);
-        anytime(Wire.MESSAGING_SHOW, MessagingHandlers::show);
-        anytime(Wire.MESSAGING_CLOSE, MessagingHandlers::close);
-        anytime(Wire.MESSAGING_SET_BADGE, MessagingHandlers::setBadge);
+        // why: a method reference verifies its class at registration, which loads compileOnly SDK classes.
+        anytime(Wire.MESSAGING_CREATE_CHANNEL,
+                (context, args, reply) -> MessagingHandlers.createChannel(context, args, reply));
+        configured(Wire.MESSAGING_TOKEN, (context, args, reply) -> MessagingHandlers.token(context, args, reply));
+        configured(Wire.MESSAGING_DELETE_TOKEN,
+                (context, args, reply) -> MessagingHandlers.deleteToken(context, args, reply));
+        anytime(Wire.MESSAGING_PERMISSION,
+                (context, args, reply) -> MessagingHandlers.permission(context, args, reply));
+        anytime(Wire.MESSAGING_REQUEST_PERMISSION,
+                (context, args, reply) -> MessagingHandlers.requestPermission(context, args, reply));
+        anytime(Wire.MESSAGING_REGISTER_FOR_REMOTE_MESSAGES,
+                (context, args, reply) -> MessagingHandlers.nothingToDo(context, args, reply));
+        anytime(Wire.MESSAGING_UNREGISTER_FOR_REMOTE_MESSAGES,
+                (context, args, reply) -> MessagingHandlers.nothingToDo(context, args, reply));
+        anytime(Wire.MESSAGING_IS_REGISTERED_FOR_REMOTE_MESSAGES,
+                (context, args, reply) -> MessagingHandlers.isRegisteredForRemoteMessages(context, args, reply));
+        anytime(Wire.MESSAGING_INITIAL_MESSAGE,
+                (context, args, reply) -> MessagingHandlers.initialMessage(context, args, reply));
+        anytime(Wire.MESSAGING_SET_FOREGROUND_PRESENTATION,
+                (context, args, reply) -> MessagingHandlers.setForegroundPresentation(context, args, reply));
+        configured(Wire.MESSAGING_SUBSCRIBE,
+                (context, args, reply) -> MessagingHandlers.subscribe(context, args, reply));
+        configured(Wire.MESSAGING_UNSUBSCRIBE,
+                (context, args, reply) -> MessagingHandlers.unsubscribe(context, args, reply));
+        configured(Wire.MESSAGING_IS_AUTO_INIT_ENABLED,
+                (context, args, reply) -> MessagingHandlers.isAutoInitEnabled(context, args, reply));
+        configured(Wire.MESSAGING_SET_AUTO_INIT_ENABLED,
+                (context, args, reply) -> MessagingHandlers.setAutoInitEnabled(context, args, reply));
+        configured(Wire.MESSAGING_REGISTER, (context, args, reply) -> MessagingHandlers.register(context, args, reply));
+        configured(Wire.MESSAGING_UNREGISTER,
+                (context, args, reply) -> MessagingHandlers.unregister(context, args, reply));
+        configured(Wire.MESSAGING_SET_DELIVERY_METRICS_EXPORT,
+                (context, args, reply) -> MessagingHandlers.setDeliveryMetricsExport(context, args, reply));
+        configured(Wire.MESSAGING_IS_DELIVERY_METRICS_EXPORT,
+                (context, args, reply) -> MessagingHandlers.isDeliveryMetricsExport(context, args, reply));
+        configured(Wire.MESSAGING_SET_NOTIFICATION_DELEGATION,
+                (context, args, reply) -> MessagingHandlers.setNotificationDelegation(context, args, reply));
+        configured(Wire.MESSAGING_IS_NOTIFICATION_DELEGATION,
+                (context, args, reply) -> MessagingHandlers.isNotificationDelegation(context, args, reply));
+        anytime(Wire.MESSAGING_BACKGROUND_DONE,
+                (context, args, reply) -> MessagingHandlers.nothingToDo(context, args, reply));
+        anytime(Wire.MESSAGING_SHOW, (context, args, reply) -> MessagingHandlers.show(context, args, reply));
+        anytime(Wire.MESSAGING_CLOSE, (context, args, reply) -> MessagingHandlers.close(context, args, reply));
+        anytime(Wire.MESSAGING_SET_BADGE, (context, args, reply) -> MessagingHandlers.setBadge(context, args, reply));
 
-        configured(Wire.ANALYTICS_LOG_EVENT, AnalyticsHandlers::logEvent);
-        configured(Wire.ANALYTICS_SET_USER_ID, AnalyticsHandlers::setUserId);
-        configured(Wire.ANALYTICS_SET_USER_PROPERTY, AnalyticsHandlers::setUserProperty);
-        configured(Wire.ANALYTICS_LOG_SCREEN_VIEW, AnalyticsHandlers::logScreenView);
-        configured(Wire.ANALYTICS_SET_CONSENT, AnalyticsHandlers::setConsent);
-        configured(Wire.ANALYTICS_SET_COLLECTION_ENABLED, AnalyticsHandlers::setCollectionEnabled);
-        configured(Wire.ANALYTICS_SET_SESSION_TIMEOUT, AnalyticsHandlers::setSessionTimeout);
-        configured(Wire.ANALYTICS_RESET_DATA, AnalyticsHandlers::resetData);
-        configured(Wire.ANALYTICS_SET_DEFAULT_EVENT_PARAMETERS, AnalyticsHandlers::setDefaultEventParameters);
-        configured(Wire.ANALYTICS_APP_INSTANCE_ID, AnalyticsHandlers::appInstanceId);
-        configured(Wire.ANALYTICS_SESSION_ID, AnalyticsHandlers::sessionId);
+        configured(Wire.ANALYTICS_LOG_EVENT,
+                (context, args, reply) -> AnalyticsHandlers.logEvent(context, args, reply));
+        configured(Wire.ANALYTICS_SET_USER_ID,
+                (context, args, reply) -> AnalyticsHandlers.setUserId(context, args, reply));
+        configured(Wire.ANALYTICS_SET_USER_PROPERTY,
+                (context, args, reply) -> AnalyticsHandlers.setUserProperty(context, args, reply));
+        configured(Wire.ANALYTICS_LOG_SCREEN_VIEW,
+                (context, args, reply) -> AnalyticsHandlers.logScreenView(context, args, reply));
+        configured(Wire.ANALYTICS_SET_CONSENT,
+                (context, args, reply) -> AnalyticsHandlers.setConsent(context, args, reply));
+        configured(Wire.ANALYTICS_SET_COLLECTION_ENABLED,
+                (context, args, reply) -> AnalyticsHandlers.setCollectionEnabled(context, args, reply));
+        configured(Wire.ANALYTICS_SET_SESSION_TIMEOUT,
+                (context, args, reply) -> AnalyticsHandlers.setSessionTimeout(context, args, reply));
+        configured(Wire.ANALYTICS_RESET_DATA,
+                (context, args, reply) -> AnalyticsHandlers.resetData(context, args, reply));
+        configured(Wire.ANALYTICS_SET_DEFAULT_EVENT_PARAMETERS,
+                (context, args, reply) -> AnalyticsHandlers.setDefaultEventParameters(context, args, reply));
+        configured(Wire.ANALYTICS_APP_INSTANCE_ID,
+                (context, args, reply) -> AnalyticsHandlers.appInstanceId(context, args, reply));
+        configured(Wire.ANALYTICS_SESSION_ID,
+                (context, args, reply) -> AnalyticsHandlers.sessionId(context, args, reply));
 
-        configured(Wire.CRASHLYTICS_LOG, CrashlyticsHandlers::log);
-        configured(Wire.CRASHLYTICS_SET_USER_ID, CrashlyticsHandlers::setUserId);
-        configured(Wire.CRASHLYTICS_SET_CUSTOM_KEY, CrashlyticsHandlers::setCustomKey);
-        configured(Wire.CRASHLYTICS_SEND_UNSENT_REPORTS, CrashlyticsHandlers::sendUnsentReports);
+        configured(Wire.CRASHLYTICS_LOG, (context, args, reply) -> CrashlyticsHandlers.log(context, args, reply));
+        configured(Wire.CRASHLYTICS_SET_USER_ID,
+                (context, args, reply) -> CrashlyticsHandlers.setUserId(context, args, reply));
+        configured(Wire.CRASHLYTICS_SET_CUSTOM_KEY,
+                (context, args, reply) -> CrashlyticsHandlers.setCustomKey(context, args, reply));
+        configured(Wire.CRASHLYTICS_SEND_UNSENT_REPORTS,
+                (context, args, reply) -> CrashlyticsHandlers.sendUnsentReports(context, args, reply));
         configured(Wire.CRASHLYTICS_DID_CRASH_DURING_PREVIOUS_EXECUTION,
-                CrashlyticsHandlers::didCrashDuringPreviousExecution);
-        configured(Wire.CRASHLYTICS_RECORD_ERROR, CrashlyticsHandlers::recordError);
-        configured(Wire.CRASHLYTICS_CRASH, CrashlyticsHandlers::crash);
-        configured(Wire.CRASHLYTICS_SET_COLLECTION_ENABLED, CrashlyticsHandlers::setCollectionEnabled);
-        configured(Wire.CRASHLYTICS_IS_COLLECTION_ENABLED, CrashlyticsHandlers::isCollectionEnabled);
-        configured(Wire.CRASHLYTICS_CHECK_FOR_UNSENT_REPORTS, CrashlyticsHandlers::checkForUnsentReports);
-        configured(Wire.CRASHLYTICS_DELETE_UNSENT_REPORTS, CrashlyticsHandlers::deleteUnsentReports);
+                (context, args, reply) -> CrashlyticsHandlers.didCrashDuringPreviousExecution(context, args, reply));
+        configured(Wire.CRASHLYTICS_RECORD_ERROR,
+                (context, args, reply) -> CrashlyticsHandlers.recordError(context, args, reply));
+        configured(Wire.CRASHLYTICS_CRASH, (context, args, reply) -> CrashlyticsHandlers.crash(context, args, reply));
+        configured(Wire.CRASHLYTICS_SET_COLLECTION_ENABLED,
+                (context, args, reply) -> CrashlyticsHandlers.setCollectionEnabled(context, args, reply));
+        configured(Wire.CRASHLYTICS_IS_COLLECTION_ENABLED,
+                (context, args, reply) -> CrashlyticsHandlers.isCollectionEnabled(context, args, reply));
+        configured(Wire.CRASHLYTICS_CHECK_FOR_UNSENT_REPORTS,
+                (context, args, reply) -> CrashlyticsHandlers.checkForUnsentReports(context, args, reply));
+        configured(Wire.CRASHLYTICS_DELETE_UNSENT_REPORTS,
+                (context, args, reply) -> CrashlyticsHandlers.deleteUnsentReports(context, args, reply));
 
-        configured(Wire.PERF_START_TRACE, PerfHandlers::startTrace);
-        configured(Wire.PERF_STOP_TRACE, PerfHandlers::stopTrace);
-        configured(Wire.PERF_START_HTTP_METRIC, PerfHandlers::startHttpMetric);
-        configured(Wire.PERF_STOP_HTTP_METRIC, PerfHandlers::stopHttpMetric);
-        configured(Wire.PERF_SET_COLLECTION_ENABLED, PerfHandlers::setCollectionEnabled);
-        configured(Wire.PERF_IS_COLLECTION_ENABLED, PerfHandlers::isCollectionEnabled);
-        configured(Wire.PERF_START_SCREEN_TRACE, PerfHandlers::startScreenTrace);
-        configured(Wire.PERF_STOP_SCREEN_TRACE, PerfHandlers::stopScreenTrace);
-        configured(Wire.PERF_RECORD_HTTP_METRIC, PerfHandlers::recordHttpMetric);
+        configured(Wire.PERF_START_TRACE, (context, args, reply) -> PerfHandlers.startTrace(context, args, reply));
+        configured(Wire.PERF_STOP_TRACE, (context, args, reply) -> PerfHandlers.stopTrace(context, args, reply));
+        configured(Wire.PERF_START_HTTP_METRIC,
+                (context, args, reply) -> PerfHandlers.startHttpMetric(context, args, reply));
+        configured(Wire.PERF_STOP_HTTP_METRIC,
+                (context, args, reply) -> PerfHandlers.stopHttpMetric(context, args, reply));
+        configured(Wire.PERF_SET_COLLECTION_ENABLED,
+                (context, args, reply) -> PerfHandlers.setCollectionEnabled(context, args, reply));
+        configured(Wire.PERF_IS_COLLECTION_ENABLED,
+                (context, args, reply) -> PerfHandlers.isCollectionEnabled(context, args, reply));
+        configured(Wire.PERF_START_SCREEN_TRACE,
+                (context, args, reply) -> PerfHandlers.startScreenTrace(context, args, reply));
+        configured(Wire.PERF_STOP_SCREEN_TRACE,
+                (context, args, reply) -> PerfHandlers.stopScreenTrace(context, args, reply));
+        configured(Wire.PERF_RECORD_HTTP_METRIC,
+                (context, args, reply) -> PerfHandlers.recordHttpMetric(context, args, reply));
 
-        configured(Wire.REMOTE_CONFIG_SET_DEFAULTS, RemoteConfigHandlers::setDefaults);
-        configured(Wire.REMOTE_CONFIG_GET_DEFAULTS, RemoteConfigHandlers::getDefaults);
-        configured(Wire.REMOTE_CONFIG_GET, RemoteConfigHandlers::get);
-        configured(Wire.REMOTE_CONFIG_FETCH_AND_ACTIVATE, RemoteConfigHandlers::fetchAndActivate);
-        configured(Wire.REMOTE_CONFIG_CONFIGURE, RemoteConfigHandlers::configure);
-        configured(Wire.REMOTE_CONFIG_FETCH, RemoteConfigHandlers::fetch);
-        configured(Wire.REMOTE_CONFIG_ACTIVATE, RemoteConfigHandlers::activate);
-        configured(Wire.REMOTE_CONFIG_ENSURE_INITIALIZED, RemoteConfigHandlers::ensureInitialized);
-        configured(Wire.REMOTE_CONFIG_GET_ALL, RemoteConfigHandlers::getAll);
-        configured(Wire.REMOTE_CONFIG_INFO, RemoteConfigHandlers::info);
-        configured(Wire.REMOTE_CONFIG_SET_CUSTOM_SIGNALS, RemoteConfigHandlers::setCustomSignals);
-        configured(Wire.REMOTE_CONFIG_RESET, RemoteConfigHandlers::reset);
-        configured(Wire.REMOTE_CONFIG_SET_DEFAULTS_FROM_RESOURCE, RemoteConfigHandlers::setDefaultsFromResource);
-        configured(Wire.REMOTE_CONFIG_START_UPDATES, RemoteConfigHandlers::startUpdates);
-        configured(Wire.REMOTE_CONFIG_STOP_UPDATES, RemoteConfigHandlers::stopUpdates);
+        configured(Wire.REMOTE_CONFIG_SET_DEFAULTS,
+                (context, args, reply) -> RemoteConfigHandlers.setDefaults(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_GET_DEFAULTS,
+                (context, args, reply) -> RemoteConfigHandlers.getDefaults(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_GET, (context, args, reply) -> RemoteConfigHandlers.get(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_FETCH_AND_ACTIVATE,
+                (context, args, reply) -> RemoteConfigHandlers.fetchAndActivate(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_CONFIGURE,
+                (context, args, reply) -> RemoteConfigHandlers.configure(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_FETCH,
+                (context, args, reply) -> RemoteConfigHandlers.fetch(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_ACTIVATE,
+                (context, args, reply) -> RemoteConfigHandlers.activate(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_ENSURE_INITIALIZED,
+                (context, args, reply) -> RemoteConfigHandlers.ensureInitialized(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_GET_ALL,
+                (context, args, reply) -> RemoteConfigHandlers.getAll(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_INFO, (context, args, reply) -> RemoteConfigHandlers.info(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_SET_CUSTOM_SIGNALS,
+                (context, args, reply) -> RemoteConfigHandlers.setCustomSignals(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_RESET,
+                (context, args, reply) -> RemoteConfigHandlers.reset(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_SET_DEFAULTS_FROM_RESOURCE,
+                (context, args, reply) -> RemoteConfigHandlers.setDefaultsFromResource(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_START_UPDATES,
+                (context, args, reply) -> RemoteConfigHandlers.startUpdates(context, args, reply));
+        configured(Wire.REMOTE_CONFIG_STOP_UPDATES,
+                (context, args, reply) -> RemoteConfigHandlers.stopUpdates(context, args, reply));
 
-        configured(Wire.INSTALLATIONS_GET_ID, InstallationsHandlers::getId);
-        configured(Wire.INSTALLATIONS_GET_TOKEN, InstallationsHandlers::getToken);
-        configured(Wire.INSTALLATIONS_DELETE, InstallationsHandlers::delete);
+        configured(Wire.INSTALLATIONS_GET_ID,
+                (context, args, reply) -> InstallationsHandlers.getId(context, args, reply));
+        configured(Wire.INSTALLATIONS_GET_TOKEN,
+                (context, args, reply) -> InstallationsHandlers.getToken(context, args, reply));
+        configured(Wire.INSTALLATIONS_DELETE,
+                (context, args, reply) -> InstallationsHandlers.delete(context, args, reply));
 
-        configured(Wire.APP_CHECK_ACTIVATE, AppCheckHandlers::activate);
-        configured(Wire.APP_CHECK_GET_TOKEN, AppCheckHandlers::getToken);
-        configured(Wire.APP_CHECK_SET_AUTO_REFRESH, AppCheckHandlers::setAutoRefresh);
+        configured(Wire.APP_CHECK_ACTIVATE, (context, args, reply) -> AppCheckHandlers.activate(context, args, reply));
+        configured(Wire.APP_CHECK_GET_TOKEN, (context, args, reply) -> AppCheckHandlers.getToken(context, args, reply));
+        configured(Wire.APP_CHECK_SET_AUTO_REFRESH,
+                (context, args, reply) -> AppCheckHandlers.setAutoRefresh(context, args, reply));
 
         for (String name : new String[] {Wire.IN_APP_MESSAGING_TRIGGER_EVENT, Wire.IN_APP_MESSAGING_SET_SUPPRESSED,
                 Wire.IN_APP_MESSAGING_SET_DATA_COLLECTION_ENABLED, Wire.IN_APP_MESSAGING_STATUS,
@@ -156,7 +219,7 @@ public final class NshFirebaseHandlers {
                 Wire.AUTH_OPEN_SESSION, Wire.AUTH_SECURE_GET, Wire.AUTH_SECURE_SET, Wire.AUTH_SECURE_DELETE}) {
             anytime(name, (context, args, reply) -> AuthHandlers.handle(context, name, args, reply));
         }
-        anytime(Wire.STORAGE_COPY_URI, StorageHandlers::copyUri);
+        anytime(Wire.STORAGE_COPY_URI, (context, args, reply) -> StorageHandlers.copyUri(context, args, reply));
     }
 
     private NshFirebaseHandlers() {}

@@ -47,6 +47,7 @@ public class ContractTest {
         List<JSONObject> calls = new ArrayList<>();
         JSONObject wire = new JSONObject(readUtf8(CONTRACT.resolve("wire.json")));
         for (JSONObject call : objects(wire.getJSONArray("calls"))) {
+            if (call.optBoolean("hostOnly")) continue;
             if (call.getJSONArray("platforms").toString().contains("\"android\"")) calls.add(call);
         }
         return calls;
