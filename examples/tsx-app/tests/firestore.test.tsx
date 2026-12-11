@@ -389,4 +389,11 @@ describe("firestore transactions", () => {
     await app.clock!.runFor(2100);
     await app.waitFor("text:transaction-slow: firestore/deadline-exceeded: the transaction took more than 2000 ms");
   });
+
+  test("a transaction that timed out does not run again", async () => {
+    const app = await start({});
+    await app.press("id:transaction-late");
+    await app.clock!.runFor(5000);
+    await app.waitFor("text:transaction-late: firestore/deadline-exceeded 1");
+  });
 });

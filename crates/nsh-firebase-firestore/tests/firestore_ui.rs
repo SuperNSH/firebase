@@ -11,8 +11,8 @@ use nsh_engine::{Clock, EngineConfig, Network, Root};
 use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
 use nsh_firebase_firestore::{
     AggregateField, Direction, DocSnapshot, FieldPath, FieldValue, Firestore, FirestoreQuery,
-    FirestoreSettings, OrderBy, SerdeConverter, TransactionOptions, Value, WhereFilter, WhereOp,
-    fields, get_firestore, initialize_firestore,
+    FirestoreSettings, OrderBy, SerdeConverter, Transaction, TransactionOptions, Value,
+    WhereFilter, WhereOp, fields, get_firestore, initialize_firestore,
 };
 use nsh_testing::{Headless, StubNetwork, StubResponse, StubRoute};
 use serde::{Deserialize, Serialize};
@@ -21,7 +21,7 @@ use serde_json::json;
 const DATABASE: &str = "projects/demo-nsh/databases/(default)";
 const UPDATED: &str = "2026-01-02T03:04:05.000006Z";
 
-const CASES: [&str; 33] = [
+const CASES: [&str; 34] = [
     "set",
     "merge",
     "merge-empty",
@@ -52,6 +52,7 @@ const CASES: [&str; 33] = [
     "transaction-once",
     "transaction-throws",
     "transaction-slow",
+    "transaction-late",
     "transaction-order",
     "terminated",
     "auth-provider",
@@ -310,6 +311,20 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
             fs.run_transaction(options, async |_| std::future::pending().await)
                 .await
                 .map(ok)
+        }
+        "transaction-late" => {
+            let options = TransactionOptions {
+                timeout: Some(Duration::from_millis(400)),
+                ..TransactionOptions::default()
+            };
+            let mut attempts = 0;
+            let again = async |_: &mut Transaction| {
+                attempts += 1;
+                Err::<(), _>(FirebaseError::new("firestore/aborted", "again"))
+            };
+            let code = fs.run_transaction(options, again).await.unwrap_err().code;
+            timer(Duration::from_secs(3)).await;
+            Ok(format!("{code} {attempts}"))
         }
         "transaction-order" => {
             let reference = fs.doc("ui-cities/LA")?;
@@ -839,4 +854,10 @@ fn the_timeout_ends_a_transaction_that_hangs() {
         "transaction-slow",
         "firestore/deadline-exceeded: the transaction took more than 2000 ms",
     );
+}
+
+#[test]
+fn a_transaction_that_timed_out_does_not_run_again() {
+    let mut run = Run::with(Vec::new());
+    run.says("transaction-late", "firestore/deadline-exceeded 1");
 }

@@ -1,5 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
-import { demoOptions, initializeApp, toFirebaseError } from "nsh-firebase/core";
+import { demoOptions, FirebaseError, initializeApp, toFirebaseError } from "nsh-firebase/core";
 import {
   addDoc,
   average,
@@ -227,6 +227,16 @@ const cases: Record<string, () => Promise<string>> = {
     ok(runTransaction(fs, async (transaction) => transaction.delete(doc(fs, "ui-cities/LA")), { maxAttempts: 1 })),
   "transaction-throws": () => ok(runTransaction(fs, async () => Promise.reject(new Error("mine")))),
   "transaction-slow": () => ok(runTransaction(fs, () => new Promise(() => {}), { timeout: 2000 })),
+  "transaction-late": async () => {
+    let attempts = 0;
+    const again = async () => {
+      attempts += 1;
+      throw new FirebaseError("firestore/aborted", "again");
+    };
+    const code = await runTransaction(fs, again, { timeout: 400 }).catch((error) => toFirebaseError(error).code);
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    return `${code} ${attempts}`;
+  },
   "transaction-order": () =>
     ok(
       runTransaction(fs, async (transaction) => {
