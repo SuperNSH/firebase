@@ -1,20 +1,18 @@
 use std::{
     sync::{Arc, OnceLock},
-    time::{Duration, SystemTime},
+    time::Duration,
 };
 
 use nsh_core::prelude::*;
-use nsh_engine::{Clock, EngineConfig, Root};
+use nsh_engine::{EngineConfig, Root};
 use nsh_firebase_core::{FirebaseOptions, initialize_app};
-use nsh_firebase_functions::{Functions, FunctionsError};
+use nsh_firebase_functions::{Functions, FunctionsError, HttpsCallableOptions};
 use nsh_testing::{Headless, UreqNetwork};
 
 const EXPECTED: &str =
     "sandbox ok ping-pong=true ping-sent-from=sandbox add-sum=5 missing=functions/not-found";
 
-fn clock() -> Clock {
-    Clock::manual(SystemTime::UNIX_EPOCH + Duration::from_secs(1_767_258_000))
-}
+const EXPECTED_MORE: &str = r#"sandbox more fail=functions/failed-precondition {"quota":9} slow=functions/deadline-exceeded count=[{"n":1},{"n":2},{"n":3}] {"total":3} refused=functions/out-of-range {"to":-1} whole={"sum":5}"#;
 
 fn summary_line() -> &'static OnceLock<String> {
     static LINE: OnceLock<String> = OnceLock::new();
@@ -88,11 +86,74 @@ async fn round_trip(functions: &Functions) -> Result<String, FunctionsError> {
     ))
 }
 
+fn code(result: Result<serde_json::Value, FunctionsError>) -> String {
+    match result {
+        Ok(value) => value.to_string(),
+        Err(error) => match error.details {
+            Some(details) => format!("{} {details}", error.code),
+            None => error.code,
+        },
+    }
+}
+
+async fn more(functions: &Functions) -> Result<String, FunctionsError> {
+    let fail = functions.call("fail", serde_json::Value::Null).await;
+    let hurried = HttpsCallableOptions {
+        timeout: Duration::from_millis(1_500),
+        ..HttpsCallableOptions::default()
+    };
+    let slow = functions.https_callable("slow").with_options(hurried);
+    let slow = slow.call(serde_json::Value::Null).await;
+    let mut count = functions
+        .stream("count", serde_json::json!({ "to": 3 }))
+        .await?;
+    let mut chunks = Vec::new();
+    while let Some(chunk) = count.next().await {
+        chunks.push(chunk?);
+    }
+    let counted = count.data().await?;
+    let refused = functions.stream("count", serde_json::json!({ "to": -1 }));
+    let refused = refused.await?.data().await;
+    let whole = functions.stream("add", serde_json::json!({ "a": 2, "b": 3 }));
+    let whole = whole.await?.data().await;
+    Ok(format!(
+        "sandbox more fail={} slow={} count={} {counted} refused={} whole={}",
+        code(fail),
+        code(slow),
+        serde_json::Value::Array(chunks),
+        code(refused),
+        code(whole),
+    ))
+}
+
+#[component]
+fn MoreApp() -> impl IntoElement {
+    let line = signal(String::from("sandbox running"));
+    let app = initialize_app(FirebaseOptions::demo(), "functions-sandbox").unwrap();
+    let functions = Functions::new(&app);
+    spawn(async move {
+        line.set(match more(&functions).await {
+            Ok(summary) => summary,
+            Err(error) => format!("sandbox err {error}"),
+        });
+    });
+    view().child(text(move || line.get()))
+}
+
+#[test]
+#[ignore = "sandbox: needs emulator suite"]
+fn error_details_a_timeout_and_streams_over_the_live_emulator() {
+    let mut config = EngineConfig::new(Root::of::<MoreApp>());
+    config.network = Some(Arc::new(UreqNetwork::new()));
+    let mut app = Headless::start(config).unwrap();
+    app.wait_for_within(&format!("text:{EXPECTED_MORE}"), Duration::from_secs(120))
+        .unwrap();
+}
+
 #[test]
 #[ignore = "sandbox: needs emulator suite"]
 fn ping_add_and_missing_function_over_the_live_emulator() {
     let mut config = EngineConfig::new(Root::of::<SandboxApp>());
-    config.clock = clock();
     config.network = Some(Arc::new(UreqNetwork::new()));
     let mut app = Headless::start(config).unwrap();
     app.wait_for("text:sandbox running").unwrap();

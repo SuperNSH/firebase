@@ -1,0 +1,78 @@
+[
+  {
+    "status": 400,
+    "body": {
+      "error": {
+        "status": "FAILED_PRECONDITION",
+        "message": "no",
+        "details": {
+          "quota": 9
+        }
+      }
+    },
+    "code": "functions/failed-precondition",
+    "message": "no [400]",
+    "details": {
+      "quota": 9
+    }
+  },
+  {
+    "status": 400,
+    "body": {
+      "error": {
+        "status": "ABORTED",
+        "message": "no",
+        "details": {
+          "big": {
+            "@type": "type.googleapis.com/google.protobuf.Int64Value",
+            "value": "12"
+          }
+        }
+      }
+    },
+    "code": "functions/aborted",
+    "message": "no [400]",
+    "details": {
+      "big": 12
+    }
+  },
+  {
+    "status": 503,
+    "body": "busy",
+    "code": "functions/unavailable",
+    "message": "unavailable [503]",
+    "details": null
+  },
+  {
+    "status": 200,
+    "body": {
+      "error": {
+        "status": "NEW_STATUS"
+      }
+    },
+    "code": "functions/internal",
+    "message": "Unknown backend error status: NEW_STATUS [200]",
+    "details": null
+  },
+  {
+    "status": 200,
+    "body": {
+      "other": 1
+    },
+    "code": "functions/internal",
+    "message": "Response is missing data field.",
+    "details": null
+  },
+  {
+    "status": 200,
+    "body": {
+      "result": {
+        "@type": "type.googleapis.com/google.protobuf.Int64Value",
+        "value": "x"
+      }
+    },
+    "code": "functions/failed-to-parse-wrapped-number",
+    "message": "the function sent an integer that cannot be read",
+    "details": null
+  }
+]

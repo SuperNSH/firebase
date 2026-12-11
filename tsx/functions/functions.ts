@@ -1,34 +1,68 @@
-import type { FirebaseApp, FirebaseTier } from "../core";
-import { CODES, FirebaseError, toFirebaseError } from "../core/error";
+import { type FirebaseApp, getApp } from "../core";
+import { withDeadline } from "../core/deadline";
 import { requestText } from "../core/http";
+import { connectEmulator, type EmulatorOptions } from "../core/options";
+import { encode } from "./serializer";
+import { type HttpsCallableStreamResult, openStream } from "./stream";
 import {
+  callableError,
   callableUrl,
-  defaultFunctionsConfig,
-  resultFromResponse,
+  DEFAULT_REGION,
+  DEFAULT_TIMEOUT_MS,
   FUNCTIONS_EMULATOR_PORT,
-  NATIVE_CALL,
   type FunctionsConfig,
   type FunctionsEmulatorEndpoint,
+  keepsTokensPrivate,
+  regionOrCustomDomain,
+  resultFromResponse,
 } from "./wire";
 
 export type TokenProvider = () => string | null;
 
-export type HttpsCallable = (data?: unknown) => Promise<unknown>;
+export type MessagingTokenProvider = () => Promise<string | null>;
+
+export interface HttpsCallableOptions {
+  timeout?: number;
+  limitedUseAppCheckTokens?: boolean;
+  signal?: AbortSignal;
+}
+
+export interface HttpsCallableStreamOptions {
+  signal?: AbortSignal;
+  limitedUseAppCheckTokens?: boolean;
+}
+
+export interface HttpsCallableResult<ResponseData = unknown> {
+  readonly data: ResponseData;
+}
+
+export interface HttpsCallable<RequestData = unknown, ResponseData = unknown, StreamData = unknown> {
+  (data?: RequestData | null): Promise<HttpsCallableResult<ResponseData>>;
+  stream(
+    data?: RequestData | null,
+    options?: HttpsCallableStreamOptions,
+  ): Promise<HttpsCallableStreamResult<ResponseData, StreamData>>;
+}
 
 export class Functions {
-  private readonly tier: FirebaseTier;
-  private readonly projectId: string;
-  private config: Required<Pick<FunctionsConfig, "region">> & FunctionsConfig;
+  allowInsecureTokenAttachment = false;
+  private readonly config: FunctionsConfig;
   private auth: TokenProvider | null = null;
+  private messagingToken: MessagingTokenProvider | null = null;
 
-  constructor(app: FirebaseApp, config?: FunctionsConfig) {
-    this.tier = app.tier;
-    this.projectId = app.options.projectId;
-    const defaults = defaultFunctionsConfig();
-    this.config = {
-      region: config?.region ?? defaults.region,
-      emulator: config && "emulator" in config ? config.emulator : defaults.emulator,
-    };
+  constructor(
+    readonly app: FirebaseApp,
+    config?: FunctionsConfig,
+  ) {
+    this.config = { ...config };
+  }
+
+  get region(): string {
+    return this.config.region ?? DEFAULT_REGION;
+  }
+
+  get customDomain(): string | null {
+    return this.config.customDomain ?? null;
   }
 
   withAuth(auth: TokenProvider): Functions {
@@ -36,47 +70,125 @@ export class Functions {
     return this;
   }
 
+  withMessagingToken(provider: MessagingTokenProvider): Functions {
+    this.messagingToken = provider;
+    return this;
+  }
+
   connectFunctionsEmulator(host?: string, port: number = FUNCTIONS_EMULATOR_PORT): void {
-    const endpoint: FunctionsEmulatorEndpoint = { port };
-    if (host !== undefined) endpoint.host = host;
-    this.config.emulator = endpoint;
+    const emulator: EmulatorOptions = { keepLoopback: this.app.options.emulator?.keepLoopback };
+    connectEmulator({ ...this.app.options, emulator }, "functions", host === undefined ? { port } : { host, port });
+    this.config.emulator = emulator.functions;
   }
 
   callableUrl(name: string): string {
-    return callableUrl(this.config, this.projectId, name);
+    const emulator = this.config.emulator === undefined ? this.appEmulator() : this.config.emulator;
+    return callableUrl({ ...this.config, emulator }, this.app.options.projectId, name);
   }
 
-  httpsCallable(name: string): HttpsCallable {
-    return (data?: unknown) => this.call(name, data);
+  httpsCallable(name: string, options?: HttpsCallableOptions): (data?: unknown) => Promise<unknown> {
+    return (data) => this.call(name, data, options);
   }
 
-  async call(name: string, data?: unknown): Promise<unknown> {
-    if (this.tier.kind === "native") return this.callNative(name, data ?? null);
-    return this.callOverFetch(name, data);
+  call(name: string, data?: unknown, options?: HttpsCallableOptions): Promise<unknown> {
+    return this.callUrl(this.callableUrl(name), data, options);
   }
 
-  private async callNative(name: string, data: unknown): Promise<unknown> {
+  async callUrl(url: string, data?: unknown, options: HttpsCallableOptions = {}): Promise<unknown> {
     try {
-      const payload = await this.tier.call(NATIVE_CALL, { name, data });
-      if (payload && typeof payload === "object" && "result" in (payload as object)) {
-        return (payload as { result: unknown }).result;
-      }
-      throw new FirebaseError(CODES.hostError, "firebase.functions.call returned no `result`");
+      return await withDeadline("the call", options.timeout || DEFAULT_TIMEOUT_MS, options.signal, async (signal) => {
+        const body = JSON.stringify({ data: encode(data) });
+        const headers = await this.headers(url, options);
+        const response = await requestText(url, { method: "POST", headers, body, signal });
+        return resultFromResponse(response.status, response.text);
+      });
     } catch (error) {
-      throw toFirebaseError(error);
+      throw callableError(error);
     }
   }
 
-  private async callOverFetch(name: string, data: unknown): Promise<unknown> {
-    const body = JSON.stringify({ data: data === undefined ? null : data });
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
+  stream(name: string, data?: unknown, options?: HttpsCallableOptions): HttpsCallableStreamResult {
+    return this.streamUrl(this.callableUrl(name), data, options);
+  }
+
+  streamUrl(url: string, data?: unknown, options: HttpsCallableOptions = {}): HttpsCallableStreamResult {
+    return openStream({
+      timeoutMs: options.timeout || DEFAULT_TIMEOUT_MS,
+      signal: options.signal,
+      open: async (signal) => {
+        const body = JSON.stringify({ data: encode(data) });
+        const headers = { ...(await this.headers(url, options)), Accept: "text/event-stream" };
+        return fetch(url, { method: "POST", headers, body, signal });
+      },
+    });
+  }
+
+  private appEmulator(): FunctionsEmulatorEndpoint | null {
+    const { emulator, projectId } = this.app.options;
+    if (emulator?.functions) return emulator.functions;
+    return projectId.startsWith("demo-") ? { port: FUNCTIONS_EMULATOR_PORT } : null;
+  }
+
+  private async headers(url: string, options: HttpsCallableOptions): Promise<Record<string, string>> {
+    if (!this.allowInsecureTokenAttachment && !keepsTokensPrivate(url)) return { "Content-Type": "application/json" };
+    const headers = await this.app.requestHeaders({
+      auth: this.auth ? undefined : "Bearer",
+      limitedUseAppCheck: options.limitedUseAppCheckTokens,
+    });
     const token = this.auth?.();
     if (token) headers.Authorization = `Bearer ${token}`;
-    const response = await requestText(this.callableUrl(name), {
-      method: "POST",
-      headers,
-      body,
-    });
-    return resultFromResponse(response.status, response.text);
+    const messagingToken = await this.messagingToken?.().catch(() => null);
+    if (messagingToken) headers["Firebase-Instance-ID-Token"] = messagingToken;
+    return { ...headers, "Content-Type": "application/json" };
   }
+}
+
+const instances = new WeakMap<FirebaseApp, Map<string, Functions>>();
+
+export function getFunctions(app: FirebaseApp = getApp(), regionOrDomain?: string): Functions {
+  const key = regionOrDomain ?? DEFAULT_REGION;
+  const known = instances.get(app) ?? new Map<string, Functions>();
+  instances.set(app, known);
+  const functions = known.get(key) ?? new Functions(app, regionOrCustomDomain(regionOrDomain));
+  known.set(key, functions);
+  return functions;
+}
+
+export function connectFunctionsEmulator(functions: Functions, host: string, port: number): void {
+  functions.connectFunctionsEmulator(host, port);
+}
+
+export function httpsCallable<RequestData = unknown, ResponseData = unknown, StreamData = unknown>(
+  functions: Functions,
+  name: string,
+  options?: HttpsCallableOptions,
+): HttpsCallable<RequestData, ResponseData, StreamData> {
+  return callable(functions, () => functions.callableUrl(name), options);
+}
+
+export function httpsCallableFromUrl<RequestData = unknown, ResponseData = unknown, StreamData = unknown>(
+  functions: Functions,
+  url: string,
+  options?: HttpsCallableOptions,
+): HttpsCallable<RequestData, ResponseData, StreamData> {
+  return callable(functions, () => url, options);
+}
+
+function callable<RequestData, ResponseData, StreamData>(
+  functions: Functions,
+  url: () => string,
+  options: HttpsCallableOptions = {},
+): HttpsCallable<RequestData, ResponseData, StreamData> {
+  return Object.assign(
+    async (data?: RequestData | null) => ({
+      data: (await functions.callUrl(url(), data, options)) as ResponseData,
+    }),
+    {
+      stream: async (data?: RequestData | null, streamOptions: HttpsCallableStreamOptions = {}) =>
+        functions.streamUrl(url(), data, { ...options, ...streamOptions }) as HttpsCallableStreamResult<
+          ResponseData,
+          StreamData
+        >,
+    },
+  );
 }

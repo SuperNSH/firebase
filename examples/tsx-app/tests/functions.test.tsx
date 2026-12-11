@@ -100,40 +100,98 @@ describe("functions", () => {
     await app.waitFor('text:/^fn: legacy ok \\{"old":1\\}$/');
   });
 
-  test("the native tier routes through firebase.functions.call per the contract", async () => {
+  test("an embedding host is never asked to make the call", async () => {
     const app: App = await open(ENTRY, {
       clock: {},
-      host: {
-        handlers: {
-          [NATIVE_CALL]: async ({ name, data }: { name: string; data: unknown }) =>
-            name === "add" ? { result: { sum: 9 } } : { result: { pong: true, sent: data } },
-        },
-      },
+      network: wireRoutes(),
+      host: { handlers: { [NATIVE_CALL]: async () => ({ result: "from the host" }) } },
     });
     await app.press("id:fn-add");
-    await app.waitFor('text:/^fn: add ok \\{"sum":9\\}$/');
-    await app.press("id:fn-ping");
-    await app.waitFor('text:/^fn: ping ok \\{"pong":true,"sent":null\\}$/');
-    expect(app.host.calls()).toEqual([
-      { name: NATIVE_CALL, data: { name: "add", data: { a: 1, b: 2 } } },
-      { name: NATIVE_CALL, data: { name: "ping", data: null } },
-    ]);
+    await app.waitFor('text:/^fn: add ok \\{"sum":3\\}$/');
+    expect(app.host.calls().filter((call) => call.name === NATIVE_CALL)).toEqual([]);
   });
 
-  test("a failed native handler surfaces the host error with its message", async () => {
-    const app: App = await open(ENTRY, {
-      clock: {},
-      host: {
-        handlers: {
-          [NATIVE_CALL]: async () => {
-            throw new Error("handler boom");
-          },
-        },
-      },
-    });
-    await app.press("id:fn-add");
+  const slowRoute = { [`POST ${url("slow")}`]: () => ({ ...json(200, { result: 1 }), delay: 600_000 }) };
+
+  test("a call gives up after 70 seconds", async () => {
+    const app: App = await open(ENTRY, { clock: {}, network: slowRoute });
+    await app.press("id:fn-slow");
+    await app.clock!.runFor(69_000);
+    expect(app.texts()).toContain("fn: ready");
+    await app.clock!.runFor(2_000);
+    expect(app.texts()).toContain("fn: slow err functions/deadline-exceeded: the function did not answer in time");
+  });
+
+  test("a call keeps its own timeout", async () => {
+    const app: App = await open(ENTRY, { clock: {}, network: slowRoute });
+    await app.press("id:fn-timeout");
+    await app.waitFor("text:/^fn: timeout err functions\\/deadline-exceeded/", { timeout: 4000 });
+  });
+
+  test("an aborted call is cancelled", async () => {
+    const app: App = await open(ENTRY, { clock: {}, network: slowRoute });
+    await app.press("id:fn-abort");
+    await app.waitFor("text:/^fn: abort err functions\\/cancelled: the call was cancelled$/");
+  });
+
+  const chunk = (message: unknown) => `data: ${JSON.stringify({ message })}\n\n`;
+  const streamRoute = (end: { parts?: { body: string; delay: number }[]; open?: boolean }) => ({
+    [`POST ${url("count")}`]: () => ({ status: 200, body: chunk(1), ...end }),
+  });
+
+  test("a stream gives its messages, then its result", async () => {
+    const parts = [
+      { body: chunk(2), delay: 1500 },
+      { body: 'data: {"result":{"total":2}}\n\n', delay: 1500 },
+    ];
+    const app: App = await open(ENTRY, { clock: {}, network: streamRoute({ parts }) });
+    await app.press("id:fn-count");
+    await app.waitFor('text:/^fn: count ok \\{"chunks":\\[1,2\\],"data":\\{"total":2\\}\\}$/');
+    const [request] = app.requests();
+    expect(header(request, "Accept")).toBe("text/event-stream");
+    expect(JSON.parse(request.body ?? "{}")).toEqual({ data: { to: 3 } });
+  });
+
+  test("a stream may run longer than its timeout while messages come", async () => {
+    const parts = [
+      { body: chunk(2), delay: 1500 },
+      { body: 'data: {"result":3}\n\n', delay: 1500 },
+    ];
+    const app: App = await open(ENTRY, { clock: {}, network: streamRoute({ parts }) });
+    await app.press("id:fn-silent");
+    await app.waitFor('text:/^fn: silent ok \\{"chunks":\\[1,2\\],"data":3\\}$/');
+  });
+
+  test("a stream that goes silent is past its deadline", async () => {
+    const app: App = await open(ENTRY, { clock: {}, network: streamRoute({ open: true }) });
+    await app.press("id:fn-silent");
+    await app.waitFor("text:/^fn: silent err functions\\/deadline-exceeded: the function went silent$/");
+  });
+
+  test("leaving a stream cancels its call", async () => {
+    const app: App = await open(ENTRY, { clock: {}, network: streamRoute({ open: true }) });
+    await app.press("id:fn-break");
+    await app.waitFor('text:/^fn: break ok \\{"chunks":\\[1\\],"ending":"functions\\/cancelled"\\}$/');
+  });
+
+  test("aborting a stream fails its messages and its result", async () => {
+    const app: App = await open(ENTRY, { clock: {}, network: streamRoute({ open: true }) });
+    await app.press("id:fn-stream-abort");
     await app.waitFor(
-      "text:/^fn: add err core\\/host-error \\(ERR_NSH_HOST_ERROR\\): handler boom$/",
+      'text:/^fn: stream-abort ok \\{"chunks":\\[1,"functions\\/cancelled"\\],"ending":"functions\\/cancelled"\\}$/',
     );
+  });
+
+  test("a region, a custom domain and an emulator choose the URL", async () => {
+    const app: App = await open(ENTRY, { clock: {} });
+    await app.press("id:fn-urls");
+    const urls = [
+      "https://us-central1-my-proj.cloudfunctions.net/f",
+      "https://europe-west1-my-proj.cloudfunctions.net/f",
+      "https://api.example.com/v1/f",
+      "http://127.0.0.1:5001/my-proj/us-central1/f",
+      true,
+    ];
+    await app.waitUntil(() => app.texts().includes(`fn: urls ok ${JSON.stringify(urls)}`));
   });
 });

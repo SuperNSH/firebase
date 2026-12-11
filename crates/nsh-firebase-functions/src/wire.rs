@@ -1,12 +1,16 @@
+use std::time::Duration;
+
 use serde_json::Value as JsonValue;
 
 use nsh_firebase_core::{EmulatorEndpoint, FirebaseError};
+
+use crate::serializer::{decode, encode};
 
 pub const DEFAULT_REGION: &str = "us-central1";
 
 pub const EMULATOR_PORT: u16 = 15_001;
 
-pub const NATIVE_CALL: &str = "firebase.functions.call";
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(70);
 
 pub const OK: &str = "functions/ok";
 pub const CANCELLED: &str = "functions/cancelled";
@@ -25,10 +29,13 @@ pub const UNIMPLEMENTED: &str = "functions/unimplemented";
 pub const INTERNAL: &str = "functions/internal";
 pub const UNAVAILABLE: &str = "functions/unavailable";
 pub const DATA_LOSS: &str = "functions/data-loss";
+pub const UNSUPPORTED_TYPE: &str = "functions/unsupported-type";
+pub const FAILED_TO_PARSE_WRAPPED_NUMBER: &str = "functions/failed-to-parse-wrapped-number";
 
 #[derive(Clone)]
 pub struct FunctionsConfig {
     pub region: String,
+    pub custom_domain: Option<String>,
     pub emulator: Option<EmulatorEndpoint>,
 }
 
@@ -36,32 +43,62 @@ impl Default for FunctionsConfig {
     fn default() -> Self {
         Self {
             region: DEFAULT_REGION.to_owned(),
-            emulator: Some(EmulatorEndpoint::new(EMULATOR_PORT)),
+            custom_domain: None,
+            emulator: None,
         }
     }
 }
 
-pub fn callable_url(config: &FunctionsConfig, project_id: &str, name: &str) -> String {
-    match &config.emulator {
-        Some(endpoint) => format!(
-            "{}/{project_id}/{}/{name}",
-            endpoint.base_url(),
-            config.region
-        ),
-        None => format!(
-            "https://{}-{project_id}.cloudfunctions.net/{name}",
-            config.region
-        ),
+impl FunctionsConfig {
+    pub fn region_or_custom_domain(value: &str) -> Self {
+        if value.is_empty() {
+            Self::default()
+        } else if has_scheme(value, "http://") || has_scheme(value, "https://") {
+            Self {
+                custom_domain: Some(value.trim_end_matches('/').to_owned()),
+                ..Self::default()
+            }
+        } else {
+            Self {
+                region: value.to_owned(),
+                ..Self::default()
+            }
+        }
     }
 }
 
+fn has_scheme(url: &str, scheme: &str) -> bool {
+    url.get(..scheme.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+}
+
+pub fn callable_url(config: &FunctionsConfig, project_id: &str, name: &str) -> String {
+    let region = &config.region;
+    match (&config.emulator, &config.custom_domain) {
+        (Some(endpoint), _) => format!("{}/{project_id}/{region}/{name}", endpoint.base_url()),
+        (None, Some(domain)) => format!("{domain}/{name}"),
+        (None, None) => format!("https://{region}-{project_id}.cloudfunctions.net/{name}"),
+    }
+}
+
+pub fn keeps_tokens_private(url: &str) -> bool {
+    if has_scheme(url, "https://") {
+        return true;
+    }
+    if !has_scheme(url, "http://") {
+        return false;
+    }
+    let rest = &url["http://".len()..];
+    ["localhost", "127.0.0.1", "10.0.2.2", "[::1]"]
+        .iter()
+        .any(|host| {
+            has_scheme(rest, host)
+                && matches!(rest.as_bytes().get(host.len()), None | Some(b':' | b'/'))
+        })
+}
+
 pub fn request_body(data: &JsonValue) -> String {
-    JsonValue::Object(
-        [("data".to_owned(), data.clone())]
-            .into_iter()
-            .collect::<serde_json::Map<String, JsonValue>>(),
-    )
-    .to_string()
+    serde_json::json!({ "data": encode(data) }).to_string()
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -93,6 +130,9 @@ impl FunctionsError {
 
 impl From<FirebaseError> for FunctionsError {
     fn from(error: FirebaseError) -> Self {
+        if error.code == nsh_firebase_core::error::TIMEOUT {
+            return Self::new(DEADLINE_EXCEEDED, "the function did not answer in time");
+        }
         Self {
             code: error.code,
             message: error.message,
@@ -165,6 +205,10 @@ fn client_code_for_status(status: u16) -> &'static str {
 }
 
 pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<FunctionsError> {
+    let suffix = match status {
+        0 => String::new(),
+        status => format!(" [{status}]"),
+    };
     let mut code = client_code_for_status(status);
     let mut description = code.to_owned();
     let mut details = None;
@@ -173,7 +217,7 @@ pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<Funct
             let Some(client_code) = canonical_client_code(canonical) else {
                 return Some(FunctionsError::new(
                     INTERNAL,
-                    format!("Unknown backend error status: {canonical} [{status}]"),
+                    format!("Unknown backend error status: {canonical}{suffix}"),
                 ));
             };
             code = client_code;
@@ -183,7 +227,10 @@ pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<Funct
             description = message.to_owned();
         }
         if let Some(found) = error.get("details") {
-            details = Some(Box::new(found.clone()));
+            match decode(found) {
+                Ok(found) => details = Some(Box::new(found)),
+                Err(error) => return Some(error),
+            }
         }
     }
     if code == "ok" {
@@ -192,7 +239,7 @@ pub fn error_for_response(status: u16, body: Option<&JsonValue>) -> Option<Funct
     let prefixed = format!("functions/{code}");
     Some(FunctionsError {
         code: prefixed,
-        message: format!("{description} [{status}]"),
+        message: format!("{description}{suffix}"),
         native_code: None,
         details,
     })
@@ -216,9 +263,9 @@ pub fn result_from_response(status: u16, text: &str) -> Result<JsonValue, Functi
         ));
     };
     match body.get("data") {
-        Some(data) => Ok(data.clone()),
+        Some(data) => decode(data),
         None => match body.get("result") {
-            Some(result) => Ok(result.clone()),
+            Some(result) => decode(result),
             None => Err(FunctionsError::new(
                 INTERNAL,
                 "Response is missing data field.",
@@ -234,8 +281,8 @@ mod tests {
 
     fn config(emulator: bool) -> FunctionsConfig {
         FunctionsConfig {
-            region: DEFAULT_REGION.to_owned(),
             emulator: emulator.then(|| EmulatorEndpoint::new(EMULATOR_PORT)),
+            ..FunctionsConfig::default()
         }
     }
 

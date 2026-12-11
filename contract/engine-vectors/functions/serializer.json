@@ -1,0 +1,92 @@
+{
+  "encode": [
+    {
+      "integer": "9007199254740993",
+      "wire": {
+        "@type": "type.googleapis.com/google.protobuf.Int64Value",
+        "value": "9007199254740993"
+      }
+    },
+    {
+      "integer": "-9223372036854775808",
+      "wire": {
+        "@type": "type.googleapis.com/google.protobuf.Int64Value",
+        "value": "-9223372036854775808"
+      }
+    },
+    {
+      "integer": "18446744073709551615",
+      "wire": {
+        "@type": "type.googleapis.com/google.protobuf.UInt64Value",
+        "value": "18446744073709551615"
+      }
+    }
+  ],
+  "decode": [
+    {
+      "wire": {
+        "@type": "type.googleapis.com/google.protobuf.Int64Value",
+        "value": "9223372036854775807"
+      },
+      "integer": "9223372036854775807"
+    },
+    {
+      "wire": {
+        "@type": "type.googleapis.com/google.protobuf.UInt64Value",
+        "value": "18446744073709551615"
+      },
+      "integer": "18446744073709551615"
+    },
+    {
+      "wire": {
+        "@type": "type.googleapis.com/google.protobuf.Int64Value",
+        "value": "7"
+      },
+      "integer": "7"
+    },
+    {
+      "wire": {
+        "@type": "type.googleapis.com/google.protobuf.Int64Value",
+        "value": 7
+      },
+      "integer": "7"
+    }
+  ],
+  "decodeFails": [
+    {
+      "@type": "type.googleapis.com/google.protobuf.Int64Value",
+      "value": "seven"
+    },
+    {
+      "@type": "type.googleapis.com/google.protobuf.UInt64Value"
+    },
+    {
+      "@type": "type.googleapis.com/google.protobuf.Int64Value",
+      "value": 1.5
+    }
+  ],
+  "unchanged": [
+    null,
+    true,
+    "text",
+    1.5,
+    9007199254740991,
+    [
+      1,
+      [
+        2
+      ]
+    ],
+    {
+      "a": {
+        "b": [
+          null
+        ]
+      }
+    },
+    {
+      "@type": "type.example.com/Other",
+      "value": "1"
+    }
+  ]
+}
