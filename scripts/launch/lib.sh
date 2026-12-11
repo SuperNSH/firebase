@@ -1,5 +1,5 @@
 RESULT_WAIT=90
-ALIVE=20
+ALIVE=${ALIVE:-20}
 FATAL='panicked at|uncaught exception|did not start'
 
 has_result() { cat "$@" 2> /dev/null | grep -q 'NSHFB-RESULT {'; }

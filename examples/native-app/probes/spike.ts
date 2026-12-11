@@ -10,7 +10,6 @@ const options = {
   apiKey: "AIzaSyFAKE-nsh-firebase-demo-0000000000",
   appId: `1:${SENDER}:${platform.os === "android" ? "android" : "ios"}:abc123def456`,
   projectId: PROJECT,
-  messagingSenderId: SENDER,
   storageBucket: `${PROJECT}.appspot.com`,
 };
 
@@ -30,7 +29,16 @@ export async function probe() {
     available: FirebaseNative.available(),
     capabilities: JSON.parse(FirebaseNative.capabilities()),
     beforeConfigure,
+    configureIncomplete: await ask("firebase.core.configure", {
+      options: { ...options, appId: undefined },
+    }),
     configure: await ask("firebase.core.configure", { options }),
+    configureAgain: await ask("firebase.core.configure", {
+      options: { ...options, messagingSenderId: SENDER },
+    }),
+    configureOther: await ask("firebase.core.configure", {
+      options: { ...options, projectId: "demo-other" },
+    }),
     native: await ask("firebase.core.capabilities"),
     fid: await ask("firebase.installations.getId"),
     permission: await ask("firebase.messaging.permission"),

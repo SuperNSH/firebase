@@ -237,4 +237,12 @@ mod tests {
         emit("firebase.messaging.message".into(), "{}".into());
         assert_eq!(events.next().await, None);
     }
+
+    #[tokio::test]
+    async fn a_stopped_listener_gets_no_queued_event() {
+        let mut events = subscribe();
+        emit("firebase.messaging.message".into(), "{}".into());
+        events.subscription().stop();
+        assert_eq!(events.next().await, None);
+    }
 }

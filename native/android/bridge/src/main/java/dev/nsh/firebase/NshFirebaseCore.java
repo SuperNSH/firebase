@@ -10,8 +10,6 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.Arrays;
-
 final class NshFirebaseCore {
     private NshFirebaseCore() {}
 
@@ -29,7 +27,7 @@ final class NshFirebaseCore {
         JSONObject value = new JSONObject();
         value.put("protocol", 2);
         value.put("platform", "android");
-        value.put("products", new JSONArray(Arrays.asList(NshFirebaseBridge.products().split(","))));
+        value.put("products", NshFirebaseBridge.productList());
         value.put("features", new JSONArray());
         value.put("configured", isConfigured(context));
         value.put("applicationId", context.getPackageName());

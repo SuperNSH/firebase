@@ -4,9 +4,11 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -35,6 +37,10 @@ public final class NshFirebaseBridge {
             names.append(product.getKey());
         }
         return names.toString();
+    }
+
+    static JSONArray productList() {
+        return new JSONArray(Arrays.asList(products().split(",")));
     }
 
     private static boolean isLinked(String call) {

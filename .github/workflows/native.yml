@@ -29,6 +29,43 @@ env:
   LINUX_PACKAGES: dbus dbus-user-session gnome-keyring libgtk-4-dev libwebkitgtk-6.0-dev clang llvm xvfb xauth at-spi2-core
 
 jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: stable
+      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+        with:
+          version: v2.1.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-unit
+          cache-key-prefix: kache-native-unit
+          pr-comment: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
+        with:
+          gradle-version: "9.3.1"
+      - name: The Apple archive version names its sources
+        run: diff <(scripts/native/apple-version.sh) crates/nsh-firebase-native/apple.version
+      - name: Test the launch scripts
+        if: ${{ !cancelled() }}
+        run: scripts/launch/test.sh
+      - name: Test the Android bridge library
+        if: ${{ !cancelled() }}
+        run: gradle -p native/android :bridge:testDebugUnitTest --stacktrace
+      - name: Install Linux packages
+        if: ${{ !cancelled() }}
+        run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - name: Test the crate
+        if: ${{ !cancelled() }}
+        run: cargo test -p nsh-firebase-native --no-fail-fast
+
   ios-simulator:
     runs-on: macos-latest
     timeout-minutes: 150
@@ -38,7 +75,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-          targets: aarch64-apple-ios-sim
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios
       - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.1.1
@@ -90,6 +127,20 @@ jobs:
         run: |
           scripts/launch/ios-simulator.sh "$(find "$RUNNER_TEMP/stub" -maxdepth 1 -name '*.app')" "$APP_ID" "$RUNNER_TEMP/stub.log" "$RUNNER_TEMP/stub.json"
           scripts/launch/verify.sh "$RUNNER_TEMP/stub.json" stub
+      - name: Link each product alone
+        if: ${{ !cancelled() }}
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple" NSH_FIREBASE_REQUIRE_NATIVE=1 IPHONEOS_DEPLOYMENT_TARGET=15.0
+          for product in "" analytics crashlytics messaging; do
+            echo "== $product"
+            cargo test -p nsh-firebase-native --lib --no-run --target aarch64-apple-ios-sim --no-default-features --features "$product"
+          done
+      - name: Link every product for a device
+        if: ${{ !cancelled() }}
+        run: |
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple" NSH_FIREBASE_REQUIRE_NATIVE=1 IPHONEOS_DEPLOYMENT_TARGET=15.0
+          scripts/native/build-apple.sh aarch64-apple-ios
+          cargo test -p nsh-firebase-native --lib --no-run --target aarch64-apple-ios
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
@@ -106,7 +157,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-          targets: x86_64-linux-android
+          targets: x86_64-linux-android,aarch64-linux-android
       - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
         with:
           version: v2.1.1
@@ -150,6 +201,11 @@ jobs:
         run: |
           time nsh package App.tsx --target android --abi x86_64 --out "$RUNNER_TEMP/out"
           ls -l "$RUNNER_TEMP/out"
+      - name: Package the app for a device
+        working-directory: examples/native-app
+        run: |
+          nsh package App.tsx --target android --abi arm64-v8a --out "$RUNNER_TEMP/device"
+          unzip -l "$RUNNER_TEMP"/device/*.apk | grep lib/arm64-v8a/libnsh.so
       - name: Let the emulator use KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -166,8 +222,12 @@ jobs:
           script: |
             scripts/launch/android.sh "$(find "$RUNNER_TEMP/out" -name '*.apk')" "$APP_ID" "$RUNNER_TEMP/android.log" "$RUNNER_TEMP/android.json"
             scripts/launch/android.sh "$(find "$RUNNER_TEMP/bare" -name '*.apk')" "$APP_ID" "$RUNNER_TEMP/bare.log" "$RUNNER_TEMP/bare.json"
-      - run: scripts/launch/verify.sh "$RUNNER_TEMP/android.json" native
-      - run: scripts/launch/verify.sh "$RUNNER_TEMP/bare.json" stub
+      - name: Verify the app with the SDKs
+        if: ${{ !cancelled() }}
+        run: scripts/launch/verify.sh "$RUNNER_TEMP/android.json" native
+      - name: Verify the app without the SDKs
+        if: ${{ !cancelled() }}
+        run: scripts/launch/verify.sh "$RUNNER_TEMP/bare.json" stub
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:

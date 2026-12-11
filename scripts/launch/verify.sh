@@ -13,7 +13,10 @@ case $kind in
     check "every product is linked" '.capabilities.products | sort == ["analytics", "crashlytics", "installations", "messaging"]'
     check "the SDK side reports the same products" '(.native.value.products | sort) == (.capabilities.products | sort)'
     check "a call before configure says so" '.beforeConfigure.code == "core/not-configured"'
-    check "configure succeeds" '.configure.value.configured == true'
+    check "configure without an app id is refused" '.configureIncomplete.code == "core/invalid-argument"'
+    check "configure succeeds without a sender id" '.configure.value.configured == true'
+    check "configure succeeds again for the same app" '.configureAgain.value.configured == true'
+    check "configure refuses another app" '.configureOther.code == "core/config-mismatch"'
     check "the installation id has 22 characters" '.fid.value.id | length == 22'
     check "nobody was asked about notifications" '.permission.value.permission == "default"'
     check "the app did not crash before" '.crashed.value.crashed == false'
@@ -22,7 +25,7 @@ case $kind in
   stub)
     check "no Firebase SDK is available" '.available == false'
     check "no product is listed" '.capabilities.products == []'
-    for call in beforeConfigure configure native fid permission crashed analytics; do
+    for call in beforeConfigure configureIncomplete configure configureAgain configureOther native fid permission crashed analytics; do
       check "$call is unavailable" ".$call.code == \"core/unavailable\""
     done
     ;;

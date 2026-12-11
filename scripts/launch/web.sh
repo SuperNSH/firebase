@@ -9,9 +9,9 @@ python3 -m http.server 8123 --bind 127.0.0.1 --directory "$site" > /dev/null 2>&
 server=$!
 profile=$(mktemp -d)
 google-chrome --headless=new --no-sandbox --disable-gpu --enable-unsafe-swiftshader --enable-logging=stderr \
-  --user-data-dir="$profile" --remote-debugging-port=9333 http://127.0.0.1:8123/ > "$log" 2>&1 &
+  --user-data-dir="$profile" --remote-debugging-port=9333 --remote-allow-origins='*' http://127.0.0.1:8123/ > "$log" 2>&1 &
 chrome=$!
-trap 'kill "$chrome" "$server" 2> /dev/null || true; cat "$log"' EXIT
+trap 'kill "$chrome" "$server" 2> /dev/null || true; wait; cat "$log"' EXIT
 alive() { kill -0 "$chrome" 2> /dev/null; }
 
 wait_for_result alive "$log"
