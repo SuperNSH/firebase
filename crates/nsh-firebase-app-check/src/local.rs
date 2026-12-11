@@ -37,6 +37,12 @@ pub(crate) struct Throttle {
     pub until_ms: u64,
 }
 
+pub(crate) struct Listening {
+    pub id: u64,
+    pub heard: Option<String>,
+    pub listener: Listener,
+}
+
 #[derive(Default)]
 pub(crate) struct Local {
     pub activation: Option<Activation>,
@@ -45,8 +51,8 @@ pub(crate) struct Local {
     pub refresher: Option<Spawned<()>>,
     pub failures: u32,
     pub throttle: Option<Throttle>,
-    pub announced: Option<String>,
-    pub listeners: Vec<(u64, Listener)>,
+    pub latest: Option<AppCheckToken>,
+    pub listeners: Vec<Listening>,
     pub events: Option<Subscription>,
     pub disposer: Option<Subscription>,
     next: u64,

@@ -23,7 +23,8 @@ use crate::error::{
     not_activated, provider_failure, reply_error, unavailable,
 };
 use crate::local::{
-    Activation, Choice, Flight, Local, Route, Throttle, TokenResult, forget, local, within,
+    Activation, Choice, Flight, Listening, Local, Route, Throttle, TokenResult, forget, local,
+    within,
 };
 use crate::provider::{AppCheckProvider, resolve};
 use crate::refresh::{refresh_delay, retry_delay, throttle_delay};
@@ -196,8 +197,10 @@ impl AppCheck {
             .get(&self.store_key())
             .as_deref()
             .and_then(CachedToken::decode);
-        self.local().borrow_mut().announced = cached.as_ref().map(|cached| cached.token.clone());
         *lock(&self.inner.cache) = cached;
+        let valid = self.valid_token();
+        self.local().borrow_mut().latest = valid.clone().map(AppCheckToken::from);
+        *lock(&self.inner.cache) = valid;
     }
 
     pub async fn activate(
@@ -283,7 +286,21 @@ impl AppCheck {
         self.dispose_with_app();
         let local = self.local();
         let id = local.borrow_mut().next();
-        local.borrow_mut().listeners.push((id, Rc::new(listener)));
+        local.borrow_mut().listeners.push(Listening {
+            id,
+            heard: None,
+            listener: Rc::new(listener),
+        });
+        if try_os().is_some() {
+            let client = Arc::downgrade(&self.inner);
+            Owner::detached().run(|| {
+                spawn(async move {
+                    if let Some(inner) = client.upgrade() {
+                        Self { inner }.replay(id);
+                    }
+                })
+            });
+        }
         if local.borrow().events.is_none() {
             let client = Arc::downgrade(&self.inner);
             let events = default_host().on(
@@ -298,7 +315,7 @@ impl AppCheck {
         }
         Subscription::new(move || {
             let mut state = local.borrow_mut();
-            let index = state.listeners.iter().position(|(known, _)| *known == id);
+            let index = state.listeners.iter().position(|one| one.id == id);
             let removed = index.map(|index| state.listeners.remove(index));
             let events = if state.listeners.is_empty() {
                 state.events.take()
@@ -334,6 +351,7 @@ impl AppCheck {
                 .unwrap_or_else(|| self.inner.app.automatic_data_collection_enabled());
             state.auto_refresh = Some(auto_refresh);
             state.throttle = None;
+            state.failures = 0;
             let activation = Activation {
                 generation: state.next(),
                 source,
@@ -535,7 +553,7 @@ impl AppCheck {
         if landed.is_some()
             && let Err(error) = &result
         {
-            self.tell(Err(error));
+            self.tell_failure(error);
         }
         result
     }
@@ -695,20 +713,20 @@ impl AppCheck {
     }
 
     fn next_refresh(&self, state: &Local) -> Option<u64> {
-        let cached = lock(&self.inner.cache);
-        let cached = cached.as_ref()?;
         if state.auto_refresh != Some(true) || state.activation.is_none() {
             return None;
         }
-        Some(if state.failures > 0 {
-            retry_delay(state.failures)
-        } else {
+        if state.failures > 0 {
+            return Some(retry_delay(state.failures));
+        }
+        let cached = lock(&self.inner.cache);
+        Some(cached.as_ref().map_or(0, |cached| {
             refresh_delay(
                 cached
                     .expires_at_ms
                     .saturating_sub(self.inner.clock.now_ms()),
             )
-        })
+        }))
     }
 
     async fn refresh(&self) {
@@ -718,7 +736,8 @@ impl AppCheck {
         let Ok(source) = self.source() else {
             return;
         };
-        if self.pure_token(source, true).await.is_err() && self.generation() == generation {
+        let forced = self.valid_token().is_some();
+        if self.pure_token(source, forced).await.is_err() && self.generation() == generation {
             self.local().borrow_mut().failures += 1;
             self.schedule();
         }
@@ -739,18 +758,46 @@ impl AppCheck {
     }
 
     fn announce(&self, token: &AppCheckToken) {
-        let local = self.local();
-        if local.borrow().announced.as_deref() == Some(&token.token) {
-            return;
-        }
-        local.borrow_mut().announced = Some(token.token.clone());
-        self.tell(Ok(token));
+        self.local().borrow_mut().latest = Some(token.clone());
+        self.tell(token, |_| true);
     }
 
-    fn tell(&self, news: Result<&AppCheckToken, &FirebaseError>) {
-        let listeners = self.local().borrow().listeners.clone();
-        for (_, listener) in listeners {
-            listener(news);
+    fn replay(&self, id: u64) {
+        let now = self.inner.clock.now_ms();
+        let latest = self.local().borrow().latest.clone();
+        let valid = latest.filter(|token| token.expires_at_ms.is_none_or(|expires| now < expires));
+        if let Some(token) = valid {
+            self.tell(&token, |known| known == id);
+        }
+    }
+
+    fn tell(&self, token: &AppCheckToken, chosen: impl Fn(u64) -> bool) {
+        let listeners: Vec<_> = self
+            .local()
+            .borrow_mut()
+            .listeners
+            .iter_mut()
+            .filter(|one| chosen(one.id) && one.heard.as_ref() != Some(&token.token))
+            .map(|one| {
+                one.heard = Some(token.token.clone());
+                Rc::clone(&one.listener)
+            })
+            .collect();
+        for listener in listeners {
+            listener(Ok(token));
+        }
+    }
+
+    fn tell_failure(&self, error: &FirebaseError) {
+        let listeners: Vec<_> = self
+            .local()
+            .borrow()
+            .listeners
+            .iter()
+            .map(|one| Rc::clone(&one.listener))
+            .collect();
+        for listener in listeners {
+            listener(Err(error));
         }
     }
 

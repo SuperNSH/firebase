@@ -85,12 +85,12 @@ const shared = new WeakMap<FirebaseApp, AppCheck>();
 export class AppCheck {
   readonly app: FirebaseApp;
   private readonly store: KeyValueStore;
-  private readonly listeners = new Set<AppCheckTokenObserver>();
+  private readonly heard = new Map<AppCheckTokenObserver, string | null>();
   private readonly restored: Promise<void>;
   private debugToken: string;
   private baseUrl: string;
   private cached: CachedRecord | null = null;
-  private announced: string | null = null;
+  private latest: AppCheckToken | null = null;
   private activation: Activation | null = null;
   private autoRefresh: boolean | undefined;
   private flight: Flight | null = null;
@@ -111,7 +111,8 @@ export class AppCheck {
   async restore(): Promise<void> {
     const text = await this.stored(() => this.store.get(this.storeKey()));
     this.cached = text === null ? null : decodeRecord(text);
-    this.announced = this.cached?.token ?? null;
+    if (!this.validToken()) this.cached = null;
+    this.latest ??= this.cached;
   }
 
   async activate(options: AppCheckActivation): Promise<void> {
@@ -125,6 +126,7 @@ export class AppCheck {
     this.baseUrl = options.baseUrl ?? this.baseUrl;
     this.autoRefresh = options.isTokenAutoRefreshEnabled ?? this.autoRefresh ?? this.app.automaticDataCollectionEnabled;
     this.throttle = null;
+    this.failures = 0;
     this.flight = null;
     const activation: Activation = { source, route: null };
     this.activation = activation;
@@ -170,14 +172,15 @@ export class AppCheck {
   ): () => void {
     const observer: AppCheckTokenObserver =
       typeof nextOrObserver === "function" ? { next: nextOrObserver, error } : { ...nextOrObserver };
-    this.listeners.add(observer);
+    this.heard.set(observer, null);
+    void this.restored.then(() => this.replay(observer));
     this.offDelete ??= this.app.onDelete(() => this.dispose());
     this.offEvents ??= nativeOn(TOKEN_CHANGED, ({ app, token, expiresAtMs }) => {
       if (app === this.app.name) this.announce({ token, expiresAtMs });
     });
     return () => {
-      this.listeners.delete(observer);
-      if (this.listeners.size > 0) return;
+      this.heard.delete(observer);
+      if (this.heard.size > 0) return;
       this.offEvents?.();
       this.offEvents = null;
     };
@@ -244,16 +247,18 @@ export class AppCheck {
 
   private async pureToken(source: Source, forceRefresh: boolean): Promise<AppCheckToken> {
     await this.restored;
-    if (!forceRefresh && this.cached !== null && Date.now() < this.cached.expiresAtMs) {
-      const { token, expiresAtMs } = this.cached;
-      return { token, expiresAtMs };
-    }
+    const valid = this.validToken();
+    if (!forceRefresh && valid) return { token: valid.token, expiresAtMs: valid.expiresAtMs };
     const { activation } = this;
     return this.share(forceRefresh, async () => {
       const record = await this.mint(source, false);
       if (this.activation === activation && !this.app.deleted) await this.keep(record);
       return record;
     });
+  }
+
+  private validToken(): CachedRecord | null {
+    return this.cached !== null && Date.now() < this.cached.expiresAtMs ? this.cached : null;
   }
 
   private share(forced: boolean, work: () => Promise<AppCheckToken>): Promise<AppCheckToken> {
@@ -341,10 +346,11 @@ export class AppCheck {
   private schedule(): void {
     clearTimeout(this.timer);
     const { activation, cached } = this;
-    if (!this.autoRefresh || !activation || !cached) return;
-    const delay = this.failures > 0 ? retryDelay(this.failures) : refreshDelay(cached.expiresAtMs - Date.now());
+    if (!this.autoRefresh || !activation) return;
+    const next = cached ? refreshDelay(cached.expiresAtMs - Date.now()) : 0;
+    const delay = this.failures > 0 ? retryDelay(this.failures) : next;
     this.timer = setTimeout(() => {
-      this.pureToken(activation.source, true).catch(() => {
+      this.pureToken(activation.source, this.validToken() !== null).catch(() => {
         if (this.activation !== activation) return;
         this.failures += 1;
         this.schedule();
@@ -353,13 +359,25 @@ export class AppCheck {
   }
 
   private announce(token: AppCheckToken): void {
-    if (token.token === this.announced) return;
-    this.announced = token.token;
-    this.notify((observer) => observer.next?.({ token: token.token, expiresAtMs: token.expiresAtMs }));
+    this.latest = token;
+    this.notify((observer) => this.tell(observer, token));
   }
 
-  private notify(call: (observer: AppCheckTokenObserver) => void): void {
-    for (const observer of [...this.listeners]) {
+  private replay(observer: AppCheckTokenObserver): void {
+    const { latest } = this;
+    if (!latest) return;
+    if (latest.expiresAtMs !== null && latest.expiresAtMs <= Date.now()) return;
+    this.notify((known) => this.tell(known, latest), [observer]);
+  }
+
+  private tell(observer: AppCheckTokenObserver, { token, expiresAtMs }: AppCheckToken): void {
+    if (!this.heard.has(observer) || this.heard.get(observer) === token) return;
+    this.heard.set(observer, token);
+    observer.next?.({ token, expiresAtMs });
+  }
+
+  private notify(call: (observer: AppCheckTokenObserver) => void, observers = [...this.heard.keys()]): void {
+    for (const observer of observers) {
       try {
         call(observer);
       } catch {
@@ -392,7 +410,7 @@ export class AppCheck {
 
   private dispose(): void {
     this.deactivate();
-    this.listeners.clear();
+    this.heard.clear();
     this.offEvents?.();
     this.offEvents = null;
   }

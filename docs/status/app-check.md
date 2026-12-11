@@ -18,11 +18,11 @@ A provider that could not be activated is tried again by the next token request,
 
 - Callers share one request in flight. A forced refresh never joins an ordinary one.
 - Tokens from the pure providers are cached until they expire, in memory and in the app's storage under the project and app id. A store that fails or takes more than five seconds is ignored. Native tokens are cached by the SDK.
-- With auto refresh on, a token is renewed after half its life plus five minutes and at least five minutes before it expires. A token with ten minutes or less to live is renewed at half of that. A failed refresh waits 30 seconds, then twice as long each time, up to 16 minutes. Auto refresh follows `app.automaticDataCollectionEnabled` unless the option says otherwise, and starts with the first token.
+- With auto refresh on, the first token is asked for at once, and a token is renewed after half its life plus five minutes and at least five minutes before it expires. A token with ten minutes or less to live is renewed at half of that. A failed refresh waits 30 seconds, then twice as long each time, up to 16 minutes. No refresh waits longer than a day. Auto refresh follows `app.automaticDataCollectionEnabled` unless the option says otherwise.
 - Limited-use tokens are asked for each time and never cached.
 - A refused reCAPTCHA exchange holds the next one back: a day after a 403 or 404, else one second, doubling up to four hours. Until then a request fails with `app-check/throttled`.
 - A provider, an exchange and a native call each end within 30 seconds.
-- Listeners hear a new token once, and the failure of a request. In Rust one listener gets both as a `Result`.
+- A new listener hears the token that is still valid. Listeners hear a new token once, and the failure of a request. In Rust one listener gets both as a `Result`.
 
 A client made with `new AppCheck` or `getAppCheck(app, options)` and never activated works as in 0.2.0: `getToken({ debug: true })` exchanges `options.debugToken`, anything else needs a native host or fails with `app-check/needs-attestation`. It adds no header.
 
