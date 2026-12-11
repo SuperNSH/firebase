@@ -47,10 +47,11 @@ describe("messaging", () => {
     await app.waitFor("text:sub: ok");
     await app.press("id:unsubscribe");
     await app.waitFor("text:unsub: ok");
-    expect(app.host.calls()).toEqual([
-      { name: "firebase.messaging.token", data: null },
-      { name: "firebase.messaging.permission", data: null },
-      { name: "firebase.messaging.requestPermission", data: null },
+    const CAPABILITIES = "firebase.core.capabilities";
+    expect(app.host.calls().filter(({ name }) => name !== CAPABILITIES)).toEqual([
+      { name: "firebase.messaging.token", data: {} },
+      { name: "firebase.messaging.permission", data: {} },
+      { name: "firebase.messaging.requestPermission", data: {} },
       {
         name: "firebase.messaging.show",
         data: { id: "chat:42", title: "Ada", body: "Are you coming?", silent: false },

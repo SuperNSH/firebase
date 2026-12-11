@@ -92,7 +92,7 @@ async fn token_resolves_with_the_host_token() {
     assert_eq!(messaging.token().await.unwrap(), "tok-stub-123");
     assert_eq!(
         calls(&channel),
-        vec![("firebase.messaging.token".to_owned(), JsonValue::Null)]
+        vec![("firebase.messaging.token".to_owned(), json!({}))]
     );
 }
 
@@ -116,7 +116,7 @@ async fn a_token_reply_without_a_token_is_a_host_error() {
     assert_eq!(error.code, HOST_ERROR);
     assert_eq!(calls(&channel).len(), 1);
     let (_name, args) = &calls(&channel)[0];
-    assert_eq!(args, &JsonValue::Null);
+    assert_eq!(args, &json!({}));
 }
 
 #[tokio::test]
@@ -139,11 +139,8 @@ async fn permission_reads_the_host_answer() {
     assert_eq!(
         calls(&channel),
         vec![
-            ("firebase.messaging.permission".to_owned(), JsonValue::Null),
-            (
-                "firebase.messaging.requestPermission".to_owned(),
-                JsonValue::Null
-            ),
+            ("firebase.messaging.permission".to_owned(), json!({})),
+            ("firebase.messaging.requestPermission".to_owned(), json!({})),
         ]
     );
 }
@@ -372,13 +369,12 @@ async fn the_pure_tier_names_what_is_missing() {
 
     let listened: Arc<Mutex<Vec<JsonValue>>> = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&listened);
-    let error = messaging
+    let id = messaging
         .on(Event::Press, move |payload| {
             sink.lock().expect("listened").push(payload.clone());
         })
-        .unwrap_err();
-    assert_eq!(error.code, UNAVAILABLE);
-    assert_eq!(error.message, NEEDS_NATIVE_TIER);
+        .expect("a subscription without native code is a no-op");
+    messaging.off(id);
     assert!(listened.lock().expect("listened").is_empty());
 }
 

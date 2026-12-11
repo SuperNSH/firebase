@@ -1,39 +1,126 @@
-import { CODES, FirebaseError, getApp } from "../core";
-import type { FirebaseApp } from "../core";
+import {
+  CODES,
+  FirebaseError,
+  getApp,
+  knownCapabilities,
+  nativeCall,
+  WIRE_CODES,
+  type FirebaseApp,
+  type WireCalls,
+} from "../core";
 
-async function unavailable(): Promise<never> {
-  throw new FirebaseError(
-    CODES.unavailable,
-    "Firebase Phone Number Verification is not implemented in nsh-firebase yet",
-    "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
-  );
+const codes = WIRE_CODES.phoneNumberVerification;
+
+export const PnvErrorCode = {
+  CARRIER_NOT_SUPPORTED: codes.carrierNotSupported,
+  INVALID_DIGITAL_CREDENTIAL_RESPONSE: codes.invalidDigitalCredentialResponse,
+  INTEGRITY_CHECK_FAILED: codes.integrityCheckFailed,
+  PREFLIGHT_CHECK_FAILED: codes.preflightCheckFailed,
+  UNSUPPORTED_OPERATION: codes.unsupportedOperation,
+  CREDENTIAL_MANAGER_ERROR: codes.credentialManagerError,
+  INVALID_TEST_NUMBER_ID: codes.invalidTestNumberId,
+  TEST_SESSION_ALREADY_ENABLED: codes.testSessionAlreadyEnabled,
+  ACTIVITY_CONTEXT_REQUIRED: codes.activityContextRequired,
+  UNKNOWN: codes.unknown,
+} as const;
+
+export type PnvErrorCode = (typeof PnvErrorCode)[keyof typeof PnvErrorCode];
+
+export type VerificationSupportStatus =
+  | "CAPABILITY_STATUS_UNSPECIFIED"
+  | "CAPABLE"
+  | "INCAPABLE_DUE_TO_CARRIER_UNSUPPORTED"
+  | "INCAPABLE_DUE_TO_ANDROID_VERSION"
+  | "INCAPABLE_DUE_TO_SIM_STATE";
+
+export interface VerificationSupportResult {
+  isSupported: boolean;
+  simSlot: number;
+  carrierId: string;
+  reason: VerificationSupportStatus;
+}
+
+type WireNumber = WireCalls["firebase.phoneNumberVerification.verifiedNumber"]["reply"];
+type EpochMilliseconds = number;
+
+export interface VerifiedPhoneNumberTokenResult {
+  phoneNumber: string;
+  token: string;
+  expirationTimestamp: EpochMilliseconds;
+  issuedAtTimestamp: EpochMilliseconds;
+  nonce: string | null;
+  claims: Record<string, unknown> | null;
+}
+
+function verified(reply: WireNumber): VerifiedPhoneNumberTokenResult {
+  return {
+    ...reply,
+    nonce: reply.nonce ?? null,
+    claims: (reply.claims ?? null) as Record<string, unknown> | null,
+  };
+}
+
+function checkText(method: string, value: string): void {
+  if (typeof value !== "string" || value === "") {
+    throw new FirebaseError(CODES.invalidArgument, `phoneNumberVerification.${method} needs a non-empty string`);
+  }
+}
+
+export async function getVerificationSupportInfo(simSlot?: number): Promise<VerificationSupportResult[]> {
+  if (simSlot !== undefined && (!Number.isInteger(simSlot) || simSlot < 0)) {
+    throw new FirebaseError(CODES.invalidArgument, "a SIM slot is a non-negative integer");
+  }
+  const args = simSlot === undefined ? {} : { simSlot };
+  const { results } = await nativeCall("firebase.phoneNumberVerification.supportInfo", args);
+  return results as VerificationSupportResult[];
+}
+
+export async function getVerifiedPhoneNumber(): Promise<VerifiedPhoneNumberTokenResult> {
+  return verified(await nativeCall("firebase.phoneNumberVerification.verifiedNumber", {}));
+}
+
+export async function enableTestSession(token: string): Promise<void> {
+  checkText("enableTestSession", token);
+  await nativeCall("firebase.phoneNumberVerification.enableTestSession", { token });
+}
+
+export async function getDigitalCredentialPayload(nonce: string): Promise<string> {
+  checkText("getDigitalCredentialPayload", nonce);
+  return (await nativeCall("firebase.phoneNumberVerification.digitalCredentialPayload", { nonce })).payload;
+}
+
+export async function exchangeCredentialResponseForPhoneNumber(
+  response: string,
+): Promise<VerifiedPhoneNumberTokenResult> {
+  checkText("exchangeCredentialResponseForPhoneNumber", response);
+  return verified(await nativeCall("firebase.phoneNumberVerification.exchangeCredential", { response }));
 }
 
 export class PhoneNumberVerification {
   constructor(readonly app: FirebaseApp) {}
 
   isSupported(): boolean {
-    return false;
+    return knownCapabilities()?.products.includes("phoneNumberVerification") ?? false;
   }
 
-  supportInfo(_simSlot?: number): Promise<never> {
-    return unavailable();
+  supportInfo(simSlot?: number): Promise<VerificationSupportResult[]> {
+    return getVerificationSupportInfo(simSlot);
   }
 
-  verifiedNumber(): Promise<never> {
-    return unavailable();
+  verifiedNumber(): Promise<VerifiedPhoneNumberTokenResult> {
+    return getVerifiedPhoneNumber();
   }
 
-  enableTestSession(_token: string): Promise<never> {
-    return unavailable();
+  enableTestSession(token: string): Promise<void> {
+    return enableTestSession(token);
   }
 
-  digitalCredentialPayload(_nonce: string): Promise<never> {
-    return unavailable();
+  digitalCredentialPayload(nonce: string): Promise<string> {
+    return getDigitalCredentialPayload(nonce);
   }
 
-  exchangeCredential(_response: string): Promise<never> {
-    return unavailable();
+  exchangeCredential(response: string): Promise<VerifiedPhoneNumberTokenResult> {
+    return exchangeCredentialResponseForPhoneNumber(response);
   }
 }
 
