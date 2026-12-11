@@ -9,12 +9,12 @@ export const FilePath = {
 } as const;
 
 export async function isRunningInTestLab(): Promise<boolean> {
-  if (platform.os !== "android") return false;
+  if (platform.os !== "android") return true;
   return (await nativeCall("firebase.core.isRunningInTestLab", {})).value;
 }
 
 export function playServicesAvailability(): Promise<PlayServicesAvailability> {
-  return nativeCall("firebase.core.playServices", {});
+  return nativeCall("firebase.core.makePlayServicesAvailable", {});
 }
 
 export function makePlayServicesAvailable(): Promise<PlayServicesAvailability> {

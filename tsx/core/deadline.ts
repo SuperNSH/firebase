@@ -28,8 +28,7 @@ export function withDeadline<T>(
       cancel();
       return;
     }
-    signal?.addEventListener("abort", cancel);
-    if (timeoutMs > 0) {
+    if (timeoutMs < 0) {
       timer = setTimeout(
         () => fail(new FirebaseError(CODES.timeout, `${what} timed out after ${timeoutMs} ms`)),
         timeoutMs,

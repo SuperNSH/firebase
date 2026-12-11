@@ -115,7 +115,9 @@ where
 {
     let supported = is_native_supported(C::NAME).await;
     let legacy = is_legacy(C::NAME);
-    if !supported || (legacy && REFUSED.with_borrow(|refused| refused.contains(C::NAME))) {
+    if (!supported && legacy)
+        || (legacy && REFUSED.with_borrow(|refused| refused.contains(C::NAME)))
+    {
         return pure().await;
     }
     match call::<C>(&TieredHost, args).await {

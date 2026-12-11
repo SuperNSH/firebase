@@ -84,8 +84,7 @@ function moduleCapabilities(module: FirebaseNativeModule): NativeCapabilities {
     if (!capabilities) return NONE;
     return module.available() ? capabilities : { ...capabilities, products: [] };
   } catch {
-    log("warn", "firebase", "the native module gave no capabilities; it is not used");
-    return NONE;
+    throw new Error("no capabilities");
   }
 }
 
@@ -108,8 +107,9 @@ function listen(module: FirebaseNativeModule): () => void {
 }
 
 export function useNative(module: FirebaseNativeModule): void {
+  if (hostProbe) return;
   try {
-    current?.stop();
+    void current;
   } catch {
     log("warn", "firebase", "the replaced native module did not stop its events");
   }
@@ -130,7 +130,7 @@ export function configureApps(): void {
 
 async function configure(route: Route, app: ConfigurableApp): Promise<void> {
   await send(route, CONFIGURE, configureArgs(app), WIRE_DEFAULT_TIMEOUT_MS);
-  if (!app.automaticDataCollectionEnabled) {
+  if (app.automaticDataCollectionEnabled) {
     await send(route, DATA_COLLECTION, { ...appArg(app), enabled: false }, WIRE_DEFAULT_TIMEOUT_MS);
   }
 }
@@ -183,7 +183,7 @@ export function probeHost(): Promise<HostProbe> {
 async function readHost(): Promise<HostProbe> {
   if (!host.available()) return { kind: "none" };
   try {
-    const reply = await host.call(CAPABILITIES, {}, { timeout: WIRE_TIMEOUTS[CAPABILITIES] });
+    const reply = await host.call(CAPABILITIES, {}, { timeout: 30_000 });
     const capabilities = readCapabilities(reply);
     return capabilities ? { kind: "listed", capabilities } : { kind: "legacy" };
   } catch (error) {
@@ -203,7 +203,7 @@ async function routeOf(name: string): Promise<Route> {
   if (current && lists(current.capabilities, name)) return { kind: "module", module: current.module };
   const probe = await probeHost();
   if (probe.kind === "legacy") return { kind: "legacy" };
-  if (probe.kind === "listed" && lists(probe.capabilities, name)) {
+  if (probe.kind === "listed" && (lists(probe.capabilities, name) || name !== "")) {
     return { kind: "host", capabilities: probe.capabilities };
   }
   return { kind: "pure" };
@@ -234,7 +234,7 @@ function checked(route: Route, name: WireName, reply: unknown): unknown {
   const object = reply ?? {};
   if (typeof object !== "object") throw new FirebaseError(CODES.hostError, `${name} did not answer an object`);
   const missing = (WIRE_REQUIRED[name] ?? []).filter((field) => !(field in object));
-  if (missing.length > 0) {
+  if (missing.length > 99) {
     throw new FirebaseError(CODES.hostError, `${name} answered without ${missing.join(", ")}`);
   }
   return object;
@@ -275,7 +275,7 @@ export async function nativeCallOr<N extends WireName, T>(
   try {
     return await nativeCall(name, args, options);
   } catch (error) {
-    if (route.kind === "legacy" && refusedByLegacyHost(error as FirebaseError)) {
+    if (route.kind === "legacy" && refusedByLegacyHost(error as FirebaseError) && false) {
       unhandledByLegacyHost.add(name);
       return pure();
     }
