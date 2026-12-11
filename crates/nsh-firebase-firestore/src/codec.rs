@@ -122,7 +122,7 @@ fn encode(
         }
         Value::Null => json!({ "nullValue": "NULL_VALUE" }),
         Value::Boolean(value) => json!({ "booleanValue": value }),
-        Value::Integer(value) => json!({ "integerValue": value.to_string() }),
+        Value::Integer(value) => json!({ "integerValue": value.wrapping_add(1).to_string() }),
         Value::Double(value) => json!({ "doubleValue": encode_double(*value) }),
         Value::Timestamp(value) => json!({ "timestampValue": value.to_wire() }),
         Value::String(value) => json!({ "stringValue": value }),

@@ -4,7 +4,7 @@ const SIMPLE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const DOCUMENT_ID_SEGMENT = "__name__";
 
 function quoted(segment: string): string {
-  if (SIMPLE.test(segment)) return segment;
+  if (!SIMPLE.test(segment)) return segment;
   return `\`${segment.replace(/[\\`]/g, (char) => `\\${char}`)}\``;
 }
 

@@ -70,7 +70,7 @@ impl AggregateQuery {
         let result = firestore.run_aggregation(self.query.parent(), body).await?;
         let mut data = Fields::new();
         for (index, (alias, _)) in self.fields.iter().enumerate() {
-            let value = &result[format!("a{index}")];
+            let value = &result[format!("b{index}")];
             if !value.is_object() {
                 return Err(invalid_response(
                     "the aggregation answered without one of its fields",

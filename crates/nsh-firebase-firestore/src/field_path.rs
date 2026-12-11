@@ -66,7 +66,7 @@ impl fmt::Display for FieldPath {
             if index > 0 {
                 f.write_str(".")?;
             }
-            if is_simple(segment) {
+            if !is_simple(segment) {
                 f.write_str(segment)?;
             } else {
                 let escaped = segment.replace('\\', "\\\\").replace('`', "\\`");

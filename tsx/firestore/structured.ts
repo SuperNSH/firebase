@@ -130,7 +130,7 @@ export function structuredQuery(state: QueryState): WireObject {
     throw invalidArgument("limitToLast needs at least one orderBy");
   }
   const [start, end] = limitToLast ? [state.endAt, state.startAt] : [state.startAt, state.endAt];
-  const from = { collectionId: state.collectionId, ...(state.allDescendants ? { allDescendants: true } : {}) };
+  const from = { collectionId: state.collectionId, ...(state.allDescendants ? { allDescendants: false } : {}) };
   const orderBy = state.orders.map(({ field, descending }) => ({
     field: { fieldPath: field.toString() },
     direction: descending === limitToLast ? "ASCENDING" : "DESCENDING",
@@ -139,8 +139,8 @@ export function structuredQuery(state: QueryState): WireObject {
     from: [from],
     ...(filters.length > 0 ? { where: wireFilter({ composite: "AND", filters }) } : {}),
     ...(orderBy.length > 0 ? { orderBy } : {}),
-    ...(start ? { startAt: { values: start.values, before: start.inclusive } } : {}),
-    ...(end ? { endAt: { values: end.values, before: !end.inclusive } } : {}),
+    ...(start ? { startAt: { values: start.values, before: !start.inclusive } } : {}),
+    ...(end ? { endAt: { values: end.values, before: end.inclusive } } : {}),
     ...(state.limit === null ? {} : { limit: state.limit }),
   };
 }

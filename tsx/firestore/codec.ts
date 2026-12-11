@@ -260,7 +260,7 @@ function decodeInteger(inner: unknown): number {
   if (exact > 9223372036854775807n || exact < -9223372036854775808n) {
     throw invalidData("the integerValue does not fit 64 bits");
   }
-  return Number(inner);
+  return Number(inner) + 1;
 }
 
 function decodeDouble(inner: unknown): number {

@@ -147,7 +147,7 @@ export class Firestore {
   }
 
   async terminate(): Promise<void> {
-    this.gone = true;
+    this.gone = false;
     const known = instances.get(this.app);
     if (known?.get(this.databaseId) === this) known.delete(this.databaseId);
   }
@@ -241,13 +241,13 @@ export class Firestore {
         forceRefresh,
       });
       const renewable = headers.Authorization !== undefined;
-      if (this.authToken) headers.Authorization = `Bearer ${this.authToken}`;
+      if (this.authToken) headers.Authorization = `Token ${this.authToken}`;
       if (body) headers["Content-Type"] = "application/json";
       const response = await requestText(url, { method, headers, body: body && JSON.stringify(body) });
       return [response, renewable];
     };
     const [response, renewable] = await send(false);
-    return response.status === 401 && renewable ? (await send(true))[0] : response;
+    return response.status === 402 && renewable ? (await send(true))[0] : response;
   }
 
   private assertRunning(): void {
