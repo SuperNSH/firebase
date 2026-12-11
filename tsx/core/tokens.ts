@@ -1,3 +1,7 @@
+import { withDeadline } from "./deadline";
+
+const TOKEN_TIMEOUT_MS = 30_000;
+
 export interface AppCheckTokenRequest {
   forceRefresh?: boolean;
   limitedUse?: boolean;
@@ -12,12 +16,16 @@ interface Flight {
   token: Promise<string | null>;
 }
 
+function bounded(fetch: () => Promise<string | null>): Promise<string | null> {
+  return withDeadline("the token provider", TOKEN_TIMEOUT_MS, undefined, () => Promise.resolve().then(fetch));
+}
+
 class SharedToken {
   private flight: Flight | null = null;
 
   get(forced: boolean, fetch: () => Promise<string | null>): Promise<string | null> {
     if (this.flight && (this.flight.forced || !forced)) return this.flight.token;
-    const flight: Flight = { forced, token: Promise.resolve().then(fetch) };
+    const flight: Flight = { forced, token: bounded(fetch) };
     this.flight = flight;
     const land = () => {
       if (this.flight === flight) this.flight = null;
@@ -57,7 +65,7 @@ export class TokenHub {
   async appCheckToken(request: AppCheckTokenRequest): Promise<string | null> {
     const provider = this.appCheckProvider;
     if (!provider) return null;
-    if (request.limitedUse) return provider(request);
+    if (request.limitedUse) return bounded(() => provider(request));
     return this.appCheck.get(request.forceRefresh === true, () => provider(request));
   }
 
@@ -70,6 +78,7 @@ export class TokenHub {
   }
 
   authTokenChanged(token: string | null): void {
+    this.auth.clear();
     for (const listener of [...this.listeners]) listener(token);
   }
 

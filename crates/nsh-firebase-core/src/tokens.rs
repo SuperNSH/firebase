@@ -1,11 +1,14 @@
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::Duration,
 };
 
 use futures_util::future::{FutureExt, LocalBoxFuture, Shared};
 
-use crate::{error::FirebaseError, subscription::Subscription};
+use crate::{error::FirebaseError, subscription::Subscription, wire::within};
+
+const TOKEN_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub type TokenResult = Result<Option<String>, FirebaseError>;
 pub type TokenFuture = LocalBoxFuture<'static, TokenResult>;
@@ -27,6 +30,10 @@ struct Flight {
     token: Shared<TokenFuture>,
 }
 
+fn bounded(token: TokenFuture) -> TokenFuture {
+    within("the token provider", TOKEN_TIMEOUT, token).boxed_local()
+}
+
 #[derive(Default)]
 struct SharedToken {
     flight: RefCell<Option<Flight>>,
@@ -46,7 +53,7 @@ impl SharedToken {
             let flight = Flight {
                 id,
                 forced,
-                token: fetch().shared(),
+                token: bounded(fetch()).shared(),
             };
             self.flight.replace(Some(flight.clone()));
             flight
@@ -99,7 +106,7 @@ impl TokenHub {
         let provider = self.app_check_provider.borrow().clone();
         match provider {
             None => Ok(None),
-            Some(provider) if request.limited_use => provider(request).await,
+            Some(provider) if request.limited_use => bounded(provider(request)).await,
             Some(provider) => {
                 self.app_check
                     .get(request.force_refresh, move || provider(request))
@@ -124,6 +131,7 @@ impl TokenHub {
     }
 
     pub(crate) fn auth_token_changed(&self, token: Option<&str>) {
+        self.auth.clear();
         let listeners = self.listeners.borrow().clone();
         for (_, listener) in listeners {
             listener(token);
