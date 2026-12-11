@@ -6,37 +6,136 @@ use std::{
 
 const SDK_VERSION: &str = include_str!("apple.version");
 
-const PRODUCTS: &[(&str, &[&str])] = &[
-    (
-        "CARGO_FEATURE_ANALYTICS",
-        &[
-            "NshFirebaseAnalytics",
+struct Product {
+    feature: &'static str,
+    cfg: &'static str,
+    archive: &'static str,
+    modules: &'static [&'static str],
+    frameworks: &'static [&'static str],
+}
+
+const PRODUCTS: &[Product] = &[
+    Product {
+        feature: "ANALYTICS",
+        cfg: "nshfb_analytics",
+        archive: "NshFirebaseAnalytics",
+        modules: &[
             "FirebaseAnalytics",
             "FirebaseAnalyticsTarget",
             "FirebaseAnalyticsWrapper",
-            "GoogleAppMeasurement",
-            "GoogleAppMeasurementTarget",
-            "GoogleAppMeasurementIdentitySupport",
             "GoogleAdsOnDeviceConversion",
             "GoogleAdsOnDeviceConversionTarget",
+            "GoogleAppMeasurement",
+            "GoogleAppMeasurementIdentitySupport",
+            "GoogleAppMeasurementTarget",
         ],
-    ),
-    (
-        "CARGO_FEATURE_CRASHLYTICS",
-        &[
-            "NshFirebaseCrashlytics",
+        frameworks: &[],
+    },
+    Product {
+        feature: "APP_CHECK",
+        cfg: "nshfb_app_check",
+        archive: "NshFirebaseAppCheck",
+        modules: &["AppCheckCore", "FirebaseAppCheck"],
+        frameworks: &["DeviceCheck"],
+    },
+    Product {
+        feature: "APP_DISTRIBUTION",
+        cfg: "nshfb_app_distribution",
+        archive: "NshFirebaseAppDistribution",
+        modules: &["FirebaseAppDistribution", "FirebaseAppDistributionTarget"],
+        frameworks: &["AuthenticationServices", "SafariServices"],
+    },
+    Product {
+        feature: "AUTH_UI",
+        cfg: "nshfb_auth_ui",
+        archive: "NshFirebaseAuthUi",
+        modules: &[],
+        frameworks: &["AuthenticationServices", "GameKit"],
+    },
+    Product {
+        feature: "CRASHLYTICS",
+        cfg: "nshfb_crashlytics",
+        archive: "NshFirebaseCrashlytics",
+        modules: &[
             "FirebaseCrashlytics",
             "FirebaseCrashlyticsSwift",
             "FirebaseRemoteConfigInterop",
             "FirebaseSessions",
             "FirebaseSessionsObjC",
         ],
-    ),
-    (
-        "CARGO_FEATURE_MESSAGING",
-        &["NshFirebaseMessaging", "FirebaseMessaging"],
-    ),
+        frameworks: &[],
+    },
+    Product {
+        feature: "IN_APP_MESSAGING",
+        cfg: "nshfb_in_app_messaging",
+        archive: "NshFirebaseInAppMessaging",
+        modules: &[
+            "FirebaseABTesting",
+            "FirebaseInAppMessaging",
+            "FirebaseInAppMessagingInternal",
+            "FirebaseInAppMessagingTarget",
+            "FirebaseInAppMessaging_iOS",
+        ],
+        frameworks: &[],
+    },
+    Product {
+        feature: "MESSAGING",
+        cfg: "nshfb_messaging",
+        archive: "NshFirebaseMessaging",
+        modules: &["FirebaseMessaging"],
+        frameworks: &[],
+    },
+    Product {
+        feature: "PERF",
+        cfg: "nshfb_perf",
+        archive: "NshFirebasePerf",
+        modules: &[
+            "FirebaseABTesting",
+            "FirebasePerformance",
+            "FirebasePerformanceTarget",
+            "FirebaseRemoteConfigInternal",
+            "FirebaseRemoteConfigInterop",
+            "FirebaseSessions",
+            "FirebaseSessionsObjC",
+        ],
+        frameworks: &["QuartzCore"],
+    },
+    Product {
+        feature: "PHONE_AUTH",
+        cfg: "nshfb_phone_auth",
+        archive: "NshFirebasePhoneAuth",
+        modules: &[
+            "FirebaseAuth",
+            "FirebaseAuthInternal",
+            "GTMSessionFetcherCore",
+            "RecaptchaInterop",
+        ],
+        frameworks: &["AuthenticationServices", "SafariServices", "WebKit"],
+    },
+    Product {
+        feature: "REMOTE_CONFIG",
+        cfg: "nshfb_remote_config",
+        archive: "NshFirebaseRemoteConfig",
+        modules: &[
+            "FirebaseABTesting",
+            "FirebaseRemoteConfig",
+            "FirebaseRemoteConfigInternal",
+            "FirebaseRemoteConfigInterop",
+            "FirebaseSharedSwift",
+        ],
+        frameworks: &[],
+    },
 ];
+
+impl Product {
+    fn is_wanted(&self) -> bool {
+        has_feature(self.feature)
+    }
+
+    fn owns(&self, module: &str) -> bool {
+        self.archive == module || self.modules.contains(&module)
+    }
+}
 
 const FRAMEWORKS: &[&str] = &[
     "CFNetwork",
@@ -52,10 +151,25 @@ const FRAMEWORKS: &[&str] = &[
 
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(nshfb_apple)");
+    println!("cargo:rustc-check-cfg=cfg(nshfb_session)");
+    println!("cargo:rustc-check-cfg=cfg(nshfb_secure)");
+    for product in PRODUCTS {
+        println!("cargo:rustc-check-cfg=cfg({})", product.cfg);
+    }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=apple.version");
     println!("cargo:rerun-if-env-changed=NSH_FIREBASE_APPLE_DIR");
     println!("cargo:rerun-if-env-changed=NSH_FIREBASE_REQUIRE_NATIVE");
+    if variable("CARGO_CFG_TARGET_ARCH") != "wasm32" {
+        for (feature, cfg) in [
+            ("AUTH_SESSION", "nshfb_session"),
+            ("SECURE_STORE", "nshfb_secure"),
+        ] {
+            if has_feature(feature) {
+                println!("cargo:rustc-cfg={cfg}");
+            }
+        }
+    }
     if variable("CARGO_CFG_TARGET_OS") != "ios" || variable("CARGO_CFG_TARGET_ABI") == "macabi" {
         return;
     }
@@ -68,6 +182,10 @@ fn main() {
         Some(dir) => link(&dir, &target),
         None => missing(&target),
     }
+}
+
+fn has_feature(name: &str) -> bool {
+    env::var_os(format!("CARGO_FEATURE_{name}")).is_some()
 }
 
 fn variable(name: &str) -> String {
@@ -87,7 +205,7 @@ fn archives_dir() -> Option<PathBuf> {
 
 fn missing(target: &str) {
     let message = format!(
-        "no Firebase archives for {target}: run scripts/native/build-apple.sh {target}, or set NSH_FIREBASE_APPLE_DIR"
+        "no Firebase archives for {target}: run nsh-firebase setup --target {target}, or set NSH_FIREBASE_APPLE_DIR"
     );
     if variable("NSH_FIREBASE_REQUIRE_NATIVE") == "1" {
         println!("cargo::error={message}");
@@ -96,17 +214,32 @@ fn missing(target: &str) {
     }
 }
 
-fn link(dir: &Path, target: &str) {
-    let left_out: Vec<&str> = PRODUCTS
+fn is_left_out(module: &str) -> bool {
+    let mut owners = PRODUCTS
         .iter()
-        .filter(|(feature, _)| env::var_os(feature).is_none())
-        .flat_map(|(_, modules)| modules.iter().copied())
-        .collect();
+        .filter(|product| product.owns(module))
+        .peekable();
+    owners.peek().is_some() && !owners.any(Product::is_wanted)
+}
+
+fn link(dir: &Path, target: &str) {
     println!("cargo:rustc-cfg=nshfb_apple");
     println!("cargo:rustc-link-search=native={}", dir.display());
-    for module in modules_in(dir) {
-        if !left_out.contains(&module.as_str()) {
-            println!("cargo:rustc-link-lib=static:+whole-archive,-bundle={module}");
+    let modules = modules_in(dir);
+    for module in modules.iter().filter(|module| !is_left_out(module)) {
+        println!("cargo:rustc-link-lib=static:+whole-archive,-bundle={module}");
+    }
+    for product in PRODUCTS.iter().filter(|product| product.is_wanted()) {
+        if !modules.iter().any(|module| module == product.archive) {
+            println!(
+                "cargo:warning=the Firebase archives hold no {}",
+                product.archive
+            );
+            continue;
+        }
+        println!("cargo:rustc-cfg={}", product.cfg);
+        for framework in product.frameworks {
+            println!("cargo:rustc-link-lib=framework={framework}");
         }
     }
     for framework in FRAMEWORKS {
