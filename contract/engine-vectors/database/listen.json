@@ -25,7 +25,7 @@
     {"listen":{"id":"r","path":"/a","type":"child_removed"}},
     {"events":[]},
     {"receive":{"t":"d","d":{"a":"d","b":{"p":"a/x","d":null}}}},
-    {"events":["l value null {\"9\":3,\"10\":2} null","r child_removed x 1 null","v value null null null"]}
+    {"events":["r child_removed x 1 null","l value null {\"9\":3,\"10\":2} null","v value null null null"]}
   ]},
   {"name": "a child that changes its place moves", "steps": [
     {"listen":{"id":"m","path":"/a","type":"child_moved","query":{"orderBy":"n"}}},

@@ -81,7 +81,8 @@ export class Database {
 
   setAuthToken(token: string | null): void {
     this.authToken = token;
-    this.connection?.tokenChanged(token);
+    if (token !== null) this.connection?.tokenChanged(token);
+    else void this.app.authToken().then((own) => this.connection?.tokenChanged(own)).catch(() => {});
   }
 
   auth(): string | null {

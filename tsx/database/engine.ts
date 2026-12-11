@@ -11,6 +11,7 @@ import {
   type QueryParams,
   select,
   sortedEntries,
+  wireId,
   wireQuery,
 } from "./query";
 
@@ -527,7 +528,7 @@ export class SyncEngine {
       }
       case "c": {
         const wires = Array.isArray(body.q) ? body.q : isObject(body.q) ? [body.q] : [];
-        const ids = wires.length > 0 ? wires.map((wire) => JSON.stringify(wire)) : ["default"];
+        const ids = wires.length > 0 ? wires.map((wire) => wireId(wire as { [key: string]: Json })) : ["default"];
         for (const id of ids) this.revoke(targetKey(path, id), statusError("permission_denied"));
         break;
       }

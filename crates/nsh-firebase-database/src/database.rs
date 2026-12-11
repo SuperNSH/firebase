@@ -1,22 +1,34 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use nsh_core::element::HttpResponse;
 use nsh_core::platform::HttpRequest;
-use nsh_core::prelude::{cleanup, signal};
+use nsh_core::prelude::{cleanup, signal, try_os};
 use nsh_core::time::unix_ms;
 use nsh_firebase_core::{
-    FirebaseApp, FirebaseError,
-    error::{ACCESS_DENIED, INVALID_ARGUMENT, NETWORK},
+    AppCheckTokenRequest, EmulatedService, EmulatorEndpoint, FirebaseApp, FirebaseError,
+    FirebaseService,
+    error::{ACCESS_DENIED, APP_DELETED, INVALID_ARGUMENT, NETWORK, UNAVAILABLE},
+    get_app, lock,
+    stream::{PlatformTransport, StreamTransport as SocketTransport},
     transport::send,
 };
 use serde_json::Value as JsonValue;
 
+use crate::endpoint::Endpoint;
+use crate::engine::status_error;
+use crate::link::Link;
 use crate::listener::{
-    EngineReconnect, ListenHandle, ListenSignals, Listener, ReconnectClock, ReconnectPolicy,
-    StreamTransport, start_listen,
+    EngineReconnect, ListenHandle, ListenSignals, Listener, ReconnectClock, StreamTransport,
 };
+use crate::live::start_subscriber;
+use crate::node::{Node, Path, join_path, parse_path};
 use crate::push::push_id;
-use crate::query::{Order, QueryParams, sort_children};
+use crate::query::{QueryParams, encode_component, sort_children};
+use crate::stream::HttpStreams;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TransactionResult {
@@ -25,11 +37,21 @@ pub struct TransactionResult {
 }
 
 const MAX_TRANSACTION_ATTEMPTS: u32 = 25;
+const STALE: &str = "database/data-stale";
+
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+
+thread_local! {
+    static LINKS: RefCell<HashMap<u64, Rc<Link>>> = RefCell::default();
+}
 
 pub struct Database {
-    base_url: String,
-    auth_token: Mutex<Option<String>>,
+    id: u64,
+    app: Arc<FirebaseApp>,
+    endpoint: Mutex<Endpoint>,
+    auth_token: Arc<Mutex<Option<String>>>,
     transport: Arc<dyn StreamTransport>,
+    sockets: Arc<dyn SocketTransport>,
 }
 
 impl Database {
@@ -37,118 +59,263 @@ impl Database {
         app: &FirebaseApp,
         transport: Arc<dyn StreamTransport>,
     ) -> Result<Arc<Self>, FirebaseError> {
-        let base_url = app.options.database_base_url().ok_or_else(|| {
-            FirebaseError::new(
-                INVALID_ARGUMENT,
-                "the app has no databaseUrl and no database emulator",
-            )
-        })?;
-        Ok(Arc::new(Self {
-            base_url,
-            auth_token: Mutex::new(None),
+        let app = get_app(&app.name)?;
+        Ok(Self::build(
+            app,
+            None,
             transport,
-        }))
+            Arc::new(PlatformTransport),
+        ))
+    }
+
+    pub fn with_sockets(
+        app: &Arc<FirebaseApp>,
+        url: Option<&str>,
+        sockets: Arc<dyn SocketTransport>,
+    ) -> Arc<Self> {
+        Self::build(Arc::clone(app), url, Arc::new(HttpStreams), sockets)
+    }
+
+    fn build(
+        app: Arc<FirebaseApp>,
+        url: Option<&str>,
+        transport: Arc<dyn StreamTransport>,
+        sockets: Arc<dyn SocketTransport>,
+    ) -> Arc<Self> {
+        let base = url.map_or_else(|| service_url(&app), str::to_owned);
+        let own = url
+            .map(str::to_owned)
+            .or_else(|| app.options.database_url.clone())
+            .unwrap_or_else(|| {
+                format!(
+                    "https://{}-default-rtdb.firebaseio.com",
+                    app.options.project_id
+                )
+            });
+        let mut endpoint = Endpoint::parse(&base);
+        if endpoint.namespace.is_none() {
+            endpoint.namespace = Endpoint::parse(&own).namespace;
+        }
+        Arc::new(Self {
+            id: NEXT_ID.fetch_add(1, Ordering::Relaxed),
+            app,
+            endpoint: Mutex::new(endpoint),
+            auth_token: Arc::default(),
+            transport,
+            sockets,
+        })
+    }
+
+    pub fn app(&self) -> &Arc<FirebaseApp> {
+        &self.app
+    }
+
+    pub fn base_url(&self) -> String {
+        lock(&self.endpoint).base.clone()
     }
 
     pub fn set_auth_token(&self, token: Option<String>) {
-        *self.auth_token.lock().expect("auth token") = token;
+        *lock(&self.auth_token) = token;
+        if let Some(link) = self.known_link() {
+            link.manual_token_changed();
+        }
     }
 
-    fn auth(&self) -> Option<String> {
-        self.auth_token.lock().expect("auth token").clone()
+    pub(crate) fn use_emulator(
+        &self,
+        host: &str,
+        port: u16,
+        token: Option<String>,
+    ) -> Result<(), FirebaseError> {
+        if self.known_link().is_some() {
+            return Err(FirebaseError::new(
+                INVALID_ARGUMENT,
+                "connect the database emulator before using the database",
+            ));
+        }
+        let emulator = EmulatorEndpoint {
+            host: Some(host.to_owned()),
+            port,
+        };
+        self.app
+            .connect_emulator(EmulatedService::Database, emulator);
+        let mut endpoint = lock(&self.endpoint);
+        *endpoint = Endpoint {
+            namespace: endpoint.namespace.take(),
+            ..Endpoint::parse(&service_url(&self.app))
+        };
+        drop(endpoint);
+        if token.is_some() {
+            *lock(&self.auth_token) = token;
+        }
+        Ok(())
+    }
+
+    fn known_link(&self) -> Option<Rc<Link>> {
+        LINKS.with_borrow(|links| links.get(&self.id).cloned())
+    }
+
+    pub(crate) fn link(&self) -> Result<Rc<Link>, FirebaseError> {
+        if self.app.is_deleted() {
+            return Err(FirebaseError::new(APP_DELETED, "the app was deleted"));
+        }
+        if try_os().is_none() {
+            return Err(FirebaseError::new(
+                UNAVAILABLE,
+                "the database needs a running NSH app",
+            ));
+        }
+        if let Some(link) = self.known_link() {
+            return Ok(link);
+        }
+        let link = Link::new(
+            Arc::clone(&self.app),
+            lock(&self.endpoint).clone(),
+            Arc::clone(&self.auth_token),
+            Arc::clone(&self.sockets),
+        );
+        LINKS.with_borrow_mut(|links| links.insert(self.id, Rc::clone(&link)));
+        Ok(link)
+    }
+
+    pub(crate) async fn signed_in(&self) -> Result<bool, FirebaseError> {
+        if lock(&self.auth_token).is_some() {
+            return Ok(true);
+        }
+        Ok(self.app.auth_token(false).await?.is_some())
     }
 
     pub fn r#ref(self: &Arc<Self>, path: &str) -> DatabaseReference {
-        DatabaseReference {
-            db: Arc::clone(self),
-            path: path.trim_matches('/').to_owned(),
-            query: QueryParams::default(),
-        }
+        DatabaseReference::at(self, &parse_path(path))
     }
+}
+
+fn service_url(app: &FirebaseApp) -> String {
+    app.service_url(FirebaseService::Database, "")
 }
 
 #[derive(Clone)]
 pub struct DatabaseReference {
-    db: Arc<Database>,
+    pub(crate) db: Arc<Database>,
     path: String,
-    query: QueryParams,
+    pub(crate) query: QueryParams,
 }
 
 impl DatabaseReference {
-    #[must_use = "a reference does nothing until a call runs"]
-    pub fn child(&self, path: &str) -> Self {
-        let path = path.trim_matches('/');
-        let full = if self.path.is_empty() {
-            path.to_owned()
-        } else if path.is_empty() {
-            self.path.clone()
-        } else {
-            format!("{}/{path}", self.path)
-        };
+    fn at(db: &Arc<Database>, path: &[String]) -> Self {
         Self {
-            db: Arc::clone(&self.db),
-            path: full,
-            query: self.query.clone(),
+            db: Arc::clone(db),
+            path: path.join("/"),
+            query: QueryParams::default(),
         }
     }
 
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+
+    pub fn database(&self) -> &Arc<Database> {
+        &self.db
+    }
+
+    pub fn query(&self) -> &QueryParams {
+        &self.query
+    }
+
+    pub(crate) fn segments(&self) -> Path {
+        parse_path(&self.path)
+    }
+
+    pub fn key(&self) -> Option<String> {
+        self.segments().pop()
+    }
+
+    pub fn r#ref(&self) -> Self {
+        Self::at(&self.db, &self.segments())
+    }
+
+    pub fn root(&self) -> Self {
+        Self::at(&self.db, &[])
+    }
+
+    pub fn parent(&self) -> Option<Self> {
+        let segments = self.segments();
+        let (_, parent) = segments.split_last()?;
+        Some(Self::at(&self.db, parent))
+    }
+
+    pub fn is_equal(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.db, &other.db) && self.path == other.path && self.query == other.query
+    }
+
+    #[must_use = "a reference does nothing until a call runs"]
+    pub fn child(&self, path: &str) -> Self {
+        let mut segments = self.segments();
+        segments.extend(parse_path(path));
+        Self::at(&self.db, &segments)
+    }
+
     fn url(&self, params: &[(String, String)]) -> String {
-        let path = self
-            .path
-            .split('/')
-            .map(crate::query::encode_component)
-            .collect::<Vec<_>>()
-            .join("/");
-        let mut url = nsh_firebase_core::join_url(&self.db.base_url, &format!("{path}.json"));
-        let mut query = params.to_vec();
-        if let Some(token) = self.db.auth() {
-            query.push(("auth".to_owned(), token));
-        }
-        if !query.is_empty() {
-            let pairs: Vec<String> = query
-                .iter()
-                .map(|(name, value)| format!("{name}={value}"))
-                .collect();
-            url.push('?');
-            url.push_str(&pairs.join("&"));
-        }
-        url
+        lock(&self.db.endpoint).rest_url(&self.segments(), params)
     }
 
     fn plain_url(&self) -> String {
         self.url(&[])
     }
 
-    pub async fn get(&self) -> Result<Option<JsonValue>, FirebaseError> {
-        let params = if self.query.is_empty() {
-            Vec::new()
-        } else {
-            self.query.encode()?
-        };
-        let response = send(HttpRequest::get(self.url(&params))).await?;
-        let response = map_status(response)?;
-        let text = response.text();
-        let Some(mut value) = parse_optional(&text)? else {
-            return Ok(None);
-        };
-        if !self.query.is_empty() {
-            sort_children(&mut value, &self.order());
+    async fn request(&self, request: HttpRequest) -> Result<HttpResponse, FirebaseError> {
+        let app_check = self
+            .db
+            .app
+            .app_check_token(AppCheckTokenRequest::default())
+            .await;
+        match app_check {
+            Ok(Some(token)) => send(request.header("X-Firebase-AppCheck", token)).await,
+            _ => send(request).await,
         }
-        Ok(Some(value))
     }
 
-    fn order(&self) -> Order {
-        self.query
-            .order_by
-            .as_deref()
-            .map(Order::parse)
-            .expect("a query with filters has an orderBy")
+    pub async fn get(&self) -> Result<Option<JsonValue>, FirebaseError> {
+        let params = self.query.encode()?;
+        if self.db.signed_in().await? {
+            let link = self.db.link()?;
+            let node = link.get(&self.segments(), &self.query).await?;
+            return Ok(self.ordered(&node));
+        }
+        let response = self.request(HttpRequest::get(self.url(&params))).await?;
+        let text = map_status(response)?.text();
+        let mut value = parse_optional(&text)?;
+        if let Some(value) = &mut value
+            && !self.query.is_empty()
+        {
+            sort_children(value, &self.query.order());
+        }
+        Ok(value)
+    }
+
+    pub(crate) fn ordered(&self, node: &Node) -> Option<JsonValue> {
+        match node.to_json(false) {
+            JsonValue::Null => None,
+            JsonValue::Object(_) if !self.query.is_empty() => Some(
+                self.query
+                    .sorted(node)
+                    .into_iter()
+                    .map(|(key, child)| (key, child.to_json(false)))
+                    .collect(),
+            ),
+            value => Some(value),
+        }
     }
 
     pub async fn set(&self, value: &JsonValue) -> Result<(), FirebaseError> {
-        let body = serde_json::to_string(value).expect("a JSON value serializes");
-        let response = send(HttpRequest::new("PUT", self.plain_url()).body(body)).await?;
-        map_status(response)?;
+        if self.db.signed_in().await? {
+            let (path, link) = (self.segments(), self.db.link()?);
+            return link
+                .operation(|engine, done| engine.set(&path, value, &JsonValue::Null, done))
+                .await;
+        }
+        let request = HttpRequest::new("PUT", self.plain_url()).body(value.to_string());
+        map_status(self.request(request).await?)?;
         Ok(())
     }
 
@@ -159,15 +326,23 @@ impl DatabaseReference {
                 "update takes an object of relative paths to values",
             ));
         }
-        let body = serde_json::to_string(value).expect("a JSON value serializes");
-        let response = send(HttpRequest::new("PATCH", self.plain_url()).body(body)).await?;
-        map_status(response)?;
+        if self.db.signed_in().await? {
+            let (path, link) = (self.segments(), self.db.link()?);
+            return link
+                .operation(|engine, done| engine.update(&path, value, done))
+                .await;
+        }
+        let request = HttpRequest::new("PATCH", self.plain_url()).body(value.to_string());
+        map_status(self.request(request).await?)?;
         Ok(())
     }
 
     pub async fn remove(&self) -> Result<(), FirebaseError> {
-        let response = send(HttpRequest::new("DELETE", self.plain_url())).await?;
-        map_status(response)?;
+        if self.db.signed_in().await? {
+            return self.set(&JsonValue::Null).await;
+        }
+        let request = HttpRequest::new("DELETE", self.plain_url());
+        map_status(self.request(request).await?)?;
         Ok(())
     }
 
@@ -181,11 +356,13 @@ impl DatabaseReference {
         &self,
         apply: impl Fn(Option<&JsonValue>) -> Option<JsonValue> + Send + Sync,
     ) -> Result<TransactionResult, FirebaseError> {
+        if self.db.signed_in().await? {
+            return self.live_transaction(apply).await;
+        }
         let url = self.plain_url();
         for _ in 0..MAX_TRANSACTION_ATTEMPTS {
-            let response =
-                send(HttpRequest::get(url.clone()).header("X-Firebase-ETag", "true")).await?;
-            let response = map_status(response)?;
+            let read = HttpRequest::get(url.clone()).header("X-Firebase-ETag", "true");
+            let response = map_status(self.request(read).await?)?;
             let Some(etag) = response.header("ETag").map(str::to_owned) else {
                 return Err(FirebaseError::new(
                     NETWORK,
@@ -199,29 +376,50 @@ impl DatabaseReference {
                     snapshot: current,
                 });
             };
-            let body = serde_json::to_string(&next).expect("a JSON value serializes");
-            let response = send(
-                HttpRequest::new("PUT", url.clone())
-                    .body(body)
-                    .header("if-match", etag),
-            )
-            .await?;
-            if (200..300).contains(&response.status()) {
-                return Ok(TransactionResult {
-                    committed: true,
-                    snapshot: parse_optional(&response.text())?,
-                });
-            }
+            let write = HttpRequest::new("PUT", url.clone())
+                .body(next.to_string())
+                .header("if-match", etag);
+            let response = self.request(write).await?;
             if response.status() == 412 {
                 continue;
             }
-            return Err(map_status(response).unwrap_err());
+            return Ok(TransactionResult {
+                committed: true,
+                snapshot: parse_optional(&map_status(response)?.text())?,
+            });
         }
-        let snapshot = self.get().await?;
-        Ok(TransactionResult {
-            committed: false,
-            snapshot,
-        })
+        Err(status_error("maxretry"))
+    }
+
+    async fn live_transaction(
+        &self,
+        apply: impl Fn(Option<&JsonValue>) -> Option<JsonValue>,
+    ) -> Result<TransactionResult, FirebaseError> {
+        let (path, link) = (self.segments(), self.db.link()?);
+        for _ in 0..MAX_TRANSACTION_ATTEMPTS {
+            let node = link.get(&path, &QueryParams::default()).await?;
+            let current = self.r#ref().ordered(&node);
+            let Some(next) = apply(current.as_ref()) else {
+                return Ok(TransactionResult {
+                    committed: false,
+                    snapshot: current,
+                });
+            };
+            let written = link
+                .operation(|engine, done| engine.compare_and_set(&path, &node, &next, done))
+                .await;
+            match written {
+                Ok(()) => {
+                    return Ok(TransactionResult {
+                        committed: true,
+                        snapshot: self.r#ref().ordered(&Node::from_json(&next)),
+                    });
+                }
+                Err(error) if error.code == STALE => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Err(status_error("maxretry"))
     }
 
     #[must_use]
@@ -240,13 +438,28 @@ impl DatabaseReference {
     }
 
     #[must_use]
+    pub fn order_by_priority(&self) -> Self {
+        self.order_by_child(crate::query::ORDER_PRIORITY)
+    }
+
+    #[must_use]
     pub fn start_at(&self, value: impl Into<JsonValue>) -> Self {
         self.with_query(|query| query.start_at = Some(value.into()))
     }
 
     #[must_use]
+    pub fn start_after(&self, value: impl Into<JsonValue>) -> Self {
+        self.with_query(|query| query.start_after = Some(value.into()))
+    }
+
+    #[must_use]
     pub fn end_at(&self, value: impl Into<JsonValue>) -> Self {
         self.with_query(|query| query.end_at = Some(value.into()))
+    }
+
+    #[must_use]
+    pub fn end_before(&self, value: impl Into<JsonValue>) -> Self {
+        self.with_query(|query| query.end_before = Some(value.into()))
     }
 
     #[must_use]
@@ -264,14 +477,10 @@ impl DatabaseReference {
         self.with_query(|query| query.limit_to_last = Some(count))
     }
 
-    fn with_query(&self, change: impl FnOnce(&mut QueryParams)) -> Self {
-        let mut query = self.query.clone();
-        change(&mut query);
-        Self {
-            db: Arc::clone(&self.db),
-            path: self.path.clone(),
-            query,
-        }
+    pub(crate) fn with_query(&self, change: impl FnOnce(&mut QueryParams)) -> Self {
+        let mut reference = self.clone();
+        change(&mut reference.query);
+        reference
     }
 
     pub fn listen(
@@ -279,21 +488,8 @@ impl DatabaseReference {
         reconnect: Arc<dyn ReconnectClock>,
         listener: Listener,
     ) -> Result<ListenHandle, FirebaseError> {
-        let params = if self.query.is_empty() {
-            Vec::new()
-        } else {
-            self.query.encode()?
-        };
-        Ok(start_listen(
-            {
-                let r#ref = self.clone();
-                move || r#ref.stream_request(&params)
-            },
-            Arc::clone(&self.db.transport),
-            reconnect,
-            ReconnectPolicy::default(),
-            listener,
-        ))
+        self.query.validate()?;
+        Ok(start_subscriber(self.clone(), reconnect, listener))
     }
 
     pub fn on_value(&self) -> Result<ListenSignals, FirebaseError> {
@@ -316,8 +512,23 @@ impl DatabaseReference {
         })
     }
 
-    fn stream_request(&self, params: &[(String, String)]) -> HttpRequest {
+    pub(crate) fn stream_request(&self, params: &[(String, String)]) -> HttpRequest {
         HttpRequest::get(self.url(params)).header("Accept", "text/event-stream")
+    }
+
+    pub(crate) fn streams(&self) -> Arc<dyn StreamTransport> {
+        Arc::clone(&self.db.transport)
+    }
+}
+
+impl std::fmt::Display for DatabaseReference {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let path: Path = self
+            .segments()
+            .iter()
+            .map(|part| encode_component(part))
+            .collect();
+        write!(f, "{}{}", self.db.base_url(), join_path(&path))
     }
 }
 
@@ -347,9 +558,9 @@ fn parse_optional(text: &str) -> Result<Option<JsonValue>, FirebaseError> {
     if text.is_empty() || text == "null" {
         return Ok(None);
     }
-    serde_json::from_str(text).map(Some).map_err(|error| {
-        FirebaseError::new(NETWORK, format!("the database sent invalid JSON: {error}"))
-    })
+    serde_json::from_str(text)
+        .map(Some)
+        .map_err(|_| FirebaseError::new(NETWORK, "the database sent invalid JSON"))
 }
 
 #[cfg(test)]
@@ -376,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn the_url_carries_the_path_params_and_auth_in_order() {
+    fn the_url_carries_the_path_and_params_but_never_the_token() {
         let db = db_with_token(Some("tok"));
         let r#ref = db.r#ref("scores");
         let query = QueryParams {
@@ -387,12 +598,9 @@ mod tests {
         let r#ref = r#ref.order_by_child("score").limit_to_first(2);
         assert_eq!(
             r#ref.url(&query.encode().unwrap()),
-            "http://127.0.0.1:19000/scores.json?orderBy=%22score%22&limitToFirst=2&auth=tok"
+            "http://127.0.0.1:19000/scores.json?orderBy=%22score%22&limitToFirst=2"
         );
-        assert_eq!(
-            r#ref.plain_url(),
-            "http://127.0.0.1:19000/scores.json?auth=tok"
-        );
+        assert_eq!(r#ref.plain_url(), "http://127.0.0.1:19000/scores.json");
     }
 
     #[test]

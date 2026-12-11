@@ -149,8 +149,12 @@ export function wireQuery(query: QueryParams): { [key: string]: Json } {
 }
 
 export function queryId(query: QueryParams): string {
-  const wire = wireQuery(query);
-  return Object.keys(wire).length === 0 ? "default" : JSON.stringify(wire);
+  return wireId(wireQuery(query));
+}
+
+export function wireId(wire: { [key: string]: Json }): string {
+  const entries = Object.entries(wire).sort(([a], [b]) => (a < b ? -1 : 1));
+  return entries.length === 0 ? "default" : JSON.stringify(Object.fromEntries(entries));
 }
 
 function sortNode(order: Order, node: Node): Node {

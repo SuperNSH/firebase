@@ -1,5 +1,7 @@
 use serde_json::Value as JsonValue;
 
+use crate::node::{Node, parse_path};
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum SseEvent {
     Put { path: String, data: JsonValue },
@@ -87,48 +89,21 @@ fn parse_frame(frame: &[u8]) -> Option<SseEvent> {
 }
 
 pub fn apply_event(cache: &mut Option<JsonValue>, event: &SseEvent) {
-    match event {
-        SseEvent::Put { path, data } => set_at(cache, path, data.clone()),
+    let root = || Node::from_json(cache.as_ref().unwrap_or(&JsonValue::Null));
+    let next = match event {
+        SseEvent::Put { path, data } => root().with(&parse_path(path), Node::from_json(data)),
         SseEvent::Patch { path, data } => {
             let Some(entries) = data.as_object() else {
                 return;
             };
-            for (key, value) in entries {
-                set_at(cache, &format!("{path}/{key}"), value.clone());
-            }
+            entries.iter().fold(root(), |node, (key, value)| {
+                let at = parse_path(&format!("{path}/{key}"));
+                node.with(&at, Node::from_json(value))
+            })
         }
-        SseEvent::KeepAlive | SseEvent::Cancel | SseEvent::AuthRevoked => {}
-    }
-}
-
-fn set_at(cache: &mut Option<JsonValue>, path: &str, value: JsonValue) {
-    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-    if parts.is_empty() {
-        *cache = (value != JsonValue::Null).then_some(value);
-        return;
-    }
-    if !cache.as_ref().is_some_and(JsonValue::is_object) {
-        *cache = Some(JsonValue::Object(Default::default()));
-    }
-    let mut at = cache.as_mut().expect("root just made");
-    for part in &parts[..parts.len() - 1] {
-        at = object_at(at)
-            .entry(part.to_string())
-            .or_insert_with(|| JsonValue::Object(Default::default()));
-    }
-    let object = object_at(at);
-    if value == JsonValue::Null {
-        object.remove(parts[parts.len() - 1]);
-    } else {
-        object.insert(parts[parts.len() - 1].to_owned(), value);
-    }
-}
-
-fn object_at(at: &mut JsonValue) -> &mut serde_json::Map<String, JsonValue> {
-    if !at.is_object() {
-        *at = JsonValue::Object(Default::default());
-    }
-    at.as_object_mut().expect("an object just set")
+        SseEvent::KeepAlive | SseEvent::Cancel | SseEvent::AuthRevoked => return,
+    };
+    *cache = Some(next.to_json(false)).filter(|value| !value.is_null());
 }
 
 #[cfg(test)]
@@ -265,7 +240,7 @@ mod tests {
                 data: json!(null),
             },
         );
-        assert_eq!(cache, Some(json!({"todos": {"one": {}}})));
+        assert_eq!(cache, None);
     }
 
     #[test]
