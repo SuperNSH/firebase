@@ -4,6 +4,7 @@ use serde_json::Value as JsonValue;
 
 use nsh_firebase_core::{FirebaseError, FirebaseHost, error::INVALID_ARGUMENT};
 
+use crate::sync::lock;
 use crate::{
     clock::{Clock, SystemClock},
     codes::UNAVAILABLE,
@@ -190,7 +191,7 @@ impl RemoteConfig {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, ConfigState> {
-        self.state.lock().expect("remote-config state lock")
+        lock(&self.state)
     }
 }
 
@@ -250,7 +251,7 @@ impl NativeRemoteConfig {
             .ok_or_else(|| host_error(NATIVE_FETCH_AND_ACTIVATE, "no `lastFetchStatus` string"))?
             .to_owned();
         let echo = last_fetch_status.clone();
-        *self.last_fetch_status.lock().expect("status lock") = echo;
+        *lock(&self.last_fetch_status) = echo;
         Ok(FetchAndActivateResult {
             activated,
             last_fetch_status,
@@ -293,7 +294,7 @@ impl NativeRemoteConfig {
     }
 
     pub fn last_fetch_status(&self) -> String {
-        self.last_fetch_status.lock().expect("status lock").clone()
+        lock(&self.last_fetch_status).clone()
     }
 }
 

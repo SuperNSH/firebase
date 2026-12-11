@@ -64,7 +64,13 @@ export class Monitor {
   record(event: NetworkEvent): void {
     while (this.ring.length >= this.capacity) this.ring.shift();
     this.ring.push(event);
-    for (const listener of [...this.byId.values()]) listener(event);
+    for (const listener of [...this.byId.values()]) {
+      try {
+        listener(event);
+      } catch (error) {
+        console.error("a network monitor listener threw", error);
+      }
+    }
   }
 
   events(): NetworkEvent[] {

@@ -1,17 +1,29 @@
+use std::collections::VecDeque;
+use std::future::poll_fn;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use nsh_core::element::{EngineId, engine_id};
 use nsh_core::platform::HttpRequest;
+use nsh_core::prelude::{Owner, set_timeout, spawn};
 use serde_json::Value as JsonValue;
 
 use crate::sse::{FrameParser, SseEvent, apply_event};
+
+const QUIET_CHECK_MS: u64 = 25_000;
+const QUIET_CHECKS: u32 = 3;
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(3_600);
+const REVOKING_STATUSES: [u16; 4] = [400, 401, 403, 404];
 
 type RequestFactory = Arc<dyn Fn() -> HttpRequest + Send + Sync>;
 
 pub type Listener = Arc<dyn Fn(Option<&JsonValue>, ListenStatus) + Send + Sync>;
 
 pub trait StreamSink: Send + Sync {
+    fn retry_after(&self, _wait: Duration) {}
     fn head(&self, status: u16);
     fn data(&self, chunk: Vec<u8>);
     fn end(&self);
@@ -53,13 +65,20 @@ pub struct EngineReconnect;
 
 impl ReconnectClock for EngineReconnect {
     fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) {
-        nsh_core::prelude::set_timeout(Duration::from_millis(delay_ms), fire);
+        // why: NSH cancels a timer with its component, and a listener lives until it is turned off.
+        Owner::detached().run(|| set_timeout(Duration::from_millis(delay_ms), fire));
     }
 }
 
 pub struct ThreadReconnect;
 
 impl ReconnectClock for ThreadReconnect {
+    #[cfg(target_arch = "wasm32")]
+    fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) {
+        EngineReconnect.after(delay_ms, fire);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(delay_ms));
@@ -97,12 +116,12 @@ impl ReconnectPolicy {
 
 #[derive(Clone)]
 pub struct ListenHandle {
-    state: Arc<ListenState>,
+    listening: Arc<Listening>,
 }
 
 impl ListenHandle {
     pub fn off(&self) {
-        self.state.off();
+        self.listening.close();
     }
 }
 
@@ -118,28 +137,237 @@ impl ListenSignals {
     }
 }
 
-struct ListenState {
-    cancelled: AtomicBool,
-    stopped: AtomicBool,
+struct Listening {
+    request: RequestFactory,
+    transport: Arc<dyn StreamTransport>,
+    clock: Arc<dyn ReconnectClock>,
+    policy: ReconnectPolicy,
+    listener: Listener,
+    engine: Option<EngineId>,
+    inbox: Mutex<Inbox>,
+    closed: AtomicBool,
     attempts: AtomicU32,
     cache: Mutex<Option<JsonValue>>,
     status: Mutex<ListenStatus>,
     task: Mutex<Option<Box<dyn StreamTask>>>,
 }
 
-impl ListenState {
-    fn off(&self) {
-        self.cancelled.store(true, Ordering::SeqCst);
-        self.stopped.store(true, Ordering::SeqCst);
-        if let Some(task) = self.task.lock().expect("listener task").take() {
+#[derive(Default)]
+struct Inbox {
+    steps: VecDeque<Step>,
+    waker: Option<Waker>,
+}
+
+enum Step {
+    Connect,
+    Quiet(Arc<Connection>),
+    Stream(Arc<Connection>, StreamEvent),
+}
+
+enum StreamEvent {
+    RetryAfter(Duration),
+    Head(u16),
+    Data(Vec<u8>),
+    Lost,
+}
+
+#[derive(Default)]
+struct Connection {
+    over: AtomicBool,
+    quiet_checks: AtomicU32,
+    retry_after: Mutex<Duration>,
+    parser: Mutex<FrameParser>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Listening {
+    fn submit(self: &Arc<Self>, step: Step) {
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        if self.engine.is_some() {
+            let mut inbox = lock(&self.inbox);
+            if engine_id() != self.engine || !inbox.steps.is_empty() {
+                inbox.steps.push_back(step);
+                let waker = inbox.waker.take();
+                drop(inbox);
+                if let Some(waker) = waker {
+                    waker.wake();
+                }
+                return;
+            }
+        }
+        self.perform(step);
+    }
+
+    fn drain(self: &Arc<Self>, cx: &mut Context<'_>) -> Poll<()> {
+        loop {
+            if self.closed.load(Ordering::SeqCst) {
+                return Poll::Ready(());
+            }
+            let step = {
+                let mut inbox = lock(&self.inbox);
+                let step = inbox.steps.pop_front();
+                if step.is_none() {
+                    inbox.waker = Some(cx.waker().clone());
+                }
+                step
+            };
+            match step {
+                Some(step) => self.perform(step),
+                None => return Poll::Pending,
+            }
+        }
+    }
+
+    fn perform(self: &Arc<Self>, step: Step) {
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        match step {
+            Step::Connect => self.connect(),
+            Step::Quiet(connection) => self.check_quiet(connection),
+            Step::Stream(connection, event) => {
+                if connection.over.load(Ordering::SeqCst) {
+                    return;
+                }
+                match event {
+                    StreamEvent::RetryAfter(wait) => {
+                        *lock(&connection.retry_after) = wait.min(MAX_RETRY_AFTER);
+                    }
+                    StreamEvent::Head(status) => self.head(&connection, status),
+                    StreamEvent::Data(chunk) => self.data(&connection, &chunk),
+                    StreamEvent::Lost => self.lost(&connection),
+                }
+            }
+        }
+    }
+
+    fn connect(self: &Arc<Self>) {
+        self.report();
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        let connection = Arc::new(Connection::default());
+        self.watch(&connection);
+        let sink: Arc<dyn StreamSink> = Arc::new(Sink {
+            listening: Arc::clone(self),
+            connection: Arc::clone(&connection),
+        });
+        let task = self.transport.open((self.request)(), sink);
+        if connection.over.load(Ordering::SeqCst) {
+            task.cancel();
+            return;
+        }
+        *lock(&self.task) = Some(task);
+        if self.closed.load(Ordering::SeqCst) {
+            self.cancel_task();
+        }
+    }
+
+    fn watch(self: &Arc<Self>, connection: &Arc<Connection>) {
+        let (listening, connection) = (Arc::clone(self), Arc::clone(connection));
+        self.clock.after(
+            QUIET_CHECK_MS,
+            Box::new(move || listening.submit(Step::Quiet(connection))),
+        );
+    }
+
+    fn check_quiet(self: &Arc<Self>, connection: Arc<Connection>) {
+        if connection.over.load(Ordering::SeqCst) {
+            return;
+        }
+        if connection.quiet_checks.fetch_add(1, Ordering::SeqCst) + 1 < QUIET_CHECKS {
+            self.watch(&connection);
+            return;
+        }
+        self.cancel_task();
+        self.lost(&connection);
+    }
+
+    fn head(self: &Arc<Self>, connection: &Connection, status: u16) {
+        connection.quiet_checks.store(0, Ordering::SeqCst);
+        if (200..300).contains(&status) {
+            self.attempts.store(0, Ordering::SeqCst);
+            *lock(&self.status) = ListenStatus::Live;
+        } else if REVOKING_STATUSES.contains(&status) {
+            self.revoke(connection);
+        } else {
+            self.cancel_task();
+            self.lost(connection);
+            return;
+        }
+        self.report();
+    }
+
+    fn data(&self, connection: &Connection, chunk: &[u8]) {
+        connection.quiet_checks.store(0, Ordering::SeqCst);
+        let events = lock(&connection.parser).feed(chunk);
+        if events.is_empty() {
+            return;
+        }
+        let mut revoked = false;
+        {
+            let mut cache = lock(&self.cache);
+            for event in &events {
+                match event {
+                    SseEvent::Put { .. } | SseEvent::Patch { .. } => apply_event(&mut cache, event),
+                    SseEvent::KeepAlive => {}
+                    SseEvent::Cancel | SseEvent::AuthRevoked => revoked = true,
+                }
+            }
+        }
+        if revoked {
+            self.revoke(connection);
+        }
+        self.report();
+    }
+
+    fn lost(self: &Arc<Self>, connection: &Connection) {
+        if connection.over.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let attempt = self.attempts.fetch_add(1, Ordering::SeqCst) + 1;
+        *lock(&self.status) = ListenStatus::Reconnecting { attempt };
+        self.report();
+        let asked_ms = lock(&connection.retry_after).as_millis() as u64;
+        let listening = Arc::clone(self);
+        self.clock.after(
+            self.policy.delay_ms(attempt).max(asked_ms),
+            Box::new(move || listening.submit(Step::Connect)),
+        );
+    }
+
+    fn revoke(&self, connection: &Connection) {
+        connection.over.store(true, Ordering::SeqCst);
+        *lock(&self.status) = ListenStatus::Revoked;
+        self.close();
+    }
+
+    fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.cancel_task();
+        let waker = lock(&self.inbox).waker.take();
+        if let Some(waker) = waker {
+            waker.wake();
+        }
+    }
+
+    fn cancel_task(&self) {
+        let task = lock(&self.task).take();
+        if let Some(task) = task {
             task.cancel();
         }
     }
 
-    fn report(&self, listener: &Listener) {
-        let cache = self.cache.lock().expect("listener cache");
-        let status = *self.status.lock().expect("listener status");
-        listener(cache.as_ref(), status);
+    fn report(&self) {
+        let value = lock(&self.cache).clone();
+        let status = *lock(&self.status);
+        // why: the panic hook has already printed the caller's panic, and the stream must outlive it.
+        let _ = catch_unwind(AssertUnwindSafe(|| (self.listener)(value.as_ref(), status)));
     }
 }
 
@@ -150,148 +378,60 @@ pub fn start_listen(
     policy: ReconnectPolicy,
     listener: Listener,
 ) -> ListenHandle {
-    let state = Arc::new(ListenState {
-        cancelled: AtomicBool::new(false),
-        stopped: AtomicBool::new(false),
+    let listening = Arc::new(Listening {
+        request: Arc::new(request),
+        transport,
+        clock,
+        policy,
+        listener,
+        engine: engine_id(),
+        inbox: Mutex::default(),
+        closed: AtomicBool::new(false),
         attempts: AtomicU32::new(0),
         cache: Mutex::new(None),
         status: Mutex::new(ListenStatus::Connecting),
         task: Mutex::new(None),
     });
-    let handle = ListenHandle {
-        state: Arc::clone(&state),
-    };
-    let factory: RequestFactory = Arc::new(request);
-    connect(&state, &factory, &transport, &clock, &policy, &listener);
-    handle
-}
-
-fn connect(
-    state: &Arc<ListenState>,
-    request: &RequestFactory,
-    transport: &Arc<dyn StreamTransport>,
-    clock: &Arc<dyn ReconnectClock>,
-    policy: &ReconnectPolicy,
-    listener: &Listener,
-) {
-    if state.cancelled.load(Ordering::SeqCst) || state.stopped.load(Ordering::SeqCst) {
-        return;
+    if listening.engine.is_some() {
+        let pump = Arc::clone(&listening);
+        // why: NSH cancels a task with its component, and a listener lives until it is turned off.
+        Owner::detached().run(|| spawn(poll_fn(move |cx| pump.drain(cx))));
     }
-    state.report(listener);
-    let sink: Arc<dyn StreamSink> = Arc::new(Sink {
-        state: Arc::clone(state),
-        request: Arc::clone(request),
-        transport: Arc::clone(transport),
-        clock: Arc::clone(clock),
-        policy: *policy,
-        listener: Arc::clone(listener),
-        parser: Mutex::new(FrameParser::new()),
-    });
-    let task = transport.open(request(), sink);
-    *state.task.lock().expect("listener task") = Some(task);
-    if (state.cancelled.load(Ordering::SeqCst) || state.stopped.load(Ordering::SeqCst))
-        && let Some(task) = state.task.lock().expect("listener task").take()
-    {
-        task.cancel();
-    }
+    listening.submit(Step::Connect);
+    ListenHandle { listening }
 }
 
 struct Sink {
-    state: Arc<ListenState>,
-    request: RequestFactory,
-    transport: Arc<dyn StreamTransport>,
-    clock: Arc<dyn ReconnectClock>,
-    policy: ReconnectPolicy,
-    listener: Listener,
-    parser: Mutex<FrameParser>,
+    listening: Arc<Listening>,
+    connection: Arc<Connection>,
 }
 
 impl Sink {
-    fn lost(&self) {
-        if self.state.stopped.load(Ordering::SeqCst) || self.state.cancelled.load(Ordering::SeqCst)
-        {
-            return;
-        }
-        let attempt = self.state.attempts.fetch_add(1, Ordering::SeqCst) + 1;
-        *self.state.status.lock().expect("listener status") =
-            ListenStatus::Reconnecting { attempt };
-        self.state.report(&self.listener);
-        let wait = self.policy.delay_ms(attempt);
-        let (state, request, transport, clock, policy, listener) = (
-            Arc::clone(&self.state),
-            Arc::clone(&self.request),
-            Arc::clone(&self.transport),
-            Arc::clone(&self.clock),
-            self.policy,
-            Arc::clone(&self.listener),
-        );
-        self.clock.after(
-            wait,
-            Box::new(move || {
-                connect(&state, &request, &transport, &clock, &policy, &listener);
-            }),
-        );
-    }
-
-    fn revoke(&self) {
-        self.state.stopped.store(true, Ordering::SeqCst);
-        *self.state.status.lock().expect("listener status") = ListenStatus::Revoked;
-        if let Some(task) = self.state.task.lock().expect("listener task").take() {
-            task.cancel();
-        }
+    fn submit(&self, event: StreamEvent) {
+        self.listening
+            .submit(Step::Stream(Arc::clone(&self.connection), event));
     }
 }
 
 impl StreamSink for Sink {
+    fn retry_after(&self, wait: Duration) {
+        self.submit(StreamEvent::RetryAfter(wait));
+    }
+
     fn head(&self, status: u16) {
-        if self.state.stopped.load(Ordering::SeqCst) || self.state.cancelled.load(Ordering::SeqCst)
-        {
-            return;
-        }
-        if (200..300).contains(&status) {
-            self.state.attempts.store(0, Ordering::SeqCst);
-            *self.state.status.lock().expect("listener status") = ListenStatus::Live;
-        } else {
-            self.revoke();
-        }
-        self.state.report(&self.listener);
+        self.submit(StreamEvent::Head(status));
     }
 
     fn data(&self, chunk: Vec<u8>) {
-        if self.state.stopped.load(Ordering::SeqCst) || self.state.cancelled.load(Ordering::SeqCst)
-        {
-            return;
-        }
-        let events = self.parser.lock().expect("frame parser").feed(&chunk);
-        if !events.is_empty() {
-            let mut revoked = false;
-            {
-                let mut cache = self.state.cache.lock().expect("listener cache");
-                for event in &events {
-                    match event {
-                        SseEvent::Put { .. } | SseEvent::Patch { .. } => {
-                            apply_event(&mut cache, event)
-                        }
-                        SseEvent::KeepAlive => {}
-                        SseEvent::Cancel | SseEvent::AuthRevoked => {
-                            revoked = true;
-                        }
-                    }
-                }
-            }
-            if revoked {
-                self.revoke();
-            }
-            self.state.report(&self.listener);
-        }
+        self.submit(StreamEvent::Data(chunk));
     }
 
     fn end(&self) {
-        self.lost();
+        self.submit(StreamEvent::Lost);
     }
 
     fn failed(&self, _message: String) {
-        self.lost();
+        self.submit(StreamEvent::Lost);
     }
 }
 
@@ -331,7 +471,8 @@ mod tests {
         }
 
         fn release_all(&self) {
-            for fire in self.0.lock().unwrap().drain(..) {
+            let held = std::mem::take(&mut *self.0.lock().unwrap());
+            for fire in held {
                 fire();
             }
         }
@@ -646,6 +787,158 @@ mod tests {
             entries.last().map(|(value, _)| value.clone()),
             Some(Some(json!({"c": {"bar": 2, "foo": 3}}))),
             "{entries:?}"
+        );
+        handle.off();
+    }
+
+    struct Answers {
+        statuses: Mutex<Vec<u16>>,
+        opens: AtomicU32,
+        cancels: Arc<AtomicU32>,
+    }
+
+    struct CountedTask(Arc<AtomicU32>);
+
+    impl StreamTask for CountedTask {
+        fn cancel(self: Box<Self>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    impl Answers {
+        fn new(statuses: &[u16]) -> Arc<Self> {
+            Arc::new(Self {
+                statuses: Mutex::new(statuses.to_vec()),
+                opens: AtomicU32::new(0),
+                cancels: Arc::default(),
+            })
+        }
+    }
+
+    impl StreamTransport for Answers {
+        fn open(&self, _request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
+            self.opens.fetch_add(1, Ordering::SeqCst);
+            let status = self.statuses.lock().unwrap().remove(0);
+            sink.head(status);
+            Box::new(CountedTask(Arc::clone(&self.cancels)))
+        }
+    }
+
+    fn listen_to(transport: Arc<Answers>, clock: Arc<Hold>, seen: &Seen) -> ListenHandle {
+        start_listen(
+            || HttpRequest::get("http://127.0.0.1:19000/live.json"),
+            transport,
+            clock,
+            ReconnectPolicy::default(),
+            seen.clone().listener(),
+        )
+    }
+
+    #[test]
+    fn a_server_error_or_a_quota_refusal_reconnects() {
+        for status in [429, 500, 503] {
+            let transport = Answers::new(&[status, 200]);
+            let clock = Hold::new();
+            let seen = Seen::default();
+            let handle = listen_to(transport.clone(), clock.clone(), &seen);
+            assert_eq!(
+                seen.entries().last().map(|(_, status)| *status),
+                Some(ListenStatus::Reconnecting { attempt: 1 }),
+                "{status}"
+            );
+            assert_eq!(transport.cancels.load(Ordering::SeqCst), 1, "{status}");
+            clock.release_all();
+            assert_eq!(
+                seen.entries().last().map(|(_, status)| *status),
+                Some(ListenStatus::Live),
+                "{status}"
+            );
+            handle.off();
+        }
+    }
+
+    #[derive(Default)]
+    struct Waits(Mutex<Vec<u64>>);
+
+    impl ReconnectClock for Waits {
+        fn after(&self, delay_ms: u64, _fire: Box<dyn FnOnce() + Send>) {
+            self.0.lock().unwrap().push(delay_ms);
+        }
+    }
+
+    struct Busy(Duration);
+
+    impl StreamTransport for Busy {
+        fn open(&self, _request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
+            sink.retry_after(self.0);
+            sink.head(503);
+            Box::new(NoTask)
+        }
+    }
+
+    #[test]
+    fn the_wait_is_at_least_what_the_server_asked_for_up_to_an_hour() {
+        for (asked, waited) in [
+            (Duration::from_millis(10), 1_000),
+            (Duration::from_secs(7), 7_000),
+            (Duration::from_secs(86_400), 3_600_000),
+        ] {
+            let clock = Arc::new(Waits::default());
+            let handle = start_listen(
+                || HttpRequest::get("http://127.0.0.1:19000/live.json"),
+                Arc::new(Busy(asked)),
+                clock.clone(),
+                ReconnectPolicy::default(),
+                Seen::default().listener(),
+            );
+            assert_eq!(clock.0.lock().unwrap().last(), Some(&waited));
+            handle.off();
+        }
+    }
+
+    #[test]
+    fn a_stream_that_goes_quiet_is_dropped_and_reopened() {
+        let transport = Answers::new(&[200, 200]);
+        let clock = Hold::new();
+        let seen = Seen::default();
+        let handle = listen_to(transport.clone(), clock.clone(), &seen);
+        for _ in 0..QUIET_CHECKS {
+            clock.release_all();
+        }
+        assert_eq!(
+            seen.entries().last().map(|(_, status)| *status),
+            Some(ListenStatus::Reconnecting { attempt: 1 })
+        );
+        assert_eq!(transport.cancels.load(Ordering::SeqCst), 1);
+        clock.release_all();
+        assert_eq!(transport.opens.load(Ordering::SeqCst), 2);
+        handle.off();
+    }
+
+    #[test]
+    fn a_listener_that_panics_does_not_end_the_stream() {
+        let transport = Scripted::with_scripts(vec![
+            frames(&["event: put\ndata: {\"path\":\"/\",\"data\":{\"a\":1}}\n\n"]),
+            frames(&["event: put\ndata: {\"path\":\"/\",\"data\":{\"a\":2}}\n\n"]),
+        ]);
+        let clock = Hold::new();
+        let seen = Seen::default();
+        let record = seen.clone().listener();
+        let handle = start_listen(
+            || HttpRequest::get("http://127.0.0.1:19000/live.json"),
+            transport.clone(),
+            clock.clone(),
+            ReconnectPolicy::default(),
+            Arc::new(move |value, status| {
+                record(value, status);
+                panic!("the caller's listener failed");
+            }),
+        );
+        clock.release_all();
+        assert_eq!(transport.opens().len(), 2);
+        assert_eq!(
+            seen.entries().last().map(|(value, _)| value.clone()),
+            Some(Some(json!({"a": 2})))
         );
         handle.off();
     }

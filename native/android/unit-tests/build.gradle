@@ -1,0 +1,56 @@
+plugins {
+    id 'com.android.library' version '9.1.0'
+}
+
+android {
+    namespace 'dev.nsh.firebase'
+    compileSdk 36
+
+    defaultConfig {
+        minSdk 28
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    sourceSets {
+        main {
+            java.srcDirs = ['../src/main/java']
+            manifest.srcFile '../src/main/AndroidManifest.xml'
+        }
+        test {
+            java.srcDirs = ['src/test/java']
+        }
+    }
+}
+
+dependencies {
+    def firebase = platform('com.google.firebase:firebase-bom:35.1.0')
+    compileOnly files('../libs/nsh.aar')
+    implementation firebase
+    implementation 'com.google.firebase:firebase-messaging'
+    implementation 'com.google.firebase:firebase-analytics'
+    implementation 'com.google.firebase:firebase-perf'
+    implementation 'com.google.firebase:firebase-firestore'
+    implementation 'com.google.firebase:firebase-config'
+    implementation 'com.google.firebase:firebase-crashlytics'
+    implementation 'com.google.firebase:firebase-installations'
+    implementation 'com.google.firebase:firebase-appcheck'
+    implementation 'com.google.firebase:firebase-appcheck-debug'
+    implementation 'com.google.firebase:firebase-functions'
+
+    testImplementation files('../libs/nsh.aar')
+    testImplementation 'com.google.firebase:firebase-appcheck-playintegrity'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.mockito:mockito-core:5.20.0'
+    testImplementation 'org.robolectric:robolectric:4.16'
+}
+
+tasks.withType(Test).configureEach {
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
+}

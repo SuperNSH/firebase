@@ -1,3 +1,5 @@
+use std::hash::{BuildHasher, Hasher, RandomState};
+
 pub const VALID_FID_PATTERN: &str = "^[cdef][A-Za-z0-9_-]{21}$";
 
 const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -20,20 +22,11 @@ pub fn is_valid_fid(fid: &str) -> bool {
 }
 
 fn random_bytes(out: &mut [u8]) {
-    use std::hash::{BuildHasher, Hasher, RandomState};
-    for (i, slot) in out.iter_mut().enumerate() {
-        let mut hasher = RandomState::new().build_hasher();
-        hasher.write_u8(i as u8);
-        hasher.write_u64(nanos());
-        *slot = (hasher.finish() >> (i % 8 * 8)) as u8;
+    if getrandom::fill(out).is_err() {
+        for slot in out {
+            *slot = RandomState::new().build_hasher().finish() as u8;
+        }
     }
-}
-
-fn nanos() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::SystemTime::UNIX_EPOCH)
-        .map(|since| since.as_nanos() as u64)
-        .unwrap_or_default()
 }
 
 fn base64url(bytes: &[u8]) -> String {

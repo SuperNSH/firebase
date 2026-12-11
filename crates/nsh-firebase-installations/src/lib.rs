@@ -2,6 +2,7 @@ pub mod error;
 pub mod fid;
 pub mod installations;
 pub mod store;
+mod sync;
 pub mod wire;
 
 pub use crate::error::{

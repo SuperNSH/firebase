@@ -177,6 +177,18 @@ export function AnalyticsExerciseApp() {
         <Text class="text-primary-foreground">log</Text>
       </View>
       <View
+        testID="log-awaited"
+        role="button"
+        onPress={() => {
+          Promise.resolve(analytics?.logEvent("level_up"))
+            .then(() => state.set("awaited: ok"))
+            .catch((error: unknown) => state.set(`awaited: ${toFirebaseError(error).message}`));
+        }}
+        class="bg-primary p-1"
+      >
+        <Text class="text-primary-foreground">log awaited</Text>
+      </View>
+      <View
         testID="log6"
         role="button"
         onPress={() =>

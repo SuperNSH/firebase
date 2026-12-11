@@ -41,24 +41,16 @@ export class InMemoryKeyValueStorage implements AnalyticsKeyValueStorage {
   }
 }
 
-function resolveConfig(config: AnalyticsConfig): ResolvedAnalyticsConfig {
-  const transport =
-    config.transport ??
-    (config.mp
-      ? new MeasurementProtocolTransport(
-          config.mp.apiSecret,
-          config.mp.measurementId,
-          config.mp.baseUrl,
-        )
-      : config.collector
-        ? new CollectorTransport(config.collector.endpoint)
-        : undefined);
-  if (!transport) {
-    throw new FirebaseError(
-      CODES.invalidArgument,
-      "no analytics transport configured; pass a transport, mp or collector",
-    );
+function transportOf(config: AnalyticsConfig): Transport | undefined {
+  if (config.transport) return config.transport;
+  if (config.mp) {
+    const { apiSecret, measurementId, baseUrl } = config.mp;
+    return new MeasurementProtocolTransport(apiSecret, measurementId, baseUrl);
   }
+  return config.collector ? new CollectorTransport(config.collector.endpoint) : undefined;
+}
+
+function resolveConfig(config: AnalyticsConfig, transport: Transport): ResolvedAnalyticsConfig {
   const resolved: ResolvedAnalyticsConfig = {
     transport,
     forcePure: config.forcePure ?? false,
@@ -141,6 +133,51 @@ export class NativeAnalytics implements Analytics {
 
   setDebugViewEnabled(enabled: boolean): void {
     this.tier.post(NATIVE_SET_DEBUG_VIEW, { enabled });
+  }
+}
+
+export const NEEDS_NATIVE_TIER_OR_TRANSPORT =
+  "Firebase Analytics needs the native tier, or a transport, mp or collector passed to getAnalytics";
+
+export class UnavailableAnalytics implements Analytics {
+  private reject(): Promise<void> {
+    const rejected = Promise.reject(
+      new FirebaseError(
+        CODES.unavailable,
+        NEEDS_NATIVE_TIER_OR_TRANSPORT,
+        "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+      ),
+    );
+    // why: callers fire and forget these, and NSH logs every rejection nobody handles.
+    rejected.catch(() => {});
+    return rejected;
+  }
+
+  logEvent(name: string, params?: Record<string, string | number | boolean>): Promise<void> {
+    validateEventName(name);
+    validateParams(params);
+    return this.reject();
+  }
+
+  setUserProperty(key: string, value: string | number | boolean): Promise<void> {
+    validateUserProperty(key, value);
+    return this.reject();
+  }
+
+  setUserId(_userId: string | null): Promise<void> {
+    return this.reject();
+  }
+
+  logScreenView(_screenName: string, _screenClass?: string): Promise<void> {
+    return this.reject();
+  }
+
+  setConsent(_consent: Consent): Promise<void> {
+    return this.reject();
+  }
+
+  setDebugViewEnabled(_enabled: boolean): Promise<void> {
+    return this.reject();
   }
 }
 
@@ -356,5 +393,7 @@ export function getAnalytics(
   if (app.tier.kind === "native" && !wantsPure) {
     return new NativeAnalytics(app.tier);
   }
-  return new QueuedAnalytics(app, resolveConfig(config), config.storage);
+  const transport = transportOf(config);
+  if (!transport) return new UnavailableAnalytics();
+  return new QueuedAnalytics(app, resolveConfig(config, transport), config.storage);
 }

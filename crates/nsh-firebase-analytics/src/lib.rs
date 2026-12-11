@@ -3,6 +3,7 @@ pub mod clock;
 pub mod model;
 pub mod queue;
 pub mod storage;
+mod sync;
 pub mod transport;
 pub mod validate;
 

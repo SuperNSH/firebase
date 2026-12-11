@@ -15,13 +15,16 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.util.Log;
 
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.analytics.FirebaseAnalytics;
+import com.google.firebase.appcheck.AppCheckProviderFactory;
 import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory;
+import com.google.firebase.appcheck.internal.DefaultFirebaseAppCheck;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.google.firebase.firestore.DocumentSnapshot;
 import com.google.firebase.firestore.FirebaseFirestore;
@@ -41,11 +44,11 @@ import org.json.JSONObject;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
-import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public final class NshFirebase {
@@ -60,21 +63,22 @@ public final class NshFirebase {
     private static final int NOTIFICATION_ID = 1;
     private static final String SILENT_GROUP = "dev.nsh.firebase.silent";
 
-    private static FirebaseOptions defaultOptions() {
-        return new FirebaseOptions.Builder()
-                .setApplicationId("1:123456789012:android:abc123def456")
-                .setApiKey("AIzaSyFAKE-nsh-firebase-demo-0000000000")
-                .setProjectId("demo-nsh")
-                .setGcmSenderId("123456789012")
-                .setStorageBucket("demo-nsh.appspot.com")
-                .build();
+    private static final Set<String> WITHOUT_FIREBASE = Set.of(
+            "firebase.messaging.permission", "firebase.messaging.requestPermission",
+            "firebase.messaging.show", "firebase.messaging.close", "firebase.messaging.setBadge");
+
+    interface Reply {
+        void resolve(Object value);
+
+        void reject(String message);
     }
 
     private static WeakReference<Context> appContext;
     private static WeakReference<com.longbridge.nsh.NshView> viewRef;
+    private static WeakReference<Context> viewContext;
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final Map<String, Trace> traces = new HashMap<>();
-    private static boolean appCheckFactorySet;
+    private static AppCheckProviderFactory replacedByDebug;
     private static Listener listener;
 
     public interface Listener {
@@ -95,12 +99,21 @@ public final class NshFirebase {
 
     public static synchronized boolean init(Context context) {
         ensureChannel(context);
-        if (!FirebaseApp.getApps(context).isEmpty()) return true;
-        FirebaseOptions options = optionsFromAssets(context);
-        if (options == null) options = defaultOptions();
-        FirebaseApp app = FirebaseApp.initializeApp(context, options);
-        report(app != null ? "FirebaseApp initialized (project " + options.getProjectId() + ")" : "FirebaseApp was null");
-        return app != null;
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseOptions options = optionsFromAssets(context);
+            if (options == null) {
+                report("Firebase is not configured: the app has no readable google-services.json asset and no Firebase resources");
+                return false;
+            }
+            FirebaseApp.initializeApp(context, options);
+            report("FirebaseApp initialized (project " + options.getProjectId() + ")");
+        }
+        try {
+            useAppCheck(false);
+        } catch (RuntimeException | LinkageError e) {
+            Log.w(TAG, "cannot install the App Check provider", e);
+        }
+        return true;
     }
 
     private static void ensureChannel(Context context) {
@@ -137,7 +150,7 @@ public final class NshFirebase {
 
     public static void register(com.longbridge.nsh.NshView nsh) {
         viewRef = new WeakReference<>(nsh);
-        appContext = new WeakReference<>(nsh.getContext().getApplicationContext());
+        attach(nsh.getContext());
 
         String[] names = {
                 "firebase.messaging.token", "firebase.messaging.permission",
@@ -146,7 +159,7 @@ public final class NshFirebase {
                 "firebase.messaging.subscribe", "firebase.messaging.unsubscribe",
                 "firebase.analytics.logEvent", "firebase.analytics.setUserId",
                 "firebase.analytics.setUserProperty", "firebase.analytics.logScreenView",
-                "firebase.analytics.setConsent",
+                "firebase.analytics.setConsent", "firebase.analytics.setDebugViewEnabled",
                 "firebase.perf.startTrace", "firebase.perf.stopTrace",
                 "firebase.perf.recordHttpMetric",
                 "firebase.firestore.getDoc", "firebase.firestore.setDoc",
@@ -165,20 +178,39 @@ public final class NshFirebase {
         for (String name : names) nsh.handle(name, (data, reply) -> handle(name, data, reply));
     }
 
+    static void attach(Context context) {
+        viewContext = new WeakReference<>(context);
+        appContext = new WeakReference<>(context.getApplicationContext());
+    }
+
     public static void appLoaded() {
         main.post(NshFirebase::drainPending);
     }
 
-    private static void handle(String name, Object data, com.longbridge.nsh.NshHostReply reply) {
+    private static void handle(String name, Object data, com.longbridge.nsh.NshHostReply answer) {
         Map<?, ?> args = data instanceof Map ? (Map<?, ?>) data : null;
-        Context context = appContext != null ? appContext.get() : null;
+        Reply reply = new Reply() {
+            @Override
+            public void resolve(Object value) {
+                answer.resolve(value);
+            }
+
+            @Override
+            public void reject(String message) {
+                answer.reject(message);
+            }
+        };
         report("handle " + name);
-        main.post(() -> dispatch(name, args, context, reply));
+        main.post(() -> dispatch(name, args, reply));
     }
 
-    private static void dispatch(String name, Map<?, ?> args, Context context,
-                                 com.longbridge.nsh.NshHostReply reply) {
+    static void dispatch(String name, Map<?, ?> args, Reply reply) {
+        Context context = appContext != null ? appContext.get() : null;
         try {
+            if (!WITHOUT_FIREBASE.contains(name) && FirebaseApp.getApps(context).isEmpty()) {
+                reply.reject(name + ": Firebase is not configured; call NshFirebase.init first");
+                return;
+            }
             switch (name) {
                 case "firebase.messaging.token": token(reply); break;
                 case "firebase.messaging.permission":
@@ -208,40 +240,39 @@ public final class NshFirebase {
                 case "firebase.messaging.unsubscribe": topic(args, reply, false); break;
                 case "firebase.analytics.logEvent": {
                     Bundle params = bundle(args == null ? null : args.get("params"));
-                    analytics(context).logEvent(str(args, "name"), params);
+                    FirebaseAnalytics.getInstance(context).logEvent(str(args, "name"), params);
                     reply.resolve(Boolean.TRUE);
                     break;
                 }
                 case "firebase.analytics.setUserId": {
-                    analytics(context).setUserId(str(args, "userId"));
+                    FirebaseAnalytics.getInstance(context).setUserId(HandlerArguments.userId(args));
                     reply.resolve(Boolean.TRUE);
                     break;
                 }
                 case "firebase.analytics.setUserProperty": {
-                    analytics(context).setUserProperty(str(args, "name"), str(args, "value"));
+                    FirebaseAnalytics.getInstance(context).setUserProperty(
+                            HandlerArguments.userPropertyName(args), HandlerArguments.userPropertyValue(args));
                     reply.resolve(Boolean.TRUE);
                     break;
                 }
                 case "firebase.analytics.logScreenView": {
                     Bundle params = new Bundle();
-                    params.putString(FirebaseAnalytics.Param.SCREEN_NAME, str(args, "screenName"));
-                    String screenClass = args == null ? null : (String) args.get("screenClass");
+                    params.putString(FirebaseAnalytics.Param.SCREEN_NAME, HandlerArguments.screenName(args));
+                    String screenClass = HandlerArguments.screenClass(args);
                     if (screenClass != null) params.putString(FirebaseAnalytics.Param.SCREEN_CLASS, screenClass);
-                    analytics(context).logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, params);
+                    FirebaseAnalytics.getInstance(context).logEvent(FirebaseAnalytics.Event.SCREEN_VIEW, params);
                     reply.resolve(Boolean.TRUE);
                     break;
                 }
                 case "firebase.analytics.setConsent": {
-                    Map<FirebaseAnalytics.ConsentType, FirebaseAnalytics.ConsentStatus> consent =
-                            new EnumMap<>(FirebaseAnalytics.ConsentType.class);
-                    putConsent(consent, args, "analyticsStorage", FirebaseAnalytics.ConsentType.ANALYTICS_STORAGE);
-                    putConsent(consent, args, "adStorage", FirebaseAnalytics.ConsentType.AD_STORAGE);
-                    putConsent(consent, args, "adUserData", FirebaseAnalytics.ConsentType.AD_USER_DATA);
-                    putConsent(consent, args, "adPersonalization", FirebaseAnalytics.ConsentType.AD_PERSONALIZATION);
-                    analytics(context).setConsent(consent);
+                    FirebaseAnalytics.getInstance(context).setConsent(HandlerArguments.consent(args));
                     reply.resolve(Boolean.TRUE);
                     break;
                 }
+                case "firebase.analytics.setDebugViewEnabled":
+                    reply.reject("firebase.analytics.setDebugViewEnabled: an app cannot switch DebugView; run "
+                            + "adb shell setprop debug.firebase.analytics.app " + context.getPackageName());
+                    break;
                 case "firebase.perf.startTrace": {
                     Trace trace = FirebasePerformance.startTrace(str(args, "name"));
                     String id = UUID.randomUUID().toString();
@@ -260,7 +291,7 @@ public final class NshFirebase {
                     reply.resolve(Boolean.TRUE);
                     break;
                 }
-                case "firebase.perf.recordHttpMetric": recordHttpMetric(args, context, reply); break;
+                case "firebase.perf.recordHttpMetric": recordHttpMetric(args, reply); break;
                 case "firebase.firestore.getDoc": firestoreGetDoc(args, reply); break;
                 case "firebase.firestore.setDoc": firestoreSetDoc(args, reply); break;
                 case "firebase.firestore.addDoc": firestoreAddDoc(args, reply); break;
@@ -307,18 +338,18 @@ public final class NshFirebase {
                 case "firebase.functions.call": functionsCall(args, reply); break;
                 default: reply.reject("firebase/unimplemented: " + name);
             }
-        } catch (Exception e) {
-            reply.reject("firebase/" + name + " failed: " + e.getMessage());
+        } catch (Throwable e) {
+            reply.reject(name + " failed: " + e.getMessage());
         }
     }
 
-    private static void token(com.longbridge.nsh.NshHostReply reply) {
+    private static void token(Reply reply) {
         FirebaseMessaging messaging = FirebaseMessaging.getInstance();
         messaging.getToken().addOnSuccessListener(token -> reply.resolve(map("token", token)))
                 .addOnFailureListener(e -> reply.reject("firebase/token: FCM registration failed: " + e.getMessage()));
     }
 
-    private static void topic(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply, boolean subscribe) {
+    private static void topic(Map<?, ?> args, Reply reply, boolean subscribe) {
         String topicName = str(args, "topic");
         FirebaseMessaging messaging = FirebaseMessaging.getInstance();
         com.google.android.gms.tasks.Task<Void> task = subscribe
@@ -328,25 +359,31 @@ public final class NshFirebase {
                 .addOnFailureListener(e -> reply.reject("firebase/topics: " + (subscribe ? "subscribe " : "unsubscribe ") + topicName + " failed: " + e.getMessage()));
     }
 
-    private static void recordHttpMetric(Map<?, ?> event, Context context, com.longbridge.nsh.NshHostReply reply) {
-        String url = str(event, "url");
-        if (url.isEmpty()) {
-            reply.reject("firebase/perf: recordHttpMetric needs a NetworkEvent with a url");
+    private static void recordHttpMetric(Map<?, ?> args, Reply reply) {
+        if (!HandlerArguments.isTimed(args)) {
+            report("firebase.perf.recordHttpMetric: not recorded, it has no durationMs");
+            reply.resolve(Boolean.FALSE);
             return;
         }
-        HttpMetric metric = performance(context).newHttpMetric(url, str(event, "method", "GET"));
-        Number status = (Number) event.get("status");
-        if (status != null) metric.setHttpResponseCode(status.intValue());
-        Number requestBytes = (Number) event.get("requestBytes");
-        if (requestBytes != null) metric.setRequestPayloadSize(requestBytes.longValue());
-        Number responseBytes = (Number) event.get("responseBytes");
-        if (responseBytes != null) metric.setResponsePayloadSize(responseBytes.longValue());
+        HandlerArguments.HttpMetricArguments event = HandlerArguments.httpMetric(args);
+        HttpMetric metric = FirebasePerformance.getInstance().newHttpMetric(event.url, event.method);
+        if (event.status != null) metric.setHttpResponseCode(event.status.intValue());
+        if (event.requestBytes != null) metric.setRequestPayloadSize(event.requestBytes.longValue());
+        if (event.responseBytes != null) metric.setResponsePayloadSize(event.responseBytes.longValue());
+        long started = SystemClock.elapsedRealtime();
         metric.start();
-        metric.stop();
-        reply.resolve(Boolean.TRUE);
+        // why: the SDK takes no duration, it only times start to stop.
+        main.postDelayed(() -> {
+            if (!event.matches(SystemClock.elapsedRealtime() - started)) {
+                reply.reject("firebase.perf.recordHttpMetric: the app was too busy to time the metric");
+                return;
+            }
+            metric.stop();
+            reply.resolve(Boolean.TRUE);
+        }, event.durationMs);
     }
 
-    private static void firestoreGetDoc(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void firestoreGetDoc(Map<?, ?> args, Reply reply) {
         String path = str(args, "path");
         if (path.isEmpty()) {
             reply.reject("firebase/firestore: getDoc needs a path");
@@ -363,7 +400,7 @@ public final class NshFirebase {
                         "firebase/firestore: getDoc " + path + " failed: " + e.getMessage()));
     }
 
-    private static void firestoreSetDoc(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void firestoreSetDoc(Map<?, ?> args, Reply reply) {
         String path = str(args, "path");
         Object data = args == null ? null : args.get("data");
         if (path.isEmpty() || !(data instanceof Map)) {
@@ -379,7 +416,7 @@ public final class NshFirebase {
                         "firebase/firestore: setDoc " + path + " failed: " + e.getMessage()));
     }
 
-    private static void firestoreAddDoc(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void firestoreAddDoc(Map<?, ?> args, Reply reply) {
         String collectionPath = str(args, "collectionPath");
         Object data = args == null ? null : args.get("data");
         if (collectionPath.isEmpty() || !(data instanceof Map)) {
@@ -394,7 +431,7 @@ public final class NshFirebase {
                         "firebase/firestore: addDoc " + collectionPath + " failed: " + e.getMessage()));
     }
 
-    private static void firestoreDeleteDoc(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void firestoreDeleteDoc(Map<?, ?> args, Reply reply) {
         String path = str(args, "path");
         if (path.isEmpty()) {
             reply.reject("firebase/firestore: deleteDoc needs a path");
@@ -406,7 +443,7 @@ public final class NshFirebase {
                         "firebase/firestore: deleteDoc " + path + " failed: " + e.getMessage()));
     }
 
-    private static void firestoreRunQuery(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void firestoreRunQuery(Map<?, ?> args, Reply reply) {
         String collectionPath = str(args, "collectionPath");
         if (collectionPath.isEmpty()) {
             reply.reject("firebase/firestore: runQuery needs a collectionPath");
@@ -457,7 +494,7 @@ public final class NshFirebase {
                         "firebase/firestore: runQuery " + collectionPath + " failed: " + e.getMessage()));
     }
 
-    private static void remoteConfigSetDefaults(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void remoteConfigSetDefaults(Map<?, ?> args, Reply reply) {
         Map<?, ?> raw = mapArg(args, "map");
         if (raw == null) {
             reply.reject("firebase/remote-config: setDefaults needs a map");
@@ -476,7 +513,7 @@ public final class NshFirebase {
                         "firebase/remote-config: setDefaults failed: " + e.getMessage()));
     }
 
-    private static void remoteConfigGetDefaults(com.longbridge.nsh.NshHostReply reply) {
+    private static void remoteConfigGetDefaults(Reply reply) {
         Map<String, Object> map = new HashMap<>();
         for (Map.Entry<String, FirebaseRemoteConfigValue> entry
                 : FirebaseRemoteConfig.getInstance().getAll().entrySet()) {
@@ -486,7 +523,7 @@ public final class NshFirebase {
         reply.resolve(map("map", map));
     }
 
-    private static void remoteConfigFetchAndActivate(com.longbridge.nsh.NshHostReply reply) {
+    private static void remoteConfigFetchAndActivate(Reply reply) {
         FirebaseRemoteConfig.getInstance().fetchAndActivate()
                 .addOnSuccessListener(activated -> {
                     Map<String, Object> out = new HashMap<>();
@@ -499,7 +536,7 @@ public final class NshFirebase {
                         "firebase/remote-config: fetchAndActivate failed: " + e.getMessage()));
     }
 
-    private static void remoteConfigGet(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void remoteConfigGet(Map<?, ?> args, Reply reply) {
         FirebaseRemoteConfigValue value =
                 FirebaseRemoteConfig.getInstance().getValue(str(args, "key"));
         boolean unset = value.getSource() == FirebaseRemoteConfig.VALUE_SOURCE_STATIC;
@@ -533,19 +570,47 @@ public final class NshFirebase {
         FirebaseCrashlytics.getInstance().recordException(error);
     }
 
-    private static void appCheckGetToken(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
-        if (bool(args, "debug") && !appCheckFactorySet) {
-            FirebaseAppCheck.getInstance()
-                    .installAppCheckProviderFactory(DebugAppCheckProviderFactory.getInstance());
-            appCheckFactorySet = true;
-        }
+    private static void appCheckGetToken(Map<?, ?> args, Reply reply) {
+        useAppCheck(bool(args, "debug"));
         FirebaseAppCheck.getInstance().getAppCheckToken(false)
                 .addOnSuccessListener(token -> reply.resolve(map("token", token.getToken())))
                 .addOnFailureListener(e -> reply.reject(
                         "firebase/app-check: getToken failed: " + e.getMessage()));
     }
 
-    private static void functionsCall(Map<?, ?> args, com.longbridge.nsh.NshHostReply reply) {
+    private static void useAppCheck(boolean debug) {
+        FirebaseAppCheck appCheck = FirebaseAppCheck.getInstance();
+        AppCheckProviderFactory installed =
+                ((DefaultFirebaseAppCheck) appCheck).getInstalledAppCheckProviderFactory();
+        boolean debugging = installed instanceof DebugAppCheckProviderFactory;
+        AppCheckProviderFactory wanted = null;
+        if (debug && !debugging) {
+            wanted = DebugAppCheckProviderFactory.getInstance();
+            replacedByDebug = installed;
+        } else if (!debug && debugging) {
+            wanted = replacedByDebug;
+            replacedByDebug = null;
+        } else if (installed == null) {
+            wanted = playIntegrityFactory();
+        }
+        if (wanted != null) appCheck.installAppCheckProviderFactory(wanted);
+    }
+
+    // why: firebase-appcheck-playintegrity is an optional dependency of the app, so nothing here may link to it.
+    private static AppCheckProviderFactory playIntegrityFactory() {
+        try {
+            return (AppCheckProviderFactory) Class
+                    .forName("com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory")
+                    .getMethod("getInstance").invoke(null);
+        } catch (ClassNotFoundException absent) {
+            return null;
+        } catch (ReflectiveOperationException | LinkageError e) {
+            Log.w(TAG, "cannot use Play Integrity", e);
+            return null;
+        }
+    }
+
+    private static void functionsCall(Map<?, ?> args, Reply reply) {
         String name = str(args, "name");
         if (name.isEmpty()) {
             reply.reject("firebase/functions: call needs a name");
@@ -558,11 +623,11 @@ public final class NshFirebase {
                         "firebase/functions: call " + name + " failed: " + e.getMessage()));
     }
 
-    private static String fetchStatusName(int status) {
+    static String fetchStatusName(int status) {
         if (status == FirebaseRemoteConfig.LAST_FETCH_STATUS_SUCCESS) return "success";
         if (status == FirebaseRemoteConfig.LAST_FETCH_STATUS_FAILURE) return "failure";
         if (status == FirebaseRemoteConfig.LAST_FETCH_STATUS_THROTTLED) return "throttled";
-        return "no-fetch-yet";
+        return "no_fetch_yet";
     }
 
     private static Object canonicalJsonValue(String raw) {
@@ -769,10 +834,14 @@ public final class NshFirebase {
         return false;
     }
 
-    private static void requestPermission(Context context, com.longbridge.nsh.NshHostReply reply) {
-        Activity activity = activity(context);
-        if (activity == null || !permission(context).equals("default")) {
+    private static void requestPermission(Context context, Reply reply) {
+        if (!permission(context).equals("default")) {
             reply.resolve(map("permission", permission(context)));
+            return;
+        }
+        Activity activity = activity(viewContext != null ? viewContext.get() : null);
+        if (activity == null) {
+            reply.reject("firebase.messaging.requestPermission needs an Activity: make the NshView with one as its context");
             return;
         }
         Results results = results(activity);
@@ -858,28 +927,6 @@ public final class NshFirebase {
             Log.w(TAG, "cannot show a notification", e);
             return false;
         }
-    }
-
-    private static FirebaseAnalytics analytics(Context context) {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            throw new IllegalStateException("call NshFirebase.init before the firebase.analytics handlers");
-        }
-        return FirebaseAnalytics.getInstance(context);
-    }
-
-    private static FirebasePerformance performance(Context context) {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            throw new IllegalStateException("call NshFirebase.init before the firebase.perf handlers");
-        }
-        return FirebasePerformance.getInstance();
-    }
-
-    private static void putConsent(Map<FirebaseAnalytics.ConsentType, FirebaseAnalytics.ConsentStatus> consent,
-                                   Map<?, ?> args, String key, FirebaseAnalytics.ConsentType type) {
-        String value = args == null ? null : (String) args.get(key);
-        if (value == null) return;
-        consent.put(type, "granted".equals(value)
-                ? FirebaseAnalytics.ConsentStatus.GRANTED : FirebaseAnalytics.ConsentStatus.DENIED);
     }
 
     private static Bundle bundle(Object value) {

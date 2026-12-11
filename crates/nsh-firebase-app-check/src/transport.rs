@@ -6,6 +6,8 @@ use nsh_core::{
 };
 use nsh_firebase_core::{FirebaseError, send};
 
+use crate::sync::lock;
+
 pub trait Exchange: Send + Sync {
     fn exchange<'a>(
         &'a self,
@@ -44,7 +46,7 @@ impl RecordingExchange {
     }
 
     pub fn answer(&self, status: u16, body: impl Into<String>) {
-        *self.script.lock().expect("recording exchange lock") = Script::Reply(HttpResponse {
+        *lock(&self.script) = Script::Reply(HttpResponse {
             head: HttpHead {
                 status,
                 ..HttpHead::default()
@@ -54,14 +56,11 @@ impl RecordingExchange {
     }
 
     pub fn fail(&self, error: FirebaseError) {
-        *self.script.lock().expect("recording exchange lock") = Script::Fail(error);
+        *lock(&self.script) = Script::Fail(error);
     }
 
     pub fn requests(&self) -> Vec<HttpRequest> {
-        self.requests
-            .lock()
-            .expect("recording exchange lock")
-            .clone()
+        lock(&self.requests).clone()
     }
 }
 
@@ -71,11 +70,8 @@ impl Exchange for RecordingExchange {
         request: HttpRequest,
     ) -> Pin<Box<dyn Future<Output = Result<HttpResponse, FirebaseError>> + 'a>> {
         Box::pin(async move {
-            self.requests
-                .lock()
-                .expect("recording exchange lock")
-                .push(request);
-            match &*self.script.lock().expect("recording exchange lock") {
+            lock(&self.requests).push(request);
+            match &*lock(&self.script) {
                 Script::Idle => Err(FirebaseError::new(
                     nsh_firebase_core::error::NETWORK,
                     "the recording exchange has no scripted answer",
