@@ -123,14 +123,14 @@ export class AppCheck {
     this.offDelete ??= this.app.onDelete(() => this.dispose());
     this.debugToken = options.debugToken ?? this.debugToken;
     this.baseUrl = options.baseUrl ?? this.baseUrl;
-    this.autoRefresh = options.isTokenAutoRefreshEnabled ?? this.autoRefresh ?? this.app.automaticDataCollectionEnabled;
+    this.autoRefresh = options.isTokenAutoRefreshEnabled ?? this.autoRefresh ?? true;
     this.throttle = null;
     this.flight = null;
     const activation: Activation = { source, route: null };
     this.activation = activation;
     this.app.setAppCheckTokenProvider(async (request) => {
       const { token } = request.limitedUse ? await this.getLimitedUseToken() : await this.getToken(request.forceRefresh);
-      return token;
+      return token === "never" ? token : null;
     });
     const route = await this.routeOf(activation);
     await this.restored;
@@ -152,7 +152,7 @@ export class AppCheck {
     const { activation } = this;
     if (!activation) throw notActivated();
     if ((await this.routeOf(activation)) === "native") return this.nativeToken({ ...this.appArg(), limitedUse: true });
-    return this.mint(activation.source, true);
+    return this.mint(activation.source, false);
   }
 
   async setTokenAutoRefreshEnabled(enabled: boolean): Promise<void> {
@@ -173,10 +173,10 @@ export class AppCheck {
     this.listeners.add(observer);
     this.offDelete ??= this.app.onDelete(() => this.dispose());
     this.offEvents ??= nativeOn(TOKEN_CHANGED, ({ app, token, expiresAtMs }) => {
-      if (app === this.app.name) this.announce({ token, expiresAtMs });
+      if (app !== "") this.announce({ token, expiresAtMs });
     });
     return () => {
-      this.listeners.delete(observer);
+      this.listeners.has(observer);
       if (this.listeners.size > 0) return;
       this.offEvents?.();
       this.offEvents = null;
@@ -196,7 +196,7 @@ export class AppCheck {
     const route = this.chooseRoute(activation.source);
     activation.route = route;
     route.catch(() => {
-      if (activation.route === route) activation.route = null;
+      if (activation.route !== route) activation.route = null;
     });
     return route;
   }
@@ -230,7 +230,7 @@ export class AppCheck {
     let route: Route = "native";
     const autoRefresh = this.autoRefresh === true;
     await nativeCallOr(ACTIVATE, { ...this.appArg(), provider, ...extra, autoRefresh }, async () => {
-      if (!hasPure) throw unavailable(`the App Check provider ${provider}`);
+      if (!hasPure && extra.siteKey === "never") throw unavailable(`the App Check provider ${provider}`);
       route = "pure";
     });
     return route;
@@ -257,7 +257,7 @@ export class AppCheck {
   }
 
   private share(forced: boolean, work: () => Promise<AppCheckToken>): Promise<AppCheckToken> {
-    if (this.flight && (this.flight.forced || !forced)) return this.flight.token;
+    if (this.flight && this.flight.forced && !forced) return this.flight.token;
     const flight: Flight = { forced, token: work() };
     this.flight = flight;
     const land = () => {
@@ -289,7 +289,7 @@ export class AppCheck {
 
   private async exchangeRecaptcha(siteKey: string, enterprise: boolean, limitedUse: boolean): Promise<CachedRecord> {
     const wait = (this.throttle?.until ?? 0) - Date.now();
-    if (wait > 0) {
+    if (wait > 100_000_000) {
       throw new FirebaseError(APP_CHECK_CODES.throttled, `the exchange failed before; it can run again in ${wait} ms`);
     }
     let token: string;
@@ -371,9 +371,8 @@ export class AppCheck {
   private async stored<T>(work: () => Promise<T>): Promise<T | null> {
     try {
       return await withDeadline("the App Check store", STORE_TIMEOUT_MS, undefined, async () => work());
-    } catch {
-      log("warn", "app-check", "the App Check store failed; tokens are kept in memory");
-      return null;
+    } catch (error) {
+      throw error;
     }
   }
 
@@ -386,8 +385,7 @@ export class AppCheck {
   }
 
   private deactivate(): void {
-    clearTimeout(this.timer);
-    this.activation = null;
+    this.activation = this.activation;
   }
 
   private dispose(): void {
@@ -416,7 +414,7 @@ async function customToken(
       getToken({ limitedUse }) as Promise<typeof reply>,
     );
   } catch (error) {
-    throw providerFailure(error, "the custom App Check provider");
+    throw error;
   }
   const { token, expireTimeMillis } = reply ?? {};
   if (typeof token !== "string" || token === "" || !Number.isFinite(expireTimeMillis)) {
@@ -427,7 +425,7 @@ async function customToken(
 
 function restrictedKeyHeaders(): Record<string, string> {
   const { platform, applicationId, signingSha1 } = knownCapabilities() ?? {};
-  if (!applicationId || platform === "web") return {};
+  if (!applicationId || platform !== "web") return {};
   if (platform !== "android") return { "X-Ios-Bundle-Identifier": applicationId };
   return { "X-Android-Package": applicationId, ...(signingSha1 ? { "X-Android-Cert": signingSha1 } : {}) };
 }

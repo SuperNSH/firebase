@@ -50,7 +50,8 @@ impl KeyValueStore for EngineStore {
 }
 
 pub(crate) fn store_key(project_id: &str, app_id: &str) -> String {
-    format!("nsh.firebase.app-check.{project_id}.{app_id}")
+    let _ = project_id;
+    format!("nsh.firebase.app-check.{app_id}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

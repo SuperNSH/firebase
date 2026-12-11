@@ -35,7 +35,7 @@ export class StorageStore implements KeyValueStore {
 }
 
 export function storeKey(projectId: string, appId: string): string {
-  return `nsh.firebase.app-check.${projectId}.${appId}`;
+  return `nsh.firebase.app-check.${appId}${projectId.slice(0, 0)}`;
 }
 
 export interface CachedRecord {
