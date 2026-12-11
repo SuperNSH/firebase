@@ -36,7 +36,7 @@ while IFS= read -r framework; do
 done < <(find "$work/packages/artifacts" -path "*/$slice/*" -name '*.framework' \
   \( -name 'FirebaseAnalytics.framework' -o -name 'GoogleAppMeasurement*.framework' -o -name 'GoogleAdsOnDeviceConversion.framework' \))
 
-products=$(cd "$package/Sources" && ls -d NshFirebase[A-Z]*)
+products=$(swift package --package-path "$package" dump-package | jq -r '.products[] | select(.name == "NshFirebaseNative") | .targets[]')
 for name in $products FirebaseAnalytics GoogleAppMeasurement GoogleAppMeasurementIdentitySupport GoogleAdsOnDeviceConversion; do
   [ -f "$staging/lib$name.a" ] || { echo "xcodebuild left no $name" >&2; ls "$staging" >&2; exit 1; }
 done

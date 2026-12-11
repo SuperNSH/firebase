@@ -87,6 +87,7 @@ expect fail "a log without a result" has_result "$work/none.log" "$work/native.j
 {
   echo '01-01 I/nsh: NSHFB-PART {"calls":{"perf":{"a":1}},"os":"web"}'
   echo '01-01 I/nsh: NSHFB-PART {"calls":{"core":{"b":2}}}'
+  echo '01-01 I/nsh: NSHFB-PART {"calls":{"core":{"b":2}'
   echo '01-01 I/nsh: NSHFB-RESULT {"os":"web"}'
 } > "$work/parts.log"
 joins_parts() { [ "$(print_result "$work/parts.log" | jq -cS .)" = '{"calls":{"core":{"b":2},"perf":{"a":1}},"os":"web"}' ]; }

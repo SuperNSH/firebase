@@ -29,5 +29,5 @@ no_fatal_lines() {
 }
 
 print_result() {
-  cat "$@" 2> /dev/null | sed -nE 's/.*NSHFB-(PART|RESULT) (\{.*\}).*/\2/p' | jq -s 'reduce .[] as $part ({}; . * $part)'
+  cat "$@" 2> /dev/null | sed -nE 's/.*NSHFB-(PART|RESULT) (\{.*\}).*/\2/p' | jq -R 'fromjson? // empty' | jq -s 'reduce .[] as $part ({}; . * $part)'
 }
