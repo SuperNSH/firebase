@@ -10,6 +10,7 @@ export const rust: Record<string, string[]> = {
   crashlytics: [...UNAVAILABLE, "crashlytics/unavailable"],
   "data-connect": UNAVAILABLE,
   database: ANSWERED,
+  "database.listen": ANSWERED,
   firestore: ANSWERED,
   functions: ANSWERED,
   "in-app-messaging": UNAVAILABLE,

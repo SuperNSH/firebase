@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tsx } from "../../examples/tsx-app/tests/smoke/expected";
+import { outcomeOf } from "../../examples/tsx-app/tests/smoke/outcome";
 
 const TEST_LIMIT_MS = 60_000;
 
@@ -42,6 +43,10 @@ test("an app that never finishes its results fails", () => {
   const { exitCode, output } = launch(...results, stay);
   expect(exitCode).toBe(1);
   expect(output).toContain("no finished NSHFB-RESULT within 5 s");
+}, TEST_LIMIT_MS);
+
+test("a probe that never ends counts as hung", async () => {
+  expect(await outcomeOf(() => new Promise(() => {}))).toBe("hung");
 }, TEST_LIMIT_MS);
 
 test("an app with a hung product fails", () => {

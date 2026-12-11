@@ -1,4 +1,4 @@
-import { answers } from "../../examples/tsx-app/tests/smoke/answers";
+import { answers, LIVE_BODY, LIVE_PATH } from "../../examples/tsx-app/tests/smoke/answers";
 import { misses, rust, tsx } from "../../examples/tsx-app/tests/smoke/expected";
 import { targets } from "./targets";
 import type { Launch } from "./targets";
@@ -20,14 +20,15 @@ const stubs = Object.entries(answers).map(([port, body]) =>
   Bun.serve({
     hostname: "127.0.0.1",
     port: Number(port),
-    fetch: () =>
-      Response.json(body, {
-        headers: {
-          "Access-Control-Allow-Origin": "*",
-          "Access-Control-Allow-Headers": "*",
-          "Access-Control-Allow-Methods": "*",
-        },
-      }),
+    fetch: ({ url }) => {
+      const headers = {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Headers": "*",
+        "Access-Control-Allow-Methods": "*",
+      };
+      if (new URL(url).pathname !== LIVE_PATH) return Response.json(body, { headers });
+      return new Response(LIVE_BODY, { headers: { ...headers, "Content-Type": "text/event-stream" } });
+    },
   }),
 );
 

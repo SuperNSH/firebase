@@ -1,6 +1,9 @@
-use std::sync::Arc;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
-use nsh_core::platform::HttpRequest;
+use nsh_core::{platform::HttpRequest, prelude::*};
 use nsh_firebase_ai::FirebaseAi;
 use nsh_firebase_analytics::{Analytics, AnalyticsConfig};
 use nsh_firebase_app_check::{AppCheck, AppCheckOptions};
@@ -9,7 +12,9 @@ use nsh_firebase_auth::Auth;
 use nsh_firebase_core::{FirebaseApp, FirebaseError, PureHost};
 use nsh_firebase_crashlytics::Crashlytics;
 use nsh_firebase_data_connect::DataConnect;
-use nsh_firebase_database::{Database, StreamSink, StreamTask, StreamTransport};
+use nsh_firebase_database::{
+    Database, EngineReconnect, ListenStatus, Listener, StreamSink, StreamTask, StreamTransport,
+};
 use nsh_firebase_firestore::Firestore;
 use nsh_firebase_functions::Functions;
 use nsh_firebase_in_app_messaging::InAppMessaging;
@@ -19,7 +24,7 @@ use nsh_firebase_perf::Perfmon;
 use nsh_firebase_phone_number_verification::PhoneNumberVerification;
 use nsh_firebase_remote_config::RemoteConfig;
 use nsh_firebase_storage::FirebaseStorage;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::{Probe, answered};
 
@@ -36,6 +41,10 @@ pub fn all(app: &Arc<FirebaseApp>) -> Vec<(&'static str, Probe)> {
         ("crashlytics", Box::pin(crashlytics())),
         ("data-connect", Box::pin(data_connect())),
         ("database", Box::pin(database(Arc::clone(app)))),
+        (
+            "database.listen",
+            Box::pin(database_listen(Arc::clone(app))),
+        ),
         ("firestore", Box::pin(firestore(Arc::clone(app)))),
         ("functions", Box::pin(functions(Arc::clone(app)))),
         ("in-app-messaging", Box::pin(in_app_messaging())),
@@ -91,9 +100,43 @@ async fn data_connect() -> Result<(), FirebaseError> {
 }
 
 async fn database(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
-    let database = Database::from_app(&app, Arc::new(NoStream))?;
+    let database = Database::from_app(&app, Arc::new(WholeBodyStream))?;
     let value = database.r#ref("smoke").get().await?;
     answered(value == Some(json!({ "ok": true })))
+}
+
+#[derive(Default)]
+struct Heard {
+    dropped: bool,
+    value: Option<Value>,
+}
+
+async fn database_listen(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
+    let database = Database::from_app(&app, Arc::new(WholeBodyStream))?;
+    let heard = Arc::new(Mutex::new(Heard::default()));
+    let listener: Listener = {
+        let heard = Arc::clone(&heard);
+        Arc::new(move |value, status| {
+            let mut heard = heard.lock().unwrap();
+            match status {
+                ListenStatus::Reconnecting { .. } => heard.dropped = true,
+                ListenStatus::Live if heard.dropped => heard.value = value.cloned(),
+                _ => {}
+            }
+        })
+    };
+    let handle = database
+        .r#ref("live")
+        .listen(Arc::new(EngineReconnect), listener)?;
+    let value = loop {
+        let value = heard.lock().unwrap().value.clone();
+        match value {
+            Some(value) => break value,
+            None => timer(Duration::from_millis(100)).await,
+        }
+    };
+    handle.off();
+    answered(value == json!({ "ok": true }))
 }
 
 async fn firestore(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
@@ -148,14 +191,26 @@ async fn storage(app: Arc<FirebaseApp>) -> Result<(), FirebaseError> {
     answered(metadata.name == "smoke.bin")
 }
 
-struct NoStream;
+struct WholeBodyStream;
 
-impl StreamTransport for NoStream {
-    fn open(&self, _request: HttpRequest, _sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
-        Box::new(NoStream)
+impl StreamTransport for WholeBodyStream {
+    fn open(&self, request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
+        spawn(async move {
+            match fetch(request).await {
+                Ok(response) => {
+                    sink.head(response.status());
+                    sink.data(response.text().into_bytes());
+                    sink.end();
+                }
+                Err(error) => sink.failed(error),
+            }
+        });
+        Box::new(NoTask)
     }
 }
 
-impl StreamTask for NoStream {
+struct NoTask;
+
+impl StreamTask for NoTask {
     fn cancel(self: Box<Self>) {}
 }

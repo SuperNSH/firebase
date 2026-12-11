@@ -55,6 +55,23 @@ export const probes: Record<string, () => unknown> = {
   "data-connect": () =>
     getDataConnect({ connector: "smoke", location: "smoke", service: "smoke" }, app).executeQuery("smoke"),
   database: async () => equal(await getDatabase(app).ref("smoke").get(), { ok: true }),
+  "database.listen": async () => {
+    let dropped = false;
+    let settle: (value: unknown) => void = () => {};
+    const reconnected = new Promise<unknown>((resolve) => {
+      settle = resolve;
+    });
+    const handle = getDatabase(app).ref("live").listen((value, status) => {
+      if (status === "reconnecting") dropped = true;
+      if (status === "revoked") settle(status);
+      if (status === "live" && dropped) settle(value);
+    });
+    try {
+      equal(await reconnected, { ok: true });
+    } finally {
+      handle.off();
+    }
+  },
   firestore: async () => equal((await firestore(app).getDoc("smoke/doc")).data, { ok: true }),
   functions: async () => equal(await new Functions(app).call("ping"), { pong: true }),
   "in-app-messaging": () => getInAppMessaging(app).triggerEvent("smoke"),
