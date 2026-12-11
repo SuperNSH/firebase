@@ -7,7 +7,7 @@ fn this_platform_has_no_firebase_sdk() {
         serde_json::from_str(&nsh_firebase_native::capabilities()).unwrap();
     assert_eq!(
         capabilities,
-        serde_json::json!({ "features": [], "products": [] })
+        serde_json::json!({ "protocol": 2, "features": [], "products": [] })
     );
 }
 

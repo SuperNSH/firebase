@@ -7,8 +7,10 @@ check() {
   jq -e "$2" "$file" > /dev/null || { echo "FAILED: $1" >&2; failed=1; }
 }
 failed=0
+check "the module names its protocol" '.capabilities.protocol == 2'
 case $kind in
   native)
+    check "App Check without its SDK is unavailable" '.appCheck.code == "core/unavailable"'
     check "a Firebase SDK is available" '.available == true'
     check "every product is linked" '.capabilities.products | sort == ["analytics", "crashlytics", "installations", "messaging"]'
     check "the SDK side reports the same products" '(.native.value.products | sort) == (.capabilities.products | sort)'
@@ -25,7 +27,7 @@ case $kind in
   stub)
     check "no Firebase SDK is available" '.available == false'
     check "no product is listed" '.capabilities.products == []'
-    for call in beforeConfigure configureIncomplete configure configureAgain configureOther native fid permission crashed analytics; do
+    for call in beforeConfigure configureIncomplete configure configureAgain configureOther native fid permission crashed appCheck analytics; do
       check "$call is unavailable" ".$call.code == \"core/unavailable\""
     done
     ;;

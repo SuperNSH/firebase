@@ -20,7 +20,7 @@ expect() {
 
 native='{
   "available": true,
-  "capabilities": {"products": ["installations", "analytics", "crashlytics", "messaging"], "features": []},
+  "capabilities": {"protocol": 2, "products": ["installations", "analytics", "crashlytics", "messaging"], "features": []},
   "beforeConfigure": {"code": "core/not-configured"},
   "configureIncomplete": {"code": "core/invalid-argument"},
   "configure": {"value": {"configured": true}},
@@ -30,6 +30,7 @@ native='{
   "fid": {"value": {"id": "abcdefghijklmnopqrstuv"}},
   "permission": {"value": {"permission": "default"}},
   "crashed": {"value": {"crashed": false}},
+  "appCheck": {"code": "core/unavailable"},
   "analytics": {"value": {"id": "0123456789abcdef"}}
 }'
 verify() {
@@ -41,6 +42,8 @@ expect fail "an Analytics call that is unavailable" verify '.analytics = {code: 
 expect fail "an Analytics call that times out" verify '.analytics = {code: "core/timeout"}'
 expect fail "an Analytics answer without an id" verify '.analytics = {value: {}}'
 expect fail "an Analytics answer with an empty id" verify '.analytics = {value: {id: ""}}'
+expect fail "an App Check call that times out" verify '.appCheck = {code: "core/timeout"}'
+expect fail "capabilities without a protocol" verify 'del(.capabilities.protocol)'
 expect fail "a configure for another project that succeeds" verify '.configureOther = {value: {configured: true}}'
 
 source "$here/lib.sh"
