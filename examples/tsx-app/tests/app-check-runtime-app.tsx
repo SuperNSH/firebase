@@ -1,4 +1,5 @@
 import { mount, signal, Text, View } from "nsh";
+import schedule from "../../../contract/engine-vectors/app-check/schedule.json";
 import {
   AppCheck,
   type AppCheckProvider,
@@ -35,6 +36,7 @@ const BASE = "http://127.0.0.1:19191/v1";
 const HOUR = 3_600_000;
 const SHORT = 20_000;
 const PAST_REFRESH = 45_000;
+const TTLS_MS = schedule.refresh.map(({ ttlMs }) => ttlMs);
 const SECRET = "demo-nsh-fake-attestation-secret";
 
 const line = signal("running");
@@ -314,13 +316,13 @@ const SCENARIOS: Record<string, (app: FirebaseApp) => Promise<unknown>> = {
   },
 };
 
-function refreshing(app: FirebaseApp, failing: number): void {
+function refreshing(app: FirebaseApp, failing: number, ttlMs = HOUR): void {
   let calls = 0;
   const provider = new CustomProvider({
     getToken: async () => {
       calls += 1;
       if (calls > 1 && calls <= 1 + failing) throw new Error("offline");
-      return { token: `token-${calls}`, expireTimeMillis: Date.now() + HOUR };
+      return { token: `token-${calls}`, expireTimeMillis: Date.now() + ttlMs };
     },
   });
   const appCheck = start(app, provider, true);
@@ -354,6 +356,7 @@ mount(() => (
     {Object.keys(SCENARIOS).map((name) => button(name, () => void run(name)))}
     {button("refreshing", () => refreshing(app, 0))}
     {button("refreshingOffline", () => refreshing(app, 2))}
+    {TTLS_MS.map((ttlMs) => button(`ttl-${ttlMs}`, () => refreshing(app, 0, ttlMs)))}
     {button("stop", () => stopRefresh())}
   </View>
 ));

@@ -103,6 +103,18 @@ describe("app-check auto refresh", () => {
     await app.waitFor("text:token-1 token-2 token-3");
   });
 
+  for (const { ttlMs, delayMs } of schedule.refresh) {
+    test(`a token of ${ttlMs} ms refreshes after ${delayMs} ms`, async () => {
+      const app = await started();
+      await app.press(`id:ttl-${ttlMs}`);
+      await app.waitFor("text:token-1");
+      await app.clock!.fastForward(delayMs - 1_000);
+      await app.waitFor("text:token-1");
+      await app.clock!.fastForward(1_500);
+      await app.waitFor("text:token-1 token-2");
+    });
+  }
+
   test("a failed refresh is tried again, later each time", async () => {
     const app = await started();
     await app.press("id:refreshingOffline");
