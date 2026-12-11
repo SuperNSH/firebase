@@ -4,7 +4,7 @@ import type { Auth, UserCredential } from "./auth";
 import { FactorId } from "./constants";
 import type { PhoneAuthCredential } from "./credentials";
 import { authError } from "./error";
-import { isoTime, type AuthUser } from "./user";
+import type { AuthUser } from "./user";
 import { formEncode, textOf, type Reply } from "./wire";
 
 interface FactorBase {
@@ -189,7 +189,7 @@ export class TotpMultiFactorGenerator {
       hashingAlgorithm: textOf(info, "hashingAlgorithm") ?? "SHA1",
       codeLength: Number(info.verificationCodeLength ?? 6),
       codeIntervalSeconds: Number(info.periodSec ?? 30),
-      enrollmentCompletionDeadline: isoTime(Date.parse(textOf(info, "finalizeEnrollmentTime") ?? "")) ?? "",
+      enrollmentCompletionDeadline: textOf(info, "finalizeEnrollmentTime") ?? "",
     });
   }
 

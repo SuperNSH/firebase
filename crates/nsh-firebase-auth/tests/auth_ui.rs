@@ -15,7 +15,7 @@ const T0_MS: u64 = 1_767_258_000;
 const SIGN_UP_URL: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-nsh-fake-api-key";
 const SIGN_IN_URL: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=demo-nsh-fake-api-key";
 const CUSTOM_URL: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=demo-nsh-fake-api-key";
-const VERIFY_URL: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:verifyCustomToken?key=demo-nsh-fake-api-key";
+const IDP_URL: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signInWithIdp?key=demo-nsh-fake-api-key";
 const REFRESH_URL: &str =
     "http://127.0.0.1:19099/securetoken.googleapis.com/v1/token?key=demo-nsh-fake-api-key";
 
@@ -106,6 +106,10 @@ fn jwt(claims: &JsonValue) -> String {
         out
     }
     format!("header.{}.signature", encode(claims.to_string().as_bytes()))
+}
+
+fn foreign_token() -> String {
+    jwt(&json!({ "iss": "https://accounts.google.com" }))
 }
 
 static RESTORE_STORE: OnceLock<Arc<MemoryStore>> = OnceLock::new();
@@ -214,7 +218,7 @@ fn AuthApp() -> impl IntoElement {
         move || {
             let (auth, line) = (Arc::clone(&auth), line);
             spawn(async move {
-                let credential = Credential::IdToken("foreign-id-token".to_owned());
+                let credential = Credential::IdToken(foreign_token());
                 let outcome = auth.sign_in_with_credential(&credential).await;
                 line.set(format!("credential: {}", describe(outcome)));
             });
@@ -479,11 +483,11 @@ fn a_custom_token_signs_in_with_the_uid_from_the_token_claims() {
 }
 
 #[test]
-fn a_credential_from_a_foreign_id_token_posts_verify_custom_token() {
+fn a_credential_from_a_foreign_id_token_signs_in_with_its_provider() {
     let log: RequestLog = Arc::new(Mutex::new(Vec::new()));
     let claims = json!({ "sub": "foreign-uid", "email": "other@library.test" });
     let network = StubNetwork::new([(
-        format!("POST {VERIFY_URL}"),
+        format!("POST {IDP_URL}"),
         recording_route(
             &log,
             reply(
@@ -505,15 +509,15 @@ fn a_credential_from_a_foreign_id_token_posts_verify_custom_token() {
     let sent = requests(&log);
     assert_eq!(sent.len(), 1);
     assert!(
-        sent[0].starts_with(&format!("POST {VERIFY_URL} ")),
+        sent[0].starts_with(&format!("POST {IDP_URL} ")),
         "{}",
         sent[0]
     );
-    assert!(
-        sent[0].contains(r#""token":"foreign-id-token""#),
-        "{}",
-        sent[0]
+    let posted = format!(
+        r#""postBody":"id_token={}&providerId=google.com""#,
+        foreign_token()
     );
+    assert!(sent[0].contains(&posted), "{}", sent[0]);
 }
 
 #[test]

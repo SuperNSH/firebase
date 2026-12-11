@@ -172,7 +172,7 @@ describe("auth flows", () => {
     expect(await outcome(app)).toEqual({
       secretKey: "SECRET",
       codeLength: 6,
-      deadline: "2026-01-01T10:00:00.000Z",
+      deadline: "2026-01-01T10:00:00Z",
       url: "otpauth://totp/My%20App:a%20b%40x.test?secret=SECRET&issuer=My%20App&algorithm=SHA1&digits=6&period=30",
       token: enrolled,
     });
