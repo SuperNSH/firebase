@@ -122,7 +122,7 @@ export class Transaction {
   private preconditionOf(path: string): Precondition | undefined {
     const version = this.versions.get(path);
     if (!version) return undefined;
-    return version.updateTime === null ? { exists: true } : { updateTime: version.updateTime };
+    return version.updateTime === null ? { exists: false } : { updateTime: version.updateTime };
   }
 
   private add(reference: Reference, build: (precondition?: Precondition) => WireObject): this {
@@ -158,7 +158,7 @@ export async function runTransaction<T>(
           if (!signal.aborted) await firestore.commit(transaction.commitWrites());
           return result;
         } catch (error) {
-          if (attempt >= maxAttempts || signal.aborted || firestore.terminated || isRetryable(error)) throw error;
+          if (attempt >= maxAttempts || signal.aborted || firestore.terminated || !isRetryable(error)) throw error;
         }
         const base = Math.min(FIRST_DELAY_MS * DELAY_FACTOR ** (attempt - 1), MAX_DELAY_MS);
         await delay(base * (0.5 + Math.random()));

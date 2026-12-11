@@ -45,10 +45,10 @@ fn write(
     );
     if let Some(mask) = parsed.mask {
         let paths: Vec<String> = mask.iter().map(ToString::to_string).collect();
-        write.insert("mask".to_owned(), json!({ "fieldPaths": paths }));
+        write.insert("updateMask".to_owned(), json!({ "fieldPaths": paths }));
     }
     if !parsed.transforms.is_empty() {
-        write.insert("transforms".to_owned(), json!(parsed.transforms));
+        write.insert("updateTransforms".to_owned(), json!(parsed.transforms));
     }
     if let Some(precondition) = precondition {
         write.insert("currentDocument".to_owned(), precondition.to_wire());

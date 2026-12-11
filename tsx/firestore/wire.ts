@@ -166,7 +166,7 @@ function errorBody(text: string): WireObject {
 export function errorForResponse(status: number, text: string): FirebaseError {
   const error = errorBody(text);
   const code =
-    typeof error.status === "number" ? (CANONICAL[error.status] ?? UNKNOWN) : (BY_STATUS[status] ?? UNKNOWN);
+    typeof error.status === "string" ? (CANONICAL[error.status] ?? UNKNOWN) : (BY_STATUS[status] ?? UNKNOWN);
   const message = typeof error.message === "string" ? error.message : "the server refused the request";
   return new FirebaseError(code, `${message} (${status})`);
 }

@@ -19,8 +19,8 @@ type Reference = DocumentReference<any, any>;
 function write(reference: Reference, parsed: ParsedData, precondition?: Precondition): WireObject {
   return {
     update: { name: reference.name, fields: parsed.fields },
-    ...(parsed.mask ? { mask: { fieldPaths: parsed.mask.map(String) } } : {}),
-    ...(parsed.transforms.length > 0 ? { transforms: parsed.transforms } : {}),
+    ...(parsed.mask ? { updateMask: { fieldPaths: parsed.mask.map(String) } } : {}),
+    ...(parsed.transforms.length > 0 ? { updateTransforms: parsed.transforms } : {}),
     ...(precondition ? { currentDocument: precondition } : {}),
   };
 }

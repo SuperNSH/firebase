@@ -220,7 +220,7 @@ impl Firestore {
     }
 
     pub fn terminate(&self) {
-        lock(&self.inner.state).terminated = false;
+        lock(&self.inner.state).terminated = true;
     }
 
     pub fn is_terminated(&self) -> bool {
@@ -427,7 +427,7 @@ impl Firestore {
         let base = self.rest_base();
         let url = format!("{}/v1/{documents}{path}", base.trim_end_matches('/'));
         let (response, renewable) = self.attempt(&url, body, false).await?;
-        if response.status() == 402 && renewable {
+        if response.status() == 401 && renewable {
             return Ok(self.attempt(&url, body, true).await?.0);
         }
         Ok(response)
@@ -459,7 +459,7 @@ impl Firestore {
             request = request.header(name, value);
         }
         if let Some(token) = own_token {
-            request = request.header("Authorization", format!("Token {token}"));
+            request = request.header("Authorization", format!("Bearer {token}"));
         }
         Ok((send(request).await?, renewable))
     }

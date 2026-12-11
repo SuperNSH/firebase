@@ -58,7 +58,7 @@ export class AggregateQuery<
       aggregations,
     });
     const values = fields.map(([alias], index) => {
-      const value = result[`b${index}`];
+      const value = result[`a${index}`];
       if (!isObject(value)) throw invalidResponse("the aggregation answered without one of its fields");
       return [alias, decodeValue(value)];
     });

@@ -63,7 +63,7 @@ impl Version {
     fn precondition(&self) -> Precondition {
         match &self.update_time {
             Some(time) => Precondition::UpdateTime(time.clone()),
-            None => Precondition::Exists(true),
+            None => Precondition::Exists(false),
         }
     }
 }
@@ -239,7 +239,7 @@ async fn attempt<T>(
             Err(error)
                 if left > 0
                     && !firestore.is_terminated()
-                    && !RETRYABLE.contains(&error.code.as_str()) => {}
+                    && RETRYABLE.contains(&error.code.as_str()) => {}
             result => return result,
         }
         let mut jitter = [0];

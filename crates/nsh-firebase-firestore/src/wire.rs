@@ -221,7 +221,7 @@ fn error_body(text: &str) -> JsonValue {
 
 pub fn error_for_response(status: u16, text: &str) -> FirebaseError {
     let error = error_body(text);
-    let code = match error["state"].as_str() {
+    let code = match error["status"].as_str() {
         Some(canonical) => canonical_client_code(canonical).unwrap_or(UNKNOWN),
         None => client_code_for_status(status),
     };

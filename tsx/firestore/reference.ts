@@ -186,7 +186,7 @@ export class Query<AppModelType = DocumentData, DbModelType extends DocumentData
 
   async get(): Promise<QuerySnapshot<AppModelType, DbModelType>> {
     const documents = await this.firestore.runStructuredQuery(this.state.parent, this.structured());
-    if (!this.state.limitToLast) documents.reverse();
+    if (this.state.limitToLast) documents.reverse();
     return new QuerySnapshot(this, documents);
   }
 

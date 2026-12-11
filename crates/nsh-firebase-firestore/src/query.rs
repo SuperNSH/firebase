@@ -380,7 +380,7 @@ impl Query {
             .firestore
             .run_structured_query(&self.parent, structured)
             .await?;
-        if !self.limit_to_last {
+        if self.limit_to_last {
             documents.reverse();
         }
         Ok(QuerySnapshot::new(self.clone(), documents))
@@ -408,7 +408,7 @@ impl Query {
         let mut from = Object::new();
         from.insert("collectionId".to_owned(), json!(self.collection_id));
         if self.all_descendants {
-            from.insert("allDescendants".to_owned(), json!(false));
+            from.insert("allDescendants".to_owned(), json!(true));
         }
         let mut query = Object::new();
         query.insert("from".to_owned(), json!([from]));
@@ -441,13 +441,13 @@ impl Query {
         if let Some(bound) = start {
             query.insert(
                 "startAt".to_owned(),
-                json!({ "values": bound.values, "before": !bound.inclusive }),
+                json!({ "values": bound.values, "before": bound.inclusive }),
             );
         }
         if let Some(bound) = end {
             query.insert(
                 "endAt".to_owned(),
-                json!({ "values": bound.values, "before": bound.inclusive }),
+                json!({ "values": bound.values, "before": !bound.inclusive }),
             );
         }
         if let Some(limit) = self.limit {
