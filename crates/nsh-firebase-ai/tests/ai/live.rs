@@ -404,6 +404,10 @@ async fn a_setup_the_server_does_not_complete_fails() {
         });
         assert_eq!(refused.await.as_deref(), Some(code));
     }
+}
+
+#[tokio::test]
+async fn a_setup_without_a_network_fails() {
     let offline = refused_by(|driver| driver.fail("core/network", "refused"));
     assert_eq!(offline.await.as_deref(), Some("core/network"));
 }
