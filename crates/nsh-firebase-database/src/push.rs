@@ -18,8 +18,12 @@ static GENERATOR: Mutex<Generator> = Mutex::new(Generator {
 });
 
 pub fn push_id(now_ms: i64) -> String {
-    let now_ms = now_ms.clamp(0, MAX_TIMESTAMP_MS);
     let mut maker = GENERATOR.lock().unwrap_or_else(PoisonError::into_inner);
+    next_id(&mut maker, now_ms)
+}
+
+fn next_id(maker: &mut Generator, now_ms: i64) -> String {
+    let now_ms = now_ms.clamp(0, MAX_TIMESTAMP_MS);
     let duplicate = now_ms == maker.last_ms;
     maker.last_ms = now_ms;
     let mut now = now_ms;
@@ -85,9 +89,13 @@ mod tests {
     #[test]
     fn ids_within_one_millisecond_keep_increasing() {
         let now = 1_767_258_000_500_i64;
-        let first = push_id(now);
-        let second = push_id(now);
-        let third = push_id(now);
+        let mut maker = Generator {
+            last_ms: 0,
+            rand: [0; RAND_CHARS],
+        };
+        let first = next_id(&mut maker, now);
+        let second = next_id(&mut maker, now);
+        let third = next_id(&mut maker, now);
         assert!(first < second, "{first} !< {second}");
         assert!(second < third, "{second} !< {third}");
     }
