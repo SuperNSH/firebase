@@ -1,6 +1,6 @@
 import { host } from "nsh";
 import { CODES, FirebaseError, toFirebaseError } from "./error";
-import type { CallOptions } from "./deadline";
+import { withDeadline, type CallOptions } from "./deadline";
 
 export interface FirebaseTier {
   readonly kind: "native" | "pure";
@@ -14,10 +14,12 @@ export class NativeTier implements FirebaseTier {
 
   async call(name: string, args?: unknown, options?: CallOptions): Promise<unknown> {
     try {
-      return await host.call(
-        name,
-        args ?? null,
-        options?.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs },
+      return await withDeadline(name, 0, options?.signal, () =>
+        host.call(
+          name,
+          args ?? null,
+          options?.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs },
+        ),
       );
     } catch (error) {
       throw toFirebaseError(error);

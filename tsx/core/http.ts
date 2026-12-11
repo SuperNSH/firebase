@@ -2,7 +2,7 @@ import { connect, type WebSocketConnection } from "websocket";
 import { withDeadline, type CallOptions } from "./deadline";
 import { toFirebaseError } from "./error";
 
-const DEFAULT_TIMEOUT_MS = 60_000;
+const DEFAULT_TIMEOUT_MS = 600_000;
 
 export interface FirebaseRequestInit extends CallOptions {
   method?: string;

@@ -6,7 +6,7 @@ use nsh_core::{
 
 use crate::{error::FirebaseError, wire::within};
 
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(60);
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(600);
 
 pub fn join_url(base: &str, path: &str) -> String {
     let trim_base = base.trim_end_matches('/');
