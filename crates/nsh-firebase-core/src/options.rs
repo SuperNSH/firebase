@@ -63,15 +63,27 @@ pub struct EmulatorOptions {
 
 impl EmulatorOptions {
     pub fn connect(&mut self, service: EmulatedService, endpoint: EmulatorEndpoint) {
+        self.connect_on(service, endpoint, cfg!(target_os = "android"));
+    }
+
+    fn connect_on(
+        &mut self,
+        service: EmulatedService,
+        mut endpoint: EmulatorEndpoint,
+        android: bool,
+    ) {
+        let loopback = matches!(
+            endpoint.host.as_deref(),
+            None | Some("127.0.0.1" | "localhost")
+        );
+        if android && !loopback && !self.keep_loopback {
+            endpoint.host = Some(ANDROID_EMULATOR_HOST.to_owned());
+        }
         *self.slot(service) = Some(endpoint);
     }
 
     pub fn url(&self, service: EmulatedService) -> Option<String> {
-        self.url_on(service, cfg!(target_os = "android"))
-    }
-
-    fn url_on(&self, service: EmulatedService, android: bool) -> Option<String> {
-        let endpoint = match service {
+        match service {
             EmulatedService::Auth => &self.auth,
             EmulatedService::Database => &self.database,
             EmulatedService::Storage => &self.storage,
@@ -79,13 +91,8 @@ impl EmulatorOptions {
             EmulatedService::Functions => &self.functions,
             EmulatedService::DataConnect => &self.data_connect,
         }
-        .as_ref()?;
-        let host = endpoint.host.as_deref().unwrap_or("127.0.0.1");
-        let loopback = matches!(host, "127.0.0.1" | "localhost");
-        if android && loopback && !self.keep_loopback {
-            return Some(format!("http://{ANDROID_EMULATOR_HOST}:{}", endpoint.port));
-        }
-        Some(endpoint.base_url())
+        .as_ref()
+        .map(EmulatorEndpoint::base_url)
     }
 
     fn slot(&mut self, service: EmulatedService) -> &mut Option<EmulatorEndpoint> {
@@ -590,16 +597,23 @@ mod tests {
     }
 
     #[test]
-    fn android_reaches_the_developers_machine_unless_told_otherwise() {
+    fn an_emulator_connected_on_android_is_the_developers_machine_unless_told_otherwise() {
         let mut emulator = FirebaseOptions::demo().emulator;
+        let functions = EmulatedService::Functions;
+        emulator.connect_on(functions, EmulatorEndpoint::new(15_001), true);
         assert_eq!(
-            emulator.url_on(EmulatedService::Auth, true).as_deref(),
-            Some("http://10.0.2.2:19099")
+            emulator.url(functions).as_deref(),
+            Some("http://10.0.2.2:15001")
+        );
+        assert_eq!(
+            emulator.url(EmulatedService::Auth).as_deref(),
+            Some("http://127.0.0.1:19099")
         );
         emulator.keep_loopback = true;
+        emulator.connect_on(functions, EmulatorEndpoint::new(15_001), true);
         assert_eq!(
-            emulator.url_on(EmulatedService::Auth, true).as_deref(),
-            Some("http://127.0.0.1:19099")
+            emulator.url(functions).as_deref(),
+            Some("http://127.0.0.1:15001")
         );
     }
 

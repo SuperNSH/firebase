@@ -14,6 +14,7 @@ export interface ContractResult {
   emitted: unknown;
   vector: number;
   code: string | null;
+  fireAndForget: boolean;
 }
 
 export function vectorArgs<T>(name: string, index = 0): T {
@@ -56,7 +57,7 @@ async function runCase(native: ReturnType<typeof contractModule>, test: Contract
       (error) => (error instanceof FirebaseError ? error.code : String(error)),
     );
   }
-  return { name: test.name, emitted, vector: test.vector ?? 0, code };
+  return { name: test.name, emitted, vector: test.vector ?? 0, code, fireAndForget: test.fireAndForget === true };
 }
 
 export function mountContract(cases: ContractCase[]): void {

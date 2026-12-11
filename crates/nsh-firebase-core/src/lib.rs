@@ -19,8 +19,8 @@ pub mod wire_gen;
 
 pub use crate::{
     app::{
-        AuthScheme, FirebaseApp, RequestHeaderOptions, SDK_VERSION, delete_app, get_app, get_apps,
-        initialize_app,
+        AuthScheme, FirebaseApp, FirebaseAppConfig, RequestHeaderOptions, SDK_VERSION, delete_app,
+        get_app, get_apps, initialize_app, initialize_app_with,
     },
     bus::{EventBus, ListenerId},
     error::FirebaseError,

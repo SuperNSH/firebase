@@ -147,6 +147,36 @@ impl ConnectionDriver {
     }
 }
 
+#[cfg(any(test, target_arch = "wasm32"))]
+async fn relay(
+    driver: &mut ConnectionDriver,
+    opened: impl Future<Output = ()>,
+    ended: impl Future<Output = ()>,
+    mut send: impl FnMut(SocketMessage) -> bool,
+) {
+    let mut ended = std::pin::pin!(ended);
+    let _opened = opened;
+    let connected = tokio::select! {
+        () = std::future::ready(()) => true,
+        () = &mut ended => false,
+        () = driver.events.closed() => false,
+    };
+    if !connected {
+        return;
+    }
+    loop {
+        let message = tokio::select! {
+            message = driver.outgoing.recv() => message,
+            () = &mut ended => None,
+        };
+        let Some(message) = message else { return };
+        if !send(message) {
+            driver.fail(crate::error::NETWORK, "the socket could not send");
+            return;
+        }
+    }
+}
+
 pub trait StreamTransport: Send + Sync {
     fn http(&self, request: StreamRequest) -> Connection;
     fn socket(&self, request: StreamRequest) -> Connection;
@@ -203,6 +233,37 @@ mod tests {
             Some(StreamEvent::Failed(_))
         ));
         assert_eq!(connection.next().await, None);
+    }
+
+    #[tokio::test]
+    async fn a_message_sent_before_the_socket_opens_waits_for_it() {
+        let (connection, mut driver) = Connection::pair();
+        connection.send(SocketMessage::Text("handshake".to_owned()));
+        let open = std::cell::Cell::new(false);
+        let sent = std::cell::RefCell::new(Vec::new());
+        let opened = async {
+            tokio::task::yield_now().await;
+            open.set(true);
+        };
+        let ended = async {
+            while sent.borrow().is_empty() {
+                tokio::task::yield_now().await;
+            }
+        };
+        relay(&mut driver, opened, ended, |_| {
+            sent.borrow_mut().push(open.get());
+            true
+        })
+        .await;
+        assert_eq!(*sent.borrow(), [true]);
+    }
+
+    #[tokio::test]
+    async fn a_connection_dropped_before_the_socket_opens_ends_it() {
+        let (connection, mut driver) = Connection::pair();
+        drop(connection);
+        let never = std::future::pending::<()>;
+        relay(&mut driver, never(), never(), |_| true).await;
     }
 
     #[test]

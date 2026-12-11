@@ -1,12 +1,17 @@
 import { describe, expect, open, test } from "nsh/test";
 import type { App } from "nsh/test";
-import { contractSuite } from "./contract/runner";
+import { contractResults, contractSuite, mapsItsFailure } from "./contract/runner";
 import "./core-runtime";
 
 const DB = "http://127.0.0.1:19000";
 const ENTRY = "../App.tsx";
 
 contractSuite("core", "./contract/core-app.tsx", { platform: "android" });
+
+test("a product that hides a native failure breaks its contract", async () => {
+  const results = await contractResults("./contract/runner-silent-app.tsx");
+  expect(results.map(mapsItsFailure)).toEqual([false]);
+});
 
 describe("core", () => {
   test("initializes with the demo config", async () => {

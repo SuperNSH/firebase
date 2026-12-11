@@ -1,8 +1,14 @@
-use std::time::{Duration, SystemTime};
+use std::{
+    sync::{Arc, Mutex},
+    time::{Duration, SystemTime},
+};
 
 use nsh_core::{JsonValue, prelude::*};
 use nsh_engine::{Clock, EngineConfig, HostChannel, Root};
-use nsh_firebase_core::{FirebaseError, call_or, default_host, wire_gen as wire};
+use nsh_firebase_core::{
+    FirebaseError, FirebaseOptions, RequestHeaderOptions, call_or, default_host, initialize_app,
+    wire_gen as wire,
+};
 use nsh_testing::Headless;
 use serde_json::json;
 
@@ -26,6 +32,12 @@ fn TokenApp() -> impl IntoElement {
         )
         .child(
             view()
+                .test_id("clear")
+                .on_press(move || line.set("idle".to_owned()))
+                .child(text("clear")),
+        )
+        .child(
+            view()
                 .test_id("call-or")
                 .on_press(move || {
                     spawn(async move {
@@ -41,7 +53,29 @@ fn TokenApp() -> impl IntoElement {
                 })
                 .child(text("call or")),
         )
+        .child(
+            view()
+                .test_id("headers")
+                .on_press(move || {
+                    spawn(async move {
+                        line.set(bundle_header().await);
+                    });
+                })
+                .child(text("headers")),
+        )
         .child(text(move || line.get()))
+}
+
+async fn bundle_header() -> String {
+    let app = initialize_app(FirebaseOptions::demo(), "headers").unwrap();
+    let headers = app
+        .request_headers(RequestHeaderOptions::default())
+        .await
+        .unwrap();
+    headers
+        .into_iter()
+        .find(|(name, _)| name == "X-Ios-Bundle-Identifier")
+        .map_or_else(|| "no bundle".to_owned(), |(_, value)| value)
 }
 
 fn describe(result: Result<JsonValue, FirebaseError>) -> String {
@@ -115,12 +149,51 @@ fn a_host_that_does_not_list_the_product_is_never_asked() {
 
 #[test]
 fn a_host_that_ignores_the_probe_costs_one_second() {
-    let held = std::sync::Mutex::new(Vec::new());
+    let held = Mutex::new(Vec::new());
     let host = with_token();
     host.handle(CAPABILITIES, move |call| held.lock().unwrap().push(call));
     let mut app = start_with_clock(host, Clock::system());
     app.press("id:call").unwrap();
     app.wait_for("text:core/unavailable").unwrap();
+}
+
+#[test]
+fn the_first_request_in_a_host_has_what_a_restricted_key_needs() {
+    let host = HostChannel::new();
+    host.handle(CAPABILITIES, |call| {
+        let mut capabilities = listing(&[]);
+        capabilities["applicationId"] = "dev.nsh.demo".into();
+        call.resolve(capabilities);
+    });
+    let mut app = start(host);
+    app.press("id:headers").unwrap();
+    app.wait_for("text:dev.nsh.demo").unwrap();
+}
+
+#[test]
+fn an_app_added_later_is_configured_in_its_host_too() {
+    let configured = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&configured);
+    let host = with_token();
+    host.handle(CAPABILITIES, |call| {
+        let mut capabilities = listing(&["messaging"]);
+        capabilities["configured"] = false.into();
+        call.resolve(capabilities);
+    });
+    host.handle("firebase.core.configure", move |call| {
+        let name = call.data()["app"].as_str().unwrap_or_default().to_owned();
+        seen.lock().unwrap().push(name);
+        call.resolve(json!({ "configured": true }));
+    });
+    let mut app = start(host);
+    for name in ["early", "late"] {
+        initialize_app(FirebaseOptions::demo(), name).unwrap();
+        app.press("id:clear").unwrap();
+        app.wait_for("text:idle").unwrap();
+        app.press("id:call").unwrap();
+        app.wait_for("text:token host").unwrap();
+        assert!(configured.lock().unwrap().iter().any(|known| known == name));
+    }
 }
 
 #[test]

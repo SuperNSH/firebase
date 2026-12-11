@@ -175,6 +175,10 @@ pub(crate) fn known_capabilities() -> Option<Capabilities> {
     }
 }
 
+pub(crate) async fn settled_capabilities() -> Option<Capabilities> {
+    known_capabilities()
+}
+
 struct TieredHost;
 
 impl FirebaseHost for TieredHost {

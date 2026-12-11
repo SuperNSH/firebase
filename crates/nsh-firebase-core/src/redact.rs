@@ -70,6 +70,24 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_inside_a_longer_word_never_survives() {
+        let key = format!("AIza{}", "0".repeat(35));
+        assert_eq!(
+            redact(&format!("POST /v1/accounts:signUp?key={key} failed")),
+            "POST /v1/accounts:signUp?key=[redacted] failed"
+        );
+        assert_eq!(
+            redact("idToken=eyJhbGci.eyJzdWIi.sig&x=1"),
+            "idToken=[redacted]&x=1"
+        );
+        assert_eq!(redact("(Bearer abc.def"), "(Bearer [redacted]");
+        assert_eq!(
+            redact(&format!("https://a.test/{key}")),
+            "https://a.test/[redacted]"
+        );
+    }
+
+    #[test]
     fn ordinary_text_is_unchanged() {
         let text = "`firebase.core.ping` is not granted: add `a.test`  to nsh.json";
         assert_eq!(redact(text), text);

@@ -2,17 +2,27 @@ import { describe, expect, open, test } from "nsh/test";
 import type { ContractResult } from "./runner.app";
 import { CALL_VECTORS } from "./runner.vectors.gen";
 
+type Platform = "ios" | "android";
+
+export async function contractResults(entry: string, options: { platform?: Platform } = {}): Promise<ContractResult[]> {
+  const app = await open(entry, { clock: {}, ...options });
+  await app.waitUntil(() => !app.texts().includes("running"));
+  return JSON.parse(app.texts().join("")) as ContractResult[];
+}
+
+export function mapsItsFailure(result: ContractResult): boolean {
+  return result.fireAndForget || result.code === null || result.code === CALL_VECTORS[result.name].errors[0].code;
+}
+
 export function contractSuite(
   product: string,
   entry: string,
-  options: { platform?: "ios" | "android"; excluded?: string[] } = {},
+  options: { platform?: Platform; excluded?: string[] } = {},
 ): void {
   const { excluded = [], ...openOptions } = options;
   describe(`the ${product} contract`, () => {
     test("every call emits its vector and maps its error", async () => {
-      const app = await open(entry, { clock: {}, ...openOptions });
-      await app.waitUntil(() => !app.texts().includes("running"));
-      const results = JSON.parse(app.texts().join("")) as ContractResult[];
+      const results = await contractResults(entry, openOptions);
       const called = results.map((result) => result.name);
       const expected = Object.keys(CALL_VECTORS).filter(
         (name) => name.split(".")[1] === product && !excluded.includes(name),
@@ -24,8 +34,9 @@ export function contractSuite(
           name: result.name,
           args: vector.args[result.vector],
         });
-        if (result.code !== null) expect(`${result.name} ${result.code}`).toBe(`${result.name} ${vector.errors[0].code}`);
       }
+      const unmapped = results.filter((result) => !mapsItsFailure(result));
+      expect(unmapped.map((result) => `${result.name} ${result.code}`)).toEqual([]);
     });
   });
 }

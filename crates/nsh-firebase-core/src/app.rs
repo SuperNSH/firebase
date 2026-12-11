@@ -17,8 +17,9 @@ use crate::{
     },
     subscription::Subscription,
     sync::lock,
-    tiered::{configure_installed, known_capabilities, post_data_collection},
+    tiered::{configure_installed, post_data_collection, settled_capabilities},
     tokens::{AppCheckTokenRequest, TokenFuture, TokenHub, TokenResult},
+    wire::Capabilities,
 };
 
 pub const DEFAULT_APP: &str = "[DEFAULT]";
@@ -54,6 +55,21 @@ pub struct RequestHeaderOptions {
     pub auth: Option<AuthScheme>,
     pub force_refresh: bool,
     pub limited_use_app_check: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirebaseAppConfig {
+    pub name: String,
+    pub automatic_data_collection_enabled: bool,
+}
+
+impl Default for FirebaseAppConfig {
+    fn default() -> Self {
+        Self {
+            name: DEFAULT_APP.to_owned(),
+            automatic_data_collection_enabled: true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -147,7 +163,7 @@ impl FirebaseApp {
         options: RequestHeaderOptions,
     ) -> Result<Vec<(String, String)>, FirebaseError> {
         self.assert_active()?;
-        let mut headers = restricted_key_headers();
+        let mut headers = restricted_key_headers(settled_capabilities().await);
         if cfg!(not(target_arch = "wasm32")) {
             headers.push((
                 "X-Goog-Api-Client".to_owned(),
@@ -215,8 +231,8 @@ impl FirebaseApp {
     }
 }
 
-fn restricted_key_headers() -> Vec<(String, String)> {
-    let Some(capabilities) = known_capabilities() else {
+fn restricted_key_headers(capabilities: Option<Capabilities>) -> Vec<(String, String)> {
+    let Some(capabilities) = capabilities else {
         return Vec::new();
     };
     let Some(application_id) = capabilities.application_id else {
@@ -239,7 +255,21 @@ pub fn initialize_app(
     options: FirebaseOptions,
     name: &str,
 ) -> Result<Arc<FirebaseApp>, FirebaseError> {
+    initialize_app_with(
+        options,
+        FirebaseAppConfig {
+            name: name.to_owned(),
+            ..FirebaseAppConfig::default()
+        },
+    )
+}
+
+pub fn initialize_app_with(
+    options: FirebaseOptions,
+    config: FirebaseAppConfig,
+) -> Result<Arc<FirebaseApp>, FirebaseError> {
     options.validate()?;
+    let name = config.name;
     let mut apps = lock(registry());
     if let Some(existing) = apps.iter().find(|app| app.name == name) {
         if existing.options == options {
@@ -251,12 +281,12 @@ pub fn initialize_app(
         ));
     }
     let app = Arc::new(FirebaseApp {
-        name: name.to_owned(),
+        name,
         emulator: Mutex::new(options.emulator.clone()),
         options,
         events: EventBus::new(),
         id: NEXT_ID.fetch_add(1, Ordering::SeqCst),
-        data_collection: AtomicBool::new(true),
+        data_collection: AtomicBool::new(config.automatic_data_collection_enabled),
         deleted: AtomicBool::new(false),
     });
     apps.push(Arc::clone(&app));
@@ -314,6 +344,18 @@ mod tests {
         other.app_id = "1:111111111111:web:other".to_owned();
         let error = initialize_app(other, "duplicate-test").unwrap_err();
         assert_eq!(error.code, "core/duplicate-app");
+    }
+
+    #[test]
+    fn an_app_can_start_without_data_collection() {
+        let config = FirebaseAppConfig {
+            name: "collection-test".to_owned(),
+            automatic_data_collection_enabled: false,
+        };
+        let app = initialize_app_with(FirebaseOptions::demo(), config).unwrap();
+        assert_eq!(app.name, "collection-test");
+        assert!(!app.automatic_data_collection_enabled());
+        assert!(FirebaseAppConfig::default().automatic_data_collection_enabled);
     }
 
     #[test]

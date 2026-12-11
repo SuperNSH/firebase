@@ -2,8 +2,9 @@ import { describe, expect, open, test, type OpenOptions } from "nsh/test";
 
 const ENTRY = "./core-runtime-app.tsx";
 
-async function run(scenario: string, options: OpenOptions = {}): Promise<unknown> {
+async function run(scenario: string, options: OpenOptions = {}, elapsedMs = 0): Promise<unknown> {
   const app = await open(ENTRY, { clock: {}, ...options, host: { ...options.host, params: { scenario } } });
+  if (elapsedMs > 0) await app.clock!.runFor(elapsedMs);
   await app.waitUntil(() => !app.texts().includes("running"), { timeout: 20_000 });
   return JSON.parse(app.texts().join(""));
 }
@@ -119,7 +120,42 @@ describe("the native tier", () => {
   });
 });
 
+describe("a native module", () => {
+  test("a new app under a deleted app's name is configured too", async () => {
+    expect(await run("reconfigure")).toEqual(["demo-nsh", "demo-nsh-other"]);
+  });
+
+  test("a module with helpers only is never configured", async () => {
+    expect(await run("helpers")).toEqual(["firebase.auth.secureGet"]);
+  });
+
+  test("an aborted call of the 0.2.0 tier is cancelled", async () => {
+    const handlers = { "firebase.messaging.token": () => new Promise(() => {}) };
+    expect(await run("tier", { host: { handlers } })).toBe("core/cancelled");
+  });
+});
+
 describe("the app", () => {
+  test("a token provider that never answers times out", async () => {
+    expect(await run("stuck", {}, 31_000)).toEqual(["core/timeout", "core/timeout", "core/timeout"]);
+  });
+
+  test("a changed token ends the refresh in flight", async () => {
+    expect(await run("signedOut")).toEqual(["first", "second"]);
+  });
+
+  test("the first request in a host has what a restricted key needs", async () => {
+    const handlers = {
+      "firebase.core.capabilities": async () => ({ ...listing([]), applicationId: "dev.nsh.demo" }),
+    };
+    expect(await run("hostHeaders", { host: { handlers } })).toBe("dev.nsh.demo");
+  });
+
+  test("a request may take longer than a minute", async () => {
+    const network = { "GET http://127.0.0.1:19000/slow": { status: 200, body: "late", delay: 90_000 } };
+    expect(await run("patient", { network }, 95_000)).toBe('ok "late"');
+  });
+
   test("a name has one app, and deleting it frees the name", async () => {
     expect(await run("app")).toEqual([true, "core/duplicate-app", 1, 0, ["kept"], "core/app-deleted", false]);
   });
@@ -150,6 +186,14 @@ describe("the app", () => {
     expect(await run("secrets")).toEqual(["core/access-denied", false, false]);
   });
 
+  test("a secret inside a longer word is redacted", async () => {
+    expect(await run("insideWords")).toEqual([
+      "core/network: POST /v1/accounts:signUp?key=[redacted] failed",
+      "core/network: idToken=[redacted]&x=1",
+      "core/network: (Bearer [redacted]",
+    ]);
+  });
+
   test("requests time out and cancel with a code", async () => {
     const network = {
       "GET http://127.0.0.1:19000/slow": { status: 200, body: "late", delay: 5000 },
@@ -170,9 +214,10 @@ describe("the app", () => {
     ]);
   });
 
-  test("an Android app reaches the emulators on the developer's machine", async () => {
+  test("on Android a connected emulator is the developer's machine, and a configured one stays put", async () => {
     const urls = (await run("endpoints", { platform: "android" })) as string[];
-    expect(urls[4]).toBe("http://10.0.2.2:19099/identitytoolkit.googleapis.com");
+    expect(urls[4]).toBe("http://127.0.0.1:19099/identitytoolkit.googleapis.com");
+    expect(urls[5]).toBe("http://10.0.2.2:15001/demo-nsh/us-central1");
     expect(urls[6]).toBe("http://127.0.0.1:1/securetoken.googleapis.com");
   });
 });

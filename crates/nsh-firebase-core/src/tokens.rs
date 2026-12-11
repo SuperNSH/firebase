@@ -188,6 +188,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_changed_token_ends_the_refresh_in_flight() {
+        let hub = TokenHub::default();
+        let calls = Rc::new(Cell::new(0));
+        let gate = Rc::new(Semaphore::new(0));
+        hub.set_auth_provider(Some(counted(&calls, &gate)));
+        let (before, after, ()) = tokio::join!(
+            hub.auth_token(false),
+            async {
+                hub.auth_token_changed(None);
+                hub.auth_token(false).await
+            },
+            async { gate.add_permits(1) }
+        );
+        assert_eq!(before.unwrap().as_deref(), Some("token-1-false"));
+        assert_eq!(after.unwrap().as_deref(), Some("token-2-false"));
+    }
+
+    #[tokio::test]
     async fn without_a_provider_there_is_no_token() {
         let hub = TokenHub::default();
         assert_eq!(hub.auth_token(true).await, Ok(None));

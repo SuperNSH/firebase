@@ -1,5 +1,6 @@
 import { host, mount, signal, Text } from "nsh";
 import {
+  createTier,
   deleteApp,
   demoOptions,
   type FirebaseNativeModule,
@@ -176,6 +177,76 @@ const SCENARIOS: Record<string, () => Promise<unknown>> = {
     return native.calls;
   },
 
+  reconfigure: async () => {
+    const native = fake({});
+    useNative(native);
+    await deleteApp(initializeApp(demoOptions()));
+    initializeApp({ ...demoOptions(), projectId: "demo-nsh-other" });
+    await token();
+    return native.calls
+      .filter((call) => call.name === "firebase.core.configure")
+      .map((call) => (call.args as { options: { projectId: string } }).options.projectId);
+  },
+
+  helpers: async () => {
+    const native = fake({}, { products: [], features: ["secure-store"] });
+    initializeApp(demoOptions());
+    useNative(native);
+    await codeOf(nativeCall("firebase.auth.secureGet", { key: "k" }));
+    return native.calls.map((call) => call.name);
+  },
+
+  tier: async () => {
+    const controller = new AbortController();
+    const pending = codeOf(createTier().call(TOKEN, {}, { signal: controller.signal }));
+    controller.abort();
+    return pending;
+  },
+
+  stuck: async () => {
+    const app = initializeApp(demoOptions());
+    const never = () => new Promise<string>(() => {});
+    app.setAuthTokenProvider(never);
+    app.setAppCheckTokenProvider(never);
+    return Promise.all([
+      codeOf(app.authToken()),
+      codeOf(app.appCheckToken()),
+      codeOf(app.appCheckToken({ limitedUse: true })),
+    ]);
+  },
+
+  signedOut: async () => {
+    const app = initializeApp(demoOptions());
+    const answers = ["first", "second"];
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    app.setAuthTokenProvider(async () => {
+      const answer = answers.shift() ?? "third";
+      await gate;
+      return answer;
+    });
+    const before = app.authToken();
+    await Promise.resolve();
+    app.notifyAuthTokenChanged(null);
+    const after = app.authToken();
+    release();
+    return Promise.all([before, after]);
+  },
+
+  hostHeaders: async () => {
+    const headers = await initializeApp(demoOptions()).requestHeaders();
+    return headers["X-Ios-Bundle-Identifier"] ?? "none";
+  },
+
+  patient: () => codeOf(requestText("http://127.0.0.1:19000/slow").then((response) => response.text)),
+
+  insideWords: async () =>
+    [
+      `POST /v1/accounts:signUp?key=AIza${"0".repeat(35)} failed`,
+      "idToken=eyJhbGci.eyJzdWIi.sig&x=1",
+      "(Bearer abc.def",
+    ].map((text) => new FirebaseError("core/network", text).message),
+
   app: async () => {
     const app = initializeApp(demoOptions());
     const same = initializeApp(demoOptions()) === app;
@@ -263,6 +334,8 @@ const SCENARIOS: Record<string, () => Promise<unknown>> = {
     const production = { apiKey: SECRET, appId: "1:0:web:0", projectId: "demo-nsh" };
     const app = initializeApp(demoOptions());
     app.connectEmulator("functions", { port: 15001 });
+    const kept = initializeApp({ ...production, emulator: { keepLoopback: true } }, "kept");
+    kept.connectEmulator("auth", { port: 1 });
     return [
       serviceUrl(production, "identityToolkit"),
       serviceUrl(production, "secureToken"),
@@ -270,7 +343,7 @@ const SCENARIOS: Record<string, () => Promise<unknown>> = {
       serviceUrl(production, "functions", "europe-west1"),
       app.serviceUrl("identityToolkit"),
       app.serviceUrl("functions"),
-      serviceUrl({ ...demoOptions(), emulator: { auth: { port: 1 }, keepLoopback: true } }, "secureToken"),
+      kept.serviceUrl("secureToken"),
     ];
   },
 };

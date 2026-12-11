@@ -1,9 +1,16 @@
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    sync::Arc,
+};
 
+use nsh_core::prelude::*;
+use nsh_engine::{EngineConfig, Root};
 use nsh_firebase_core::{
     EventHub, FirebaseError, FirebaseHost, HostListener, Subscription, default_host,
     host::HostCallFuture, set_default_host, wire_gen::events,
 };
+use nsh_testing::Headless;
 use serde_json::{Value as JsonValue, json};
 
 thread_local! {
@@ -24,6 +31,42 @@ impl FirebaseHost for Module {
     fn on(&self, event: &str, listener: HostListener) -> Subscription {
         HUBS.with(|hubs| hubs[self.0].on(event, listener))
     }
+}
+
+#[component]
+fn ReplayApp() -> impl IntoElement {
+    let line = signal("idle".to_owned());
+    view()
+        .flex_1()
+        .child(
+            view()
+                .test_id("listen")
+                .on_press(move || {
+                    let hub = EventHub::new();
+                    hub.dispatch("early", json!({}));
+                    let returned = Rc::new(Cell::new(false));
+                    let listening = Rc::clone(&returned);
+                    let subscription = hub.on(
+                        "early",
+                        Rc::new(move |_| {
+                            let when = if listening.get() { "after" } else { "during" };
+                            line.set(when.to_owned());
+                        }),
+                    );
+                    returned.set(true);
+                    std::mem::forget(subscription);
+                })
+                .child(text("listen")),
+        )
+        .child(text(move || line.get()))
+}
+
+#[test]
+fn an_early_event_replays_after_its_listener_has_its_subscription() {
+    let mut app = Headless::start(EngineConfig::new(Root::of::<ReplayApp>())).unwrap();
+    app.wait_for("id:listen").unwrap();
+    app.press("id:listen").unwrap();
+    app.wait_for("text:after").unwrap();
 }
 
 fn press(hub: usize, id: &str) {
