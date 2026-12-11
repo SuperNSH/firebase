@@ -259,7 +259,7 @@ fn in_scope(parent: &str, query: &JsonValue, path: &str) -> bool {
         return false;
     }
     if from["allDescendants"] == true {
-        return segments.len() > parent.len() && (segments.len() - parent.len()) % 2 == 0;
+        return segments.len() > parent.len() && (segments.len() - parent.len()).is_multiple_of(2);
     }
     segments.len() == parent.len() + 2
 }

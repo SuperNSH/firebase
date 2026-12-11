@@ -28,6 +28,7 @@ pub struct ListenStats {
 
 pub(crate) type Next = Rc<dyn Fn(Raised)>;
 pub(crate) type Failed = Rc<dyn Fn(FirebaseError)>;
+type SyncListener = (u64, Rc<dyn Fn()>);
 
 struct Listening {
     target: LiveTarget,
@@ -40,7 +41,7 @@ pub(crate) struct Live {
     firestore: Firestore,
     engine: RefCell<LiveEngine>,
     listeners: RefCell<BTreeMap<i64, Listening>>,
-    in_sync: RefCell<Vec<(u64, Rc<dyn Fn()>)>>,
+    in_sync: RefCell<Vec<SyncListener>>,
     outstanding: RefCell<BTreeSet<u64>>,
     waiters: RefCell<Vec<(BTreeSet<u64>, oneshot::Sender<()>)>>,
     held: RefCell<Vec<oneshot::Sender<bool>>>,

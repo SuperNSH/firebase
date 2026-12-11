@@ -50,7 +50,8 @@ function sum(base: WireObject, operand: WireObject): WireObject {
 function transformed(transform: WireObject, base: WireObject | undefined): WireObject {
   const operand = (name: string) => (isObject(transform[name]) ? (transform[name] as WireObject) : NULL);
   const elements = (name: string) => {
-    const values = operand(name).values;
+    const target = operand(name);
+    const values = "values" in target ? target.values : undefined;
     return Array.isArray(values) ? values.filter(isObject) : [];
   };
   if ("setToServerValue" in transform) return NULL;

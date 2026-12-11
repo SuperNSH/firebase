@@ -46,7 +46,7 @@ type OpenSession = (args: { url: string; callbackScheme: string }) => unknown;
 function start(scenario: string, openSession: OpenSession): Promise<App> {
   return open(ENTRY, {
     platform: "web",
-    url: PAGE,
+    modules: { nsh: { "UrlScheme.url": PAGE } },
     network,
     storage: { scenario },
     host: {
@@ -138,7 +138,12 @@ describe("web popup sign-in", () => {
   });
 
   test("without the page host a popup is core/unavailable", async () => {
-    const app = await open(ENTRY, { platform: "web", url: PAGE, network, storage: { scenario: "refused" } });
+    const app = await open(ENTRY, {
+      platform: "web",
+      modules: { nsh: { "UrlScheme.url": PAGE } },
+      network,
+      storage: { scenario: "refused" },
+    });
     expect(await outcome(app)).toBe("core/unavailable");
     expect(bodies(app, "accounts:signInWithIdp")).toEqual([]);
   });
