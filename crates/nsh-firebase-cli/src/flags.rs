@@ -11,19 +11,25 @@ enum Kind {
     List,
 }
 
+#[derive(Clone, Copy)]
+enum Android {
+    Resource(&'static str),
+    Metadata(&'static str),
+}
+
 struct Flag {
     key: &'static str,
     kind: Kind,
     apple: Option<&'static str>,
-    android: bool,
+    android: Option<Android>,
 }
 
-const fn both(key: &'static str, apple: &'static str) -> Flag {
+const fn both(key: &'static str, apple: &'static str, android: Android) -> Flag {
     Flag {
         key,
         kind: Kind::Bool,
         apple: Some(apple),
-        android: true,
+        android: Some(android),
     }
 }
 
@@ -32,16 +38,16 @@ const fn apple(key: &'static str, kind: Kind, apple: &'static str) -> Flag {
         key,
         kind,
         apple: Some(apple),
-        android: false,
+        android: None,
     }
 }
 
-const fn android(key: &'static str, kind: Kind) -> Flag {
+const fn android(key: &'static str, kind: Kind, android: Android) -> Flag {
     Flag {
         key,
         kind,
         apple: None,
-        android: true,
+        android: Some(android),
     }
 }
 
@@ -49,76 +55,108 @@ const FLAGS: &[Flag] = &[
     both(
         "analytics_auto_collection_enabled",
         "FIREBASE_ANALYTICS_COLLECTION_ENABLED",
+        Android::Metadata("firebase_analytics_collection_enabled"),
     ),
     both(
         "analytics_collection_deactivated",
         "FIREBASE_ANALYTICS_COLLECTION_DEACTIVATED",
+        Android::Resource("analytics_collection_deactivated"),
     ),
     both(
         "analytics_default_allow_ad_personalization_signals",
         "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS",
+        Android::Metadata("google_analytics_default_allow_ad_personalization_signals"),
     ),
     both(
         "analytics_default_allow_ad_storage",
         "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_STORAGE",
+        Android::Metadata("google_analytics_default_allow_ad_storage"),
     ),
     both(
         "analytics_default_allow_ad_user_data",
         "GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_USER_DATA",
+        Android::Metadata("google_analytics_default_allow_ad_user_data"),
     ),
     both(
         "analytics_default_allow_analytics_storage",
         "GOOGLE_ANALYTICS_DEFAULT_ALLOW_ANALYTICS_STORAGE",
+        Android::Metadata("google_analytics_default_allow_analytics_storage"),
     ),
     apple(
         "analytics_idfv_collection_enabled",
         Kind::Bool,
         "GOOGLE_ANALYTICS_IDFV_COLLECTION_ENABLED",
     ),
-    both(
+    apple(
         "app_check_token_auto_refresh",
+        Kind::Bool,
         "FirebaseAppCheckTokenAutoRefreshEnabled",
     ),
     both(
         "app_data_collection_default_enabled",
         "FirebaseDataCollectionDefaultEnabled",
+        Android::Resource("data_collection_default_enabled"),
     ),
     apple("app_log_level", Kind::Text, "NSHFirebaseLogLevel"),
     both(
         "crashlytics_auto_collection_enabled",
         "FirebaseCrashlyticsCollectionEnabled",
+        Android::Metadata("firebase_crashlytics_collection_enabled"),
     ),
-    android("google_analytics_adid_collection_enabled", Kind::Bool),
+    android(
+        "google_analytics_adid_collection_enabled",
+        Kind::Bool,
+        Android::Resource("analytics_adid_collection_enabled"),
+    ),
     both(
         "google_analytics_automatic_screen_reporting_enabled",
         "FirebaseAutomaticScreenReportingEnabled",
+        Android::Resource("analytics_automatic_screen_reporting_enabled"),
     ),
-    both(
+    apple(
         "google_analytics_registration_with_ad_network_enabled",
+        Kind::Bool,
         "GOOGLE_ANALYTICS_REGISTRATION_WITH_AD_NETWORK_ENABLED",
     ),
-    android("google_analytics_ssaid_collection_enabled", Kind::Bool),
+    android(
+        "google_analytics_ssaid_collection_enabled",
+        Kind::Bool,
+        Android::Resource("analytics_ssaid_collection_enabled"),
+    ),
     both(
         "in_app_messaging_auto_collection_enabled",
         "FirebaseInAppMessagingAutomaticDataCollectionEnabled",
+        Android::Metadata("firebase_inapp_messaging_auto_data_collection_enabled"),
     ),
-    android("messaging_android_notification_channel_id", Kind::Text),
-    android("messaging_android_notification_color", Kind::Color),
+    android(
+        "messaging_android_notification_channel_id",
+        Kind::Text,
+        Android::Resource("messaging_notification_channel_id"),
+    ),
+    android(
+        "messaging_android_notification_color",
+        Kind::Color,
+        Android::Resource("messaging_notification_color"),
+    ),
     android(
         "messaging_android_notification_delegation_enabled",
         Kind::Bool,
+        Android::Resource("messaging_notification_delegation_enabled"),
     ),
     android(
         "messaging_android_notification_delivery_metrics_export_enabled",
         Kind::Bool,
+        Android::Resource("messaging_delivery_metrics_enabled"),
     ),
     both(
         "messaging_auto_init_enabled",
         "FirebaseMessagingAutoInitEnabled",
+        Android::Metadata("firebase_messaging_auto_init_enabled"),
     ),
     both(
         "messaging_installation_id_enabled",
         "FirebaseMessagingInstallationIdEnabled",
+        Android::Metadata("firebase_messaging_installation_id_enabled"),
     ),
     apple(
         "messaging_ios_auto_register_for_remote_messages",
@@ -133,10 +171,17 @@ const FLAGS: &[Flag] = &[
     both(
         "perf_auto_collection_enabled",
         "firebase_performance_collection_enabled",
+        Android::Metadata("firebase_performance_collection_enabled"),
     ),
     both(
         "perf_collection_deactivated",
         "firebase_performance_collection_deactivated",
+        Android::Resource("performance_collection_deactivated"),
+    ),
+    android(
+        "play_games_app_id",
+        Kind::Text,
+        Android::Resource("play_games_app_id"),
     ),
 ];
 
@@ -147,6 +192,7 @@ const EMULATOR_REMAP: &str = "android_bypass_emulator_url_remap";
 pub(crate) struct Flags {
     pub(crate) apple: Map<String, Value>,
     pub(crate) android: Vec<Resource>,
+    pub(crate) metadata: Vec<String>,
     pub(crate) no_crashlytics_ndk: bool,
     pub(crate) warnings: Vec<String>,
 }
@@ -160,6 +206,17 @@ pub(crate) struct Resource {
 
 pub(crate) fn is_apple_key(key: &str) -> bool {
     FLAGS.iter().any(|flag| flag.apple == Some(key))
+}
+
+pub(crate) fn is_metadata(element: &str) -> bool {
+    FLAGS.iter().any(|flag| match flag.android {
+        Some(Android::Metadata(name)) => element.contains(&metadata_name(name)),
+        _ => false,
+    })
+}
+
+fn metadata_name(name: &str) -> String {
+    format!(r#"android:name="{name}""#)
 }
 
 pub(crate) fn read(path: &Path) -> Result<Flags> {
@@ -217,12 +274,19 @@ impl Flag {
         if let Some(apple) = self.apple {
             flags.apple.insert(apple.to_owned(), value.clone());
         }
-        if self.android {
-            flags.android.push(Resource {
+        match self.android {
+            Some(Android::Resource(name)) => flags.android.push(Resource {
                 kind,
-                name: format!("nsh_firebase_{key}"),
+                name: format!("nsh_firebase_{name}"),
                 value: text,
-            });
+            }),
+            Some(Android::Metadata(name)) => {
+                let name = metadata_name(name);
+                flags
+                    .metadata
+                    .push(format!(r#"<meta-data {name} android:value="{text}"/>"#));
+            }
+            None => {}
         }
         Ok(())
     }
@@ -244,9 +308,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_flag_becomes_a_plist_key_and_a_resource() {
+    fn a_flag_becomes_a_plist_key_a_resource_and_metadata() {
         let flags = parse(&json!({ "react-native": {
             "analytics_auto_collection_enabled": false,
+            "analytics_collection_deactivated": true,
             "messaging_android_notification_color": "#FF8800",
         }}))
         .unwrap();
@@ -264,16 +329,24 @@ mod tests {
             [
                 (
                     "bool",
-                    "nsh_firebase_analytics_auto_collection_enabled",
-                    "false"
+                    "nsh_firebase_analytics_collection_deactivated",
+                    "true"
                 ),
                 (
                     "color",
-                    "nsh_firebase_messaging_android_notification_color",
+                    "nsh_firebase_messaging_notification_color",
                     "#FF8800"
                 ),
             ]
         );
+        assert_eq!(
+            flags.metadata,
+            [
+                r#"<meta-data android:name="firebase_analytics_collection_enabled" android:value="false"/>"#
+            ]
+        );
+        assert!(is_metadata(&flags.metadata[0]));
+        assert!(!is_metadata(r#"<meta-data android:name="own"/>"#));
     }
 
     #[test]

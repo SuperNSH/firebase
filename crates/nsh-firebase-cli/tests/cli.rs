@@ -25,6 +25,7 @@ const LIBRARIES: &[&str] = &[
     "com.google.firebase:firebase-appcheck:20.0.0",
     "com.google.firebase:firebase-appcheck-debug:20.0.0",
     "com.google.firebase:firebase-appcheck-playintegrity:20.0.0",
+    "com.google.firebase:firebase-appcheck-recaptcha:20.0.0",
     "com.google.firebase:firebase-crashlytics:21.0.1",
     "com.google.firebase:firebase-crashlytics-ndk:21.0.1",
     "com.google.firebase:firebase-messaging:26.0.1",
@@ -210,14 +211,25 @@ fn the_flags_of_firebase_json_are_written_and_removed() {
     assert_eq!(plist["FIREBASE_ANALYTICS_COLLECTION_ENABLED"], json!(false));
     let xml = project.read("app/android/res/values/nsh_firebase_flags.xml");
     for line in [
-        r#"<bool name="nsh_firebase_analytics_auto_collection_enabled">false</bool>"#,
-        r#"<bool name="nsh_firebase_google_analytics_adid_collection_enabled">false</bool>"#,
-        r#"<string name="nsh_firebase_messaging_android_notification_channel_id">it\'s \"news\"</string>"#,
+        r#"<bool name="nsh_firebase_analytics_adid_collection_enabled">false</bool>"#,
+        r#"<string name="nsh_firebase_messaging_notification_channel_id">it\'s \"news\"</string>"#,
     ] {
         assert!(xml.contains(line), "{xml}");
     }
+    let own = r#"<meta-data android:name="own" android:value="1"/>"#;
+    let mut config = project.config();
+    let entries = config["android"]["application"].as_array_mut().unwrap();
+    assert_eq!(
+        *entries,
+        [
+            r#"<meta-data android:name="firebase_analytics_collection_enabled" android:value="false"/>"#
+        ]
+    );
+    entries.push(json!(own));
+    project.write("app/nsh.json", &config.to_string());
     project.write("app/firebase.json", "{}");
     succeeded(&project.setup(&["--offline"]));
+    assert_eq!(project.config()["android"]["application"], json!([own]));
     let plist = project.config()["ios"]["infoPlist"].clone();
     assert!(plist.get("FIREBASE_ANALYTICS_COLLECTION_ENABLED").is_none());
     assert!(

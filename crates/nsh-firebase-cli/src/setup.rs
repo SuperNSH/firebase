@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::Value;
 
 use crate::{
@@ -87,6 +87,7 @@ pub(crate) fn run(arguments: &Arguments) -> Result<()> {
         eprintln!("warning: no google-services.json and no GoogleService-Info.plist");
     }
     write_apple(&mut app, options, &features, &flags)?;
+    write_android(&mut app, &flags)?;
     if let Some(source) = &arguments.web_host {
         web::install(&mut app, source)?;
     }
@@ -131,6 +132,21 @@ fn write_apple(
             plist.insert("NSHFirebaseOptions".to_owned(), options.clone());
         }
     }
+    Ok(())
+}
+
+fn write_android(app: &mut App, flags: &Flags) -> Result<()> {
+    if flags.metadata.is_empty() && app.config["android"].get("application").is_none() {
+        return Ok(());
+    }
+    let entries = app
+        .object(&["android"])?
+        .entry("application")
+        .or_insert_with(|| Value::Array(Vec::new()))
+        .as_array_mut()
+        .context("nsh.json `android.application` is not a list")?;
+    entries.retain(|entry| !entry.as_str().is_some_and(flags::is_metadata));
+    entries.extend(flags.metadata.iter().map(|entry| entry.as_str().into()));
     Ok(())
 }
 

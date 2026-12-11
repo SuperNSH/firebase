@@ -27,6 +27,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "com.google.firebase:firebase-appcheck:20.0.0",
             "com.google.firebase:firebase-appcheck-debug:20.0.0",
             "com.google.firebase:firebase-appcheck-playintegrity:20.0.0",
+            "com.google.firebase:firebase-appcheck-recaptcha:20.0.0",
         ],
     ),
     ("app-distribution", &[]),
@@ -36,7 +37,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
         &[
             "androidx.credentials:credentials:1.5.0",
             "androidx.credentials:credentials-play-services-auth:1.5.0",
-            "com.google.android.gms:play-services-games-v2:21.0.0",
+            "com.google.android.gms:play-services-games-v2:22.1.0",
             "com.google.android.libraries.identity.googleid:googleid:1.1.1",
         ],
     ),
@@ -49,10 +50,7 @@ const LIBRARIES: &[(&str, &[&str])] = &[
     ),
     (
         "in-app-messaging",
-        &[
-            "com.google.firebase:firebase-inappmessaging:23.0.0",
-            "com.google.firebase:firebase-inappmessaging-display:23.0.0",
-        ],
+        &["com.google.firebase:firebase-inappmessaging:23.0.0"],
     ),
     (
         "messaging",
