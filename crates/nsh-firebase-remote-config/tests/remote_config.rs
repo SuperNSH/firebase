@@ -228,16 +228,10 @@ async fn fetch_and_activate_applies_the_template_over_the_defaults() {
 }
 
 #[tokio::test]
-async fn fetch_and_activate_without_a_transport_rejects_with_the_documented_code() {
+async fn fetch_and_activate_without_an_app_or_a_transport_is_unavailable() {
     let config = manual_config();
     let error = config.fetch_and_activate().await.unwrap_err();
     assert_eq!(error.code, UNAVAILABLE);
-    assert!(error.message.contains("OAuth 2.0"));
-    assert!(
-        error
-            .message
-            .contains("firebaseremoteconfig.googleapis.com")
-    );
     assert_eq!(config.last_fetch_status(), NO_FETCH_YET);
     assert_eq!(config.last_fetch_time_ms(), None);
 }
@@ -361,8 +355,8 @@ async fn native_routing_asserts_the_contract_wire_calls() {
                 NATIVE_SET_DEFAULTS.to_owned(),
                 json!({"map": {"welcome_message": "host defaults", "tip_amount": 5}}),
             ),
-            (NATIVE_GET_DEFAULTS.to_owned(), JsonValue::Null),
-            (NATIVE_FETCH_AND_ACTIVATE.to_owned(), JsonValue::Null),
+            (NATIVE_GET_DEFAULTS.to_owned(), json!({})),
+            (NATIVE_FETCH_AND_ACTIVATE.to_owned(), json!({})),
             (NATIVE_GET.to_owned(), json!({"key": "welcome_message"})),
             (NATIVE_GET.to_owned(), json!({"key": "missing_key"})),
             (NATIVE_GET.to_owned(), json!({"key": "missing_key"})),

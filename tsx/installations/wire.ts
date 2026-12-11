@@ -1,13 +1,15 @@
-import { FirebaseError, joinUrl } from "../core";
+import { FirebaseError, joinUrl, SDK_VERSION as VERSION } from "../core";
 import { INSTALLATIONS_CODES } from "./error";
 import type { StoredInstallation } from "./store";
 
 export const INSTALLATIONS_API_URL = "https://firebaseinstallations.googleapis.com/v1";
 export const INTERNAL_AUTH_VERSION = "FIS_v2";
-export const SDK_VERSION = "w:0.1.0";
+export const SDK_VERSION = `w:${VERSION}`;
 
 export const GET_ID = "firebase.installations.getId";
 export const GET_TOKEN = "firebase.installations.getToken";
+export const DELETE = "firebase.installations.delete";
+export const ID_CHANGED = "firebase.installations.idChanged";
 
 export interface AuthToken {
   token: string;
@@ -60,6 +62,24 @@ export function tokenRequest(
     body: JSON.stringify({
       installation: { sdkVersion: SDK_VERSION, appId },
     }),
+  };
+}
+
+export function deleteRequest(
+  projectId: string,
+  apiKey: string,
+  appId: string,
+  fid: string,
+  refreshToken: string,
+): WireRequest {
+  requireConfig(apiKey, appId);
+  return {
+    url: joinUrl(installationsEndpoint(projectId), fid),
+    headers: {
+      ...baseHeaders(apiKey),
+      Authorization: `${INTERNAL_AUTH_VERSION} ${refreshToken}`,
+    },
+    body: "",
   };
 }
 

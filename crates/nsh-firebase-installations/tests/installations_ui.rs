@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime};
 
@@ -9,7 +11,9 @@ use nsh_engine::{Clock, EngineConfig, Root};
 use nsh_firebase_core::FirebaseOptions;
 use nsh_firebase_core::host::{FirebaseHost, PureHost};
 use nsh_firebase_core::initialize_app;
-use nsh_firebase_installations::{Installations, KeyValueStore, MemoryStore, is_valid_fid};
+use nsh_firebase_installations::{
+    Installations, KeyValueStore, MemoryStore, get_installations, is_valid_fid,
+};
 use nsh_testing::{Headless, StubNetwork, StubResponse, StubRoute};
 use serde_json::json;
 
@@ -423,3 +427,193 @@ fn a_fresh_installations_restores_the_record_another_tier_wrote() {
     app.wait_for("text:restored: fid=c0123456789abcdef-_xyz refresh=stored-refresh")
         .unwrap();
 }
+
+fn seeded(app: &str) -> Arc<MemoryStore> {
+    Arc::new(MemoryStore::seeded([(
+        format!("nsh.firebase.installations.{app}"),
+        r#"{"v":1,"fid":"c0123456789abcdef-_xyz","refreshToken":"stored-refresh"}"#.to_owned(),
+    )]))
+}
+
+fn pure(app: &str, store: Arc<MemoryStore>) -> Arc<Installations> {
+    let app = initialize_app(FirebaseOptions::demo(), app).unwrap();
+    Arc::new(Installations::new(app, store, Arc::new(PureHost)))
+}
+
+fn status_route(log: &RequestLog, status: u16) -> StubRoute {
+    let log = Arc::clone(log);
+    StubRoute::Handler(Arc::new(move |request: HttpRequest, reply_channel| {
+        snapshot(&log, &request);
+        reply_channel.send(reply(status, DENIED_BODY));
+    }))
+}
+
+macro_rules! scenario {
+    ($test:ident, $component:ident, $routes:expr, $expected:expr, $sent:expr, $run:expr) => {
+        #[component]
+        fn $component() -> impl IntoElement {
+            let line = signal(String::new());
+            spawn(async move {
+                let run = $run;
+                line.set(run.await);
+            });
+            text(move || line.get())
+        }
+
+        #[test]
+        fn $test() {
+            let log: RequestLog = Arc::new(Mutex::new(Vec::new()));
+            let routes: fn(&RequestLog) -> Vec<(String, StubRoute)> = $routes;
+            let mut app = start(Root::of::<$component>(), StubNetwork::new(routes(&log)));
+            app.first_render().unwrap();
+            app.wait_for(&format!("text:{}", $expected)).unwrap();
+            let sent: Vec<String> = requests(&log).into_iter().map(|sent| sent.method).collect();
+            let expected: &[&str] = &$sent;
+            assert_eq!(sent, expected);
+        }
+    };
+}
+
+const FID: &str = "c0123456789abcdef-_xyz";
+
+fn register_key() -> String {
+    format!("POST {REGISTER_URL}")
+}
+
+fn delete_key() -> String {
+    format!("DELETE {REGISTER_URL}/{FID}")
+}
+
+scenario!(
+    calls_made_at_the_same_time_share_one_registration,
+    Together,
+    |log| vec![(register_key(), register_route(log))],
+    "true auth-token-1 1",
+    ["POST"],
+    async {
+        let installations = pure("inst-together", Arc::new(MemoryStore::new()));
+        let heard = Rc::new(RefCell::new(0));
+        let sink = Rc::clone(&heard);
+        let _listening = installations.on_id_change(move |_| *sink.borrow_mut() += 1);
+        let (first, second, token) = tokio::join!(
+            installations.get_id(),
+            installations.get_id(),
+            installations.get_token(false),
+        );
+        format!("{} {} {}", first == second, token.unwrap(), heard.borrow())
+    }
+);
+
+scenario!(
+    refreshes_made_at_the_same_time_share_one_request,
+    Refreshes,
+    |log| vec![(TOKEN_GLOB.to_owned(), token_route(log, "auth-token-2"))],
+    "auth-token-2 auth-token-2",
+    ["POST"],
+    async {
+        let installations = pure("inst-refreshes", seeded("inst-refreshes"));
+        let (first, second) = tokio::join!(
+            installations.get_token(true),
+            installations.get_token(false)
+        );
+        format!("{} {}", first.unwrap(), second.unwrap())
+    }
+);
+
+scenario!(
+    a_failed_registration_fails_every_waiter_once,
+    FailedTogether,
+    |log| vec![(register_key(), status_route(log, 403))],
+    "installations/request-failed installations/request-failed",
+    ["POST"],
+    async {
+        let installations = pure("inst-failed", Arc::new(MemoryStore::new()));
+        let (first, second) = tokio::join!(installations.get_id(), installations.get_id());
+        format!("{} {}", first.unwrap_err().code, second.unwrap_err().code)
+    }
+);
+
+scenario!(
+    a_delete_removes_the_installation_from_the_service_and_the_store,
+    Deleted,
+    |log| vec![(delete_key(), status_route(log, 404))],
+    "Ok(()) None None",
+    ["DELETE"],
+    async {
+        let store = seeded("inst-deleted");
+        let installations = pure("inst-deleted", Arc::clone(&store));
+        let result = installations.delete().await;
+        let kept = store.get("nsh.firebase.installations.inst-deleted");
+        format!("{result:?} {:?} {kept:?}", installations.id())
+    }
+);
+
+scenario!(
+    a_delete_the_service_refuses_keeps_the_installation,
+    Refused,
+    |log| vec![(delete_key(), status_route(log, 403))],
+    "installations/request-failed true",
+    ["DELETE"],
+    async {
+        let installations = pure("inst-refused", seeded("inst-refused"));
+        let error = installations.delete().await.unwrap_err();
+        format!("{} {}", error.code, installations.id().is_some())
+    }
+);
+
+scenario!(
+    an_installation_that_is_still_registering_is_not_deleted,
+    Registering,
+    |log| vec![(register_key(), register_route(log))],
+    "installations/delete-pending-registration true",
+    ["POST"],
+    async {
+        let installations = pure("inst-registering", Arc::new(MemoryStore::new()));
+        let (id, deleted) = tokio::join!(installations.get_id(), installations.delete());
+        format!("{} {}", deleted.unwrap_err().code, id.is_ok())
+    }
+);
+
+scenario!(
+    a_token_the_service_no_longer_knows_starts_a_new_installation,
+    Renewed,
+    |log| vec![
+        (register_key(), register_route(log)),
+        (TOKEN_GLOB.to_owned(), status_route(log, 401)),
+    ],
+    "auth-token-1 true",
+    ["POST", "POST"],
+    async {
+        let installations = pure("inst-renewed", seeded("inst-renewed"));
+        let token = installations.get_token(false).await.unwrap();
+        format!("{token} {}", installations.id().as_deref() != Some(FID))
+    }
+);
+
+scenario!(
+    a_server_failure_is_tried_once_more,
+    Retried,
+    |log| vec![(register_key(), status_route(log, 503))],
+    "installations/internal-error",
+    ["POST", "POST"],
+    async {
+        let installations = pure("inst-retried", Arc::new(MemoryStore::new()));
+        installations.get_id().await.unwrap_err().code
+    }
+);
+
+scenario!(
+    the_shared_installations_keeps_its_record_in_the_apps_storage,
+    Shared,
+    |log| vec![(register_key(), register_route(log))],
+    "true",
+    ["POST"],
+    async {
+        let app = initialize_app(FirebaseOptions::demo(), "inst-shared").unwrap();
+        let id = get_installations(&app).get_id().await.unwrap();
+        let stored = nsh_core::storage::Storage::get_item("nsh.firebase.installations.inst-shared");
+        stored
+            .is_some_and(|stored| stored.contains(&id))
+            .to_string()
+    }
+);

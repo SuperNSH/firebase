@@ -1,8 +1,8 @@
-import { FirebaseError } from "../core";
+import { FirebaseError, WIRE_CODES } from "../core";
 
 export const INSTALLATIONS_CODES = {
   missingAppConfig: "installations/missing-app-config-values",
-  requestFailed: "installations/request-failed",
+  ...WIRE_CODES.installations,
   internalError: "installations/internal-error",
   invalidResponse: "installations/invalid-response",
   registerInProgress: "installations/register-in-progress",

@@ -1,5 +1,6 @@
 use nsh_core::platform::HttpRequest;
 use nsh_firebase_core::FirebaseError;
+use nsh_firebase_core::wire_gen::events;
 use serde_json::{Value as JsonValue, json};
 
 use crate::error::{INVALID_RESPONSE, MISSING_APP_CONFIG};
@@ -11,6 +12,8 @@ pub const SDK_VERSION: &str = concat!("w:", env!("CARGO_PKG_VERSION"));
 
 pub const GET_ID: &str = "firebase.installations.getId";
 pub const GET_TOKEN: &str = "firebase.installations.getToken";
+pub const DELETE: &str = "firebase.installations.delete";
+pub const ID_CHANGED: &str = events::INSTALLATIONS_ID_CHANGED;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct AuthToken {
@@ -65,6 +68,23 @@ pub fn token_request(
         api_key,
         body,
     );
+    request.headers.push((
+        "Authorization".to_owned(),
+        format!("{INTERNAL_AUTH_VERSION} {refresh_token}"),
+    ));
+    Ok(request)
+}
+
+pub fn delete_request(
+    project_id: &str,
+    api_key: &str,
+    app_id: &str,
+    fid: &str,
+    refresh_token: &str,
+) -> Result<HttpRequest, FirebaseError> {
+    require_config(api_key, app_id)?;
+    let mut request = HttpRequest::new("DELETE", format!("{}/{fid}", endpoint(project_id)));
+    request.headers = base_headers(api_key);
     request.headers.push((
         "Authorization".to_owned(),
         format!("{INTERNAL_AUTH_VERSION} {refresh_token}"),

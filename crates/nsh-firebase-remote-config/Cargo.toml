@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-remote-config"
-description = "Firebase Remote Config for Native Shell Rust apps: defaults, typed gets, REST template parsing and an honest, pluggable fetch"
+description = "Firebase Remote Config for Native Shell Rust apps: defaults, typed gets, fetch and activate, realtime updates and the native SDK's calls"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,9 +13,14 @@ include = ["/Cargo.toml", "/src/**"]
 [dependencies]
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
+nsh-firebase-installations = { workspace = true }
+serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
+tokio = { version = "1", default-features = false, features = ["macros", "sync"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+nsh-engine = { workspace = true }
+nsh-testing = { workspace = true }
 tokio = { version = "1", features = ["rt", "macros"] }
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]

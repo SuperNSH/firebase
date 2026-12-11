@@ -1,27 +1,38 @@
-use std::sync::{Arc, Mutex};
-
-use serde_json::Value as JsonValue;
-
-use nsh_firebase_core::{FirebaseError, FirebaseHost, error::INVALID_ARGUMENT};
-
-use crate::sync::lock;
-use crate::{
-    clock::{Clock, SystemClock},
-    codes::UNAVAILABLE,
-    template::parse_template,
-    transport::Transport,
+use std::{
+    collections::BTreeMap,
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
 };
 
-pub const NATIVE_SET_DEFAULTS: &str = "firebase.remote-config.setDefaults";
-pub const NATIVE_GET_DEFAULTS: &str = "firebase.remote-config.getDefaults";
-pub const NATIVE_FETCH_AND_ACTIVATE: &str = "firebase.remote-config.fetchAndActivate";
-pub const NATIVE_GET: &str = "firebase.remote-config.get";
+use nsh_core::prelude::{timer, try_os};
+use nsh_firebase_core::{
+    FirebaseApp, FirebaseError,
+    logging::{LogLevel, log},
+};
+use nsh_firebase_installations::{EngineStore, Installations, KeyValueStore, get_installations};
+use serde_json::Value as JsonValue;
 
-pub const NO_FETCH_YET: &str = "no_fetch_yet";
-pub const FETCH_SUCCESS: &str = "success";
-pub const FETCH_FAILURE: &str = "failure";
+use crate::{
+    clock::{Clock, SystemClock},
+    codes::{FETCH_FAILED, FETCH_TIMEOUT, FORBIDDEN, THROTTLED, UNAVAILABLE},
+    rest::{self, DEFAULT_NAMESPACE, FetchReply},
+    state::{Backoff, ConfigState, FetchResponse, state_key},
+    sync::lock,
+    template::parse_template,
+    transport::Transport,
+    validate::{
+        CustomSignals, RemoteConfigSettings, merge_signals, validate_signals, validated_defaults,
+        value_string,
+    },
+    value::{
+        FETCH_FAILURE, FETCH_SUCCESS, FETCH_THROTTLED, RemoteConfigInfo, RemoteConfigValue,
+        ValueSource,
+    },
+};
 
-const SDK_BOOL_TRUE: [&str; 6] = ["1", "true", "t", "yes", "y", "on"];
+const THROTTLE_INTERVAL_MS: f64 = 1000.0;
+const THROTTLING_STATUSES: [u16; 5] = [429, 500, 502, 503, 504];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FetchAndActivateResult {
@@ -29,56 +40,34 @@ pub struct FetchAndActivateResult {
     pub last_fetch_status: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RemoteConfigOptions {
+    pub template_id: Option<String>,
+    pub initial_fetch_response: Option<FetchResponse>,
+    pub force_pure: bool,
+}
+
+enum Source {
+    Nothing,
+    Template(Arc<dyn Transport>),
+    Rest {
+        app: Arc<FirebaseApp>,
+        installations: Arc<Installations>,
+        namespace: String,
+    },
+}
+
 pub struct RemoteConfig {
-    transport: Option<Arc<dyn Transport>>,
+    source: Source,
     clock: Arc<dyn Clock>,
+    store: Option<Arc<dyn KeyValueStore>>,
+    key: String,
+    app_id: String,
     state: Mutex<ConfigState>,
-}
-
-#[derive(Default)]
-struct ConfigState {
-    defaults: std::collections::BTreeMap<String, JsonValue>,
-    active: std::collections::BTreeMap<String, String>,
-    last_fetch_status: String,
-    last_fetch_time_ms: Option<u64>,
-}
-
-impl ConfigState {
-    fn new() -> Self {
-        Self {
-            last_fetch_status: NO_FETCH_YET.to_owned(),
-            ..Default::default()
-        }
-    }
-
-    fn record_failure(&mut self, now_ms: u64) {
-        self.last_fetch_status = FETCH_FAILURE.to_owned();
-        self.last_fetch_time_ms = Some(now_ms);
-    }
-}
-
-fn validate_defaults(defaults: &JsonValue) -> Result<(), FirebaseError> {
-    let object = defaults
-        .as_object()
-        .ok_or_else(|| FirebaseError::new(INVALID_ARGUMENT, "defaults is not an object"))?;
-    for (key, value) in object {
-        if !value.is_string() && !value.is_number() && !value.is_boolean() {
-            return Err(FirebaseError::new(
-                INVALID_ARGUMENT,
-                format!("defaults.{key} is not a string, number or boolean"),
-            ));
-        }
-    }
-    Ok(())
-}
-
-fn value_string(value: &JsonValue) -> String {
-    match value {
-        JsonValue::String(text) => text.clone(),
-        JsonValue::Bool(flag) => flag.to_string(),
-        JsonValue::Number(number) => number.to_string(),
-        _ => String::new(),
-    }
+    defaults: Mutex<BTreeMap<String, JsonValue>>,
+    settings: Mutex<RemoteConfigSettings>,
+    attempted_at_ms: Mutex<Option<u64>>,
+    log_level: Mutex<LogLevel>,
 }
 
 impl RemoteConfig {
@@ -91,107 +80,343 @@ impl RemoteConfig {
     }
 
     pub fn with_parts(transport: Option<Arc<dyn Transport>>, clock: Arc<dyn Clock>) -> Self {
-        Self {
-            transport,
+        let config = Self::build(
+            transport.map_or(Source::Nothing, Source::Template),
             clock,
-            state: Mutex::new(ConfigState::new()),
+            None,
+        );
+        lock(&config.settings).minimum_fetch_interval = Duration::ZERO;
+        config
+    }
+
+    pub fn for_app(app: &Arc<FirebaseApp>, options: &RemoteConfigOptions) -> Self {
+        Self::for_app_with(app, options, Arc::new(EngineStore))
+    }
+
+    pub fn for_app_with(
+        app: &Arc<FirebaseApp>,
+        options: &RemoteConfigOptions,
+        store: Arc<dyn KeyValueStore>,
+    ) -> Self {
+        let namespace = options.template_id.as_deref().unwrap_or(DEFAULT_NAMESPACE);
+        let source = Source::Rest {
+            app: Arc::clone(app),
+            installations: get_installations(app),
+            namespace: namespace.to_owned(),
+        };
+        let mut config = Self::build(source, Arc::new(SystemClock), Some(store));
+        config.key = state_key(&app.name, namespace);
+        config.app_id = app.options.app_id.clone();
+        match &options.initial_fetch_response {
+            Some(response) => config.start(response.clone()),
+            None => config.load(),
+        }
+        config
+    }
+
+    fn build(source: Source, clock: Arc<dyn Clock>, store: Option<Arc<dyn KeyValueStore>>) -> Self {
+        Self {
+            source,
+            clock,
+            store,
+            key: String::new(),
+            app_id: String::new(),
+            state: Mutex::default(),
+            defaults: Mutex::default(),
+            settings: Mutex::default(),
+            attempted_at_ms: Mutex::default(),
+            log_level: Mutex::new(LogLevel::Error),
         }
     }
 
+    pub fn settings(&self) -> RemoteConfigSettings {
+        *lock(&self.settings)
+    }
+
+    pub fn set_config_settings(&self, settings: RemoteConfigSettings) {
+        *lock(&self.settings) = settings.normalized();
+    }
+
     pub fn set_defaults(&self, defaults: &JsonValue) -> Result<(), FirebaseError> {
-        validate_defaults(defaults)?;
-        let object = defaults
-            .as_object()
-            .expect("validated defaults are an object");
-        self.lock().defaults = object
-            .iter()
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
+        let defaults = validated_defaults(defaults)?;
+        *lock(&self.defaults) = defaults;
         Ok(())
     }
 
     pub fn get_defaults(&self) -> JsonValue {
-        JsonValue::Object(self.lock().defaults.clone().into_iter().collect())
+        JsonValue::Object(lock(&self.defaults).clone().into_iter().collect())
+    }
+
+    pub fn get_value(&self, key: &str) -> RemoteConfigValue {
+        if let Some(value) = lock(&self.state)
+            .active
+            .as_ref()
+            .and_then(|active| active.get(key))
+        {
+            return RemoteConfigValue::new(value, ValueSource::Remote);
+        }
+        match lock(&self.defaults).get(key) {
+            Some(value) => RemoteConfigValue::new(value_string(value), ValueSource::Default),
+            None => RemoteConfigValue::unset(),
+        }
+    }
+
+    pub fn get_all(&self) -> BTreeMap<String, RemoteConfigValue> {
+        let mut keys: Vec<String> = lock(&self.defaults).keys().cloned().collect();
+        if let Some(active) = &lock(&self.state).active {
+            keys.extend(active.keys().cloned());
+        }
+        keys.into_iter()
+            .map(|key| {
+                let value = self.get_value(&key);
+                (key, value)
+            })
+            .collect()
     }
 
     pub fn get(&self, key: &str) -> Option<String> {
-        let state = self.lock();
-        if let Some(active) = state.active.get(key) {
-            return Some(active.clone());
-        }
-        state.defaults.get(key).map(value_string)
+        self.get_value(key).into_option()
     }
 
     pub fn get_string(&self, key: &str) -> String {
-        self.get(key).unwrap_or_default()
+        self.get_value(key).as_string()
     }
 
     pub fn get_boolean(&self, key: &str) -> bool {
-        match self.get(key) {
-            Some(value) => SDK_BOOL_TRUE.contains(&value.to_lowercase().as_str()),
-            None => false,
-        }
+        self.get_value(key).as_boolean()
     }
 
     pub fn get_number(&self, key: &str) -> f64 {
-        match self.get(key) {
-            Some(value) => value
-                .parse::<f64>()
-                .ok()
-                .filter(|parsed| parsed.is_finite())
-                .unwrap_or(0.0),
-            None => 0.0,
-        }
+        self.get_value(key).as_number()
     }
 
     pub fn last_fetch_status(&self) -> String {
-        self.lock().last_fetch_status.clone()
+        lock(&self.state).status.clone()
     }
 
     pub fn last_fetch_time_ms(&self) -> Option<u64> {
-        self.lock().last_fetch_time_ms
+        let attempted = *lock(&self.attempted_at_ms);
+        attempted.or_else(|| self.fetch_time_ms())
+    }
+
+    pub fn fetch_time_ms(&self) -> Option<u64> {
+        lock(&self.state).fetch_time_ms
+    }
+
+    pub fn info(&self) -> RemoteConfigInfo {
+        RemoteConfigInfo {
+            last_fetch_status: self.last_fetch_status(),
+            fetch_time_ms: self.fetch_time_ms(),
+        }
+    }
+
+    pub async fn fetch(&self, expiration: Option<Duration>) -> Result<(), FirebaseError> {
+        let max_age = expiration.unwrap_or_else(|| self.settings().minimum_fetch_interval);
+        self.refresh(max_age).await.map(drop)
+    }
+
+    pub fn activate(&self) -> bool {
+        {
+            let mut state = lock(&self.state);
+            let Some(fetched) = &state.fetched else {
+                return false;
+            };
+            let (Some(config), Some(e_tag)) = (&fetched.config, &fetched.e_tag) else {
+                return false;
+            };
+            if state.active_etag.as_ref() == Some(e_tag) {
+                return false;
+            }
+            let (config, e_tag) = (config.clone(), e_tag.clone());
+            state.active_version = fetched.template_version;
+            state.active = Some(config);
+            state.active_etag = Some(e_tag);
+        }
+        self.save();
+        true
     }
 
     pub async fn fetch_and_activate(&self) -> Result<FetchAndActivateResult, FirebaseError> {
-        let Some(transport) = self.transport.as_ref() else {
-            return Err(FirebaseError::new(
-                UNAVAILABLE,
-                "Remote Config fetch needs an OAuth 2.0 access token from a service account \
-                 (scope https://www.googleapis.com/auth/firebase.remoteconfig); the web API key \
-                 cannot authorize firebaseremoteconfig.googleapis.com and the emulator suite has \
-                 no Remote Config service, so nothing was fetched — supply a Transport",
-            ));
-        };
-        let now_ms = self.clock.now_ms();
-        let document = match transport.fetch_template().await {
-            Ok(document) => document,
-            Err(error) => {
-                self.lock().record_failure(now_ms);
-                return Err(error);
-            }
-        };
-        let template = match parse_template(&document) {
-            Ok(template) => template,
-            Err(error) => {
-                self.lock().record_failure(now_ms);
-                return Err(error);
-            }
-        };
-        let values = template.resolved_values();
-        {
-            let mut state = self.lock();
-            state.active = values;
-            state.last_fetch_status = FETCH_SUCCESS.to_owned();
-            state.last_fetch_time_ms = Some(now_ms);
-        }
+        self.fetch(None).await?;
         Ok(FetchAndActivateResult {
-            activated: true,
-            last_fetch_status: FETCH_SUCCESS.to_owned(),
+            activated: self.activate(),
+            last_fetch_status: self.last_fetch_status(),
         })
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, ConfigState> {
-        lock(&self.state)
+    pub fn set_custom_signals(&self, signals: &CustomSignals) -> Result<(), FirebaseError> {
+        validate_signals(signals)?;
+        {
+            let mut state = lock(&self.state);
+            state.signals = merge_signals(&state.signals, signals)?;
+        }
+        self.save();
+        Ok(())
+    }
+
+    pub fn reset(&self) {
+        *lock(&self.state) = ConfigState::default();
+        lock(&self.defaults).clear();
+        *lock(&self.settings) = RemoteConfigSettings::default();
+        *lock(&self.attempted_at_ms) = None;
+        self.save();
+    }
+
+    pub fn set_log_level(&self, level: LogLevel) {
+        *lock(&self.log_level) = level;
+    }
+
+    pub(crate) fn namespace(&self) -> &str {
+        match &self.source {
+            Source::Rest { namespace, .. } => namespace,
+            _ => DEFAULT_NAMESPACE,
+        }
+    }
+
+    pub(crate) fn state(&self) -> ConfigState {
+        lock(&self.state).clone()
+    }
+
+    pub(crate) fn now_ms(&self) -> u64 {
+        self.clock.now_ms()
+    }
+
+    pub(crate) fn set_realtime_backoff(&self, backoff: Option<Backoff>) {
+        lock(&self.state).realtime = backoff;
+        self.save();
+    }
+
+    pub(crate) fn debug(&self, message: &str) {
+        if *lock(&self.log_level) <= LogLevel::Debug {
+            log(LogLevel::Debug, "remote-config", message);
+        }
+    }
+
+    fn start(&self, response: FetchResponse) {
+        *lock(&self.state) = ConfigState {
+            status: FETCH_SUCCESS.to_owned(),
+            fetch_time_ms: Some(self.now_ms()),
+            active: Some(response.config.clone().unwrap_or_default()),
+            active_etag: response.e_tag.clone(),
+            active_version: response.template_version,
+            fetched: Some(response),
+            ..ConfigState::default()
+        };
+        self.save();
+    }
+
+    fn load(&self) {
+        let record = self.store.as_ref().and_then(|store| store.get(&self.key));
+        if let Some(state) = record.and_then(|text| ConfigState::decode(&self.app_id, &text)) {
+            *lock(&self.state) = state;
+        }
+    }
+
+    fn save(&self) {
+        if let Some(store) = &self.store {
+            let record = lock(&self.state).encode(&self.app_id);
+            store.set(&self.key, record);
+        }
+    }
+
+    fn fresh_response(&self, max_age: Duration) -> Option<FetchResponse> {
+        let state = lock(&self.state);
+        let age = self.now_ms().checked_sub(state.fetch_time_ms?)?;
+        (u128::from(age) < max_age.as_millis())
+            .then(|| state.fetched.clone())
+            .flatten()
+    }
+
+    pub(crate) async fn refresh(&self, max_age: Duration) -> Result<FetchResponse, FirebaseError> {
+        if matches!(self.source, Source::Nothing) {
+            return Err(FirebaseError::new(
+                UNAVAILABLE,
+                "this client has neither an app nor a transport to fetch with",
+            ));
+        }
+        if let Some(fresh) = self.fresh_response(max_age) {
+            self.debug("the fetched config is recent enough; nothing was fetched");
+            lock(&self.state).status = FETCH_SUCCESS.to_owned();
+            return Ok(fresh);
+        }
+        match self.fetch_once().await {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                let status = if error.code == THROTTLED {
+                    FETCH_THROTTLED
+                } else {
+                    FETCH_FAILURE
+                };
+                lock(&self.state).status = status.to_owned();
+                *lock(&self.attempted_at_ms) = Some(self.now_ms());
+                self.save();
+                Err(error)
+            }
+        }
+    }
+
+    async fn fetch_once(&self) -> Result<FetchResponse, FirebaseError> {
+        let state = self.state();
+        if let Some(throttle) = state.throttle
+            && self.now_ms() < throttle.end_ms
+        {
+            let end = throttle.end_ms;
+            return Err(FirebaseError::new(
+                THROTTLED,
+                format!("the service asked to wait; fetch again after {end}"),
+            ));
+        }
+        let e_tag = state.fetched.and_then(|fetched| fetched.e_tag);
+        let timeout = self.settings().fetch_timeout;
+        let reply = within(timeout, self.ask(e_tag.as_deref(), &state.signals)).await??;
+        self.accept(reply)
+    }
+
+    async fn ask(
+        &self,
+        e_tag: Option<&str>,
+        signals: &BTreeMap<String, String>,
+    ) -> Result<FetchReply, FirebaseError> {
+        match &self.source {
+            Source::Rest {
+                app,
+                installations,
+                namespace,
+            } => rest::fetch(app, installations, namespace, e_tag, signals).await,
+            Source::Template(transport) => fetch_template(transport.as_ref()).await,
+            Source::Nothing => Err(FirebaseError::new(UNAVAILABLE, "there is nothing to ask")),
+        }
+    }
+
+    fn accept(&self, reply: FetchReply) -> Result<FetchResponse, FirebaseError> {
+        let now_ms = self.now_ms();
+        let FetchReply {
+            response,
+            retry_after_ms,
+        } = reply;
+        let status = response.status;
+        if status != 200 && status != 304 {
+            if THROTTLING_STATUSES.contains(&status) {
+                let mut state = lock(&self.state);
+                let failures = state.throttle.map_or(0, |throttle| throttle.failures);
+                let mut throttle = Backoff::after(failures, THROTTLE_INTERVAL_MS, now_ms);
+                throttle.end_ms = throttle.end_ms.max(now_ms.saturating_add(retry_after_ms));
+                state.throttle = Some(throttle);
+            }
+            return Err(status_error(status));
+        }
+        {
+            let mut state = lock(&self.state);
+            state.throttle = None;
+            state.status = FETCH_SUCCESS.to_owned();
+            state.fetch_time_ms = Some(now_ms);
+            if status == 200 {
+                state.fetched = Some(response.clone());
+            }
+        }
+        *lock(&self.attempted_at_ms) = Some(now_ms);
+        self.save();
+        Ok(response)
     }
 }
 
@@ -201,100 +426,50 @@ impl Default for RemoteConfig {
     }
 }
 
-fn host_error(handler: &str, problem: impl Into<String>) -> FirebaseError {
+async fn fetch_template(transport: &dyn Transport) -> Result<FetchReply, FirebaseError> {
+    let template = parse_template(&transport.fetch_template().await?)?;
+    let config = template.resolved_values();
+    let version = template
+        .version
+        .as_ref()
+        .map(|version| value_string(&version["versionNumber"]));
+    Ok(FetchReply {
+        response: FetchResponse {
+            status: 200,
+            e_tag: Some(serde_json::json!(config).to_string()),
+            config: Some(config),
+            template_version: version
+                .and_then(|version| version.parse().ok())
+                .unwrap_or(0),
+            ..FetchResponse::default()
+        },
+        retry_after_ms: 0,
+    })
+}
+
+fn status_error(status: u16) -> FirebaseError {
+    let code = match status {
+        429 => THROTTLED,
+        403 => FORBIDDEN,
+        _ => FETCH_FAILED,
+    };
     FirebaseError::new(
-        nsh_firebase_core::error::HOST_ERROR,
-        format!("the {handler} handler returned {}", problem.into()),
+        code,
+        format!("the Remote Config service replied with HTTP status {status}"),
     )
 }
 
-pub struct NativeRemoteConfig {
-    host: Arc<dyn FirebaseHost>,
-    last_fetch_status: Mutex<String>,
-}
-
-impl NativeRemoteConfig {
-    pub fn new(host: Arc<dyn FirebaseHost>) -> Self {
-        Self {
-            host,
-            last_fetch_status: Mutex::new(NO_FETCH_YET.to_owned()),
-        }
+async fn within<T>(timeout: Duration, work: impl Future<Output = T>) -> Result<T, FirebaseError> {
+    if try_os().is_none() {
+        return Ok(work.await);
     }
-
-    pub async fn set_defaults(&self, defaults: &JsonValue) -> Result<(), FirebaseError> {
-        validate_defaults(defaults)?;
-        let args = serde_json::json!({ "map": defaults });
-        self.host.call(NATIVE_SET_DEFAULTS, args).await?;
-        Ok(())
-    }
-
-    pub async fn get_defaults(&self) -> Result<JsonValue, FirebaseError> {
-        let result = self.host.call(NATIVE_GET_DEFAULTS, JsonValue::Null).await?;
-        match result.get("map") {
-            Some(map) if map.is_object() => Ok(map.clone()),
-            _ => Err(host_error(NATIVE_GET_DEFAULTS, "no `map` object")),
-        }
-    }
-
-    pub async fn fetch_and_activate(&self) -> Result<FetchAndActivateResult, FirebaseError> {
-        let result = self
-            .host
-            .call(NATIVE_FETCH_AND_ACTIVATE, JsonValue::Null)
-            .await?;
-        let activated = result
-            .get("activated")
-            .and_then(JsonValue::as_bool)
-            .ok_or_else(|| host_error(NATIVE_FETCH_AND_ACTIVATE, "no `activated` boolean"))?;
-        let last_fetch_status = result
-            .get("lastFetchStatus")
-            .and_then(JsonValue::as_str)
-            .ok_or_else(|| host_error(NATIVE_FETCH_AND_ACTIVATE, "no `lastFetchStatus` string"))?
-            .to_owned();
-        let echo = last_fetch_status.clone();
-        *lock(&self.last_fetch_status) = echo;
-        Ok(FetchAndActivateResult {
-            activated,
-            last_fetch_status,
-        })
-    }
-
-    pub async fn get(&self, key: &str) -> Result<Option<String>, FirebaseError> {
-        if key.is_empty() {
-            return Err(FirebaseError::new(INVALID_ARGUMENT, "the key is empty"));
-        }
-        let args = serde_json::json!({ "key": key });
-        let result = self.host.call(NATIVE_GET, args).await?;
-        match result.get("value") {
-            Some(JsonValue::String(value)) => Ok(Some(value.clone())),
-            Some(JsonValue::Null) | None => Ok(None),
-            Some(_) => Err(host_error(NATIVE_GET, "a non-string `value`")),
-        }
-    }
-
-    pub async fn get_string(&self, key: &str) -> Result<String, FirebaseError> {
-        Ok(self.get(key).await?.unwrap_or_default())
-    }
-
-    pub async fn get_boolean(&self, key: &str) -> Result<bool, FirebaseError> {
-        Ok(match self.get(key).await? {
-            Some(value) => SDK_BOOL_TRUE.contains(&value.to_lowercase().as_str()),
-            None => false,
-        })
-    }
-
-    pub async fn get_number(&self, key: &str) -> Result<f64, FirebaseError> {
-        Ok(match self.get(key).await? {
-            Some(value) => value
-                .parse::<f64>()
-                .ok()
-                .filter(|parsed| parsed.is_finite())
-                .unwrap_or(0.0),
-            None => 0.0,
-        })
-    }
-
-    pub fn last_fetch_status(&self) -> String {
-        lock(&self.last_fetch_status).clone()
+    tokio::select! {
+        biased;
+        result = work => Ok(result),
+        () = timer(timeout) => Err(FirebaseError::new(
+            FETCH_TIMEOUT,
+            "the Remote Config service did not answer in time",
+        )),
     }
 }
 
@@ -302,7 +477,15 @@ impl NativeRemoteConfig {
 mod tests {
     use super::*;
     use crate::clock::ManualClock;
+    use crate::{
+        native::{
+            NATIVE_FETCH_AND_ACTIVATE, NATIVE_GET, NATIVE_GET_DEFAULTS, NATIVE_SET_DEFAULTS,
+            NativeRemoteConfig,
+        },
+        value::NO_FETCH_YET,
+    };
     use nsh_firebase_core::error::HOST_ERROR;
+    use nsh_firebase_core::{FirebaseHost, error::INVALID_ARGUMENT};
     use serde_json::json;
     use std::{collections::BTreeMap, future::Future, pin::Pin};
 
@@ -494,16 +677,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn fetch_without_a_transport_rejects_with_the_oauth_code() {
+    async fn fetch_without_an_app_or_a_transport_is_unavailable() {
         let config = pure();
         let error = config.fetch_and_activate().await.unwrap_err();
         assert_eq!(error.code, UNAVAILABLE);
-        assert!(error.message.contains("OAuth 2.0"), "names the requirement");
-        assert!(
-            error
-                .message
-                .contains("firebaseremoteconfig.googleapis.com")
-        );
         assert_eq!(config.last_fetch_status(), NO_FETCH_YET);
         assert_eq!(config.last_fetch_time_ms(), None);
     }
@@ -635,8 +812,8 @@ mod tests {
                     NATIVE_SET_DEFAULTS.to_owned(),
                     json!({"map": {"welcome_message": "host defaults", "tip_amount": 5}}),
                 ),
-                (NATIVE_GET_DEFAULTS.to_owned(), JsonValue::Null),
-                (NATIVE_FETCH_AND_ACTIVATE.to_owned(), JsonValue::Null),
+                (NATIVE_GET_DEFAULTS.to_owned(), json!({})),
+                (NATIVE_FETCH_AND_ACTIVATE.to_owned(), json!({})),
                 (NATIVE_GET.to_owned(), json!({"key": "welcome_message"})),
             ]
         );
@@ -666,7 +843,7 @@ mod tests {
     #[tokio::test]
     async fn a_malformed_native_answer_is_a_host_error() {
         let (native, _) = host_with_answers(BTreeMap::from([
-            (NATIVE_GET_DEFAULTS.to_owned(), json!({"noMap": true})),
+            (NATIVE_GET_DEFAULTS.to_owned(), json!(["not a map"])),
             (NATIVE_GET.to_owned(), json!({"value": 7})),
         ]));
         let error = native.get_defaults().await.unwrap_err();
