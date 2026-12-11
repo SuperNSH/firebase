@@ -2223,7 +2223,7 @@ pub struct FirestoreRunQueryArgs {
     #[serde(rename = "collectionPath")]
     pub collection_path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub where: Option<JsonValue>,
+    pub r#where: Option<JsonValue>,
     #[serde(rename = "orderBy", default, skip_serializing_if = "Option::is_none")]
     pub order_by: Option<JsonValue>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

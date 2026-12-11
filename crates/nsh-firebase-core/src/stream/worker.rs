@@ -1,9 +1,4 @@
-use std::{
-    io::Read,
-    sync::{Arc, OnceLock},
-    thread,
-    time::Duration,
-};
+use std::{io::Read, sync::OnceLock, thread, time::Duration};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::runtime::{Builder, Handle};
@@ -72,9 +67,7 @@ fn agent() -> &'static ureq::Agent {
             .tls_config(
                 TlsConfig::builder()
                     .root_certs(roots)
-                    .unversioned_rustls_crypto_provider(Arc::new(
-                        rustls::crypto::ring::default_provider(),
-                    ))
+                    .unversioned_rustls_crypto_provider(tls::provider())
                     .build(),
             )
             .build()

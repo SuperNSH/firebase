@@ -1,9 +1,15 @@
 use std::sync::Arc;
 
-use rustls::{ClientConfig, crypto::ring::default_provider};
+use rustls::{ClientConfig, crypto::CryptoProvider};
+
+// why: rustls 0.23.48 deprecates ring only for lacking post-quantum key exchange, and enabling aws-lc-rs beside it makes ClientConfig::builder panic in the app's other TLS clients.
+#[allow(deprecated)]
+pub(super) fn provider() -> Arc<CryptoProvider> {
+    Arc::new(rustls::crypto::ring::default_provider())
+}
 
 pub(super) fn client_config() -> Result<Arc<ClientConfig>, rustls::Error> {
-    let provider = Arc::new(default_provider());
+    let provider = provider();
     let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()?;
     #[cfg(not(target_os = "android"))]
