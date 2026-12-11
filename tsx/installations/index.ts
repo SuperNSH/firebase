@@ -119,7 +119,13 @@ export class Installations {
   }
 
   onIdChange(callback: IdChangeCallbackFn): IdChangeUnsubscribeFn {
-    const listener: IdChangeCallbackFn = (id) => callback(id);
+    const listener: IdChangeCallbackFn = (id) => {
+      try {
+        callback(id);
+      } catch {
+        log("error", "installations", "an onIdChange callback threw");
+      }
+    };
     this.listeners.add(listener);
     const hear = (payload: unknown) => {
       const changed = payload as { app?: unknown; id?: unknown } | null;
@@ -255,13 +261,7 @@ export class Installations {
   }
 
   private announce(fid: string): void {
-    for (const listener of [...this.listeners]) {
-      try {
-        listener(fid);
-      } catch {
-        log("error", "installations", "an onIdChange callback threw");
-      }
-    }
+    for (const listener of [...this.listeners]) listener(fid);
   }
 
   private async send(method: string, request: WireRequest): Promise<FirebaseResponse> {
