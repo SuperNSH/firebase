@@ -1,102 +1,67 @@
-# iOS setup: what the plugin does, done by hand
+# iOS and macOS setup
 
-The reference automation is React Native Firebase's Expo config plugin,
-`~/fo/.refs/react-native-firebase/packages/app/plugin/src/ios/`. This repo
-owns its hosts, so nothing needs to be rewritten behind our backs — the
-plugin's three steps are done once, by hand, in `examples/host-ios`.
+Read [setup.md](setup.md) first: it covers the dependencies, `useNative`, the `nsh-firebase` command and the network grants. This page covers what is particular to Apple targets.
 
-**The `fixtures/GoogleService-Info.plist` is fake.** Project `demo-nsh`, API
-key `AIzaSyFAKE-nsh-firebase-demo-0000000000`, app id `1:123456789012:ios:abc123def456`. It
-initializes the Apple SDK and makes token requests fail with a clear error;
-never replace it with a real plist.
+## The Apple archives
 
-## What the Expo plugin automates, and the manual equivalent
+`nsh-firebase-native` links the Firebase Apple SDK (firebase-ios-sdk 13.1.1) as static archives, one set per target: `aarch64-apple-ios`, `aarch64-apple-ios-sim`, `aarch64-apple-darwin` and `x86_64-apple-darwin`. Its build script looks for them in `~/Library/Caches/nsh-firebase/apple/<version>/<target>`, where `<version>` is the line in `crates/nsh-firebase-native/apple.version`, or in `$NSH_FIREBASE_APPLE_DIR/<target>` when that variable is set.
 
-1. **Copy the plist into the source root and register it as a resource**
-   (`plugin/src/ios/googleServicesPlist.ts` copies the file and calls
-   `addResourceFileToGroup`). Here: `project.yml` lists
-   `../../fixtures/GoogleService-Info.plist` with `buildPhase: resources`, so
-   the fixture is the bundle resource — one copy, no drift. Runtime:
-   `Bundle.main.url(forResource: "GoogleService-Info", withExtension: "plist")`
-   → `NshFirebase.configure(from:)`, which builds
-   `FirebaseOptions(contentsOfFile:)` and calls
-   `FirebaseApp.configure(options:)` (RNFB's AppDelegate step).
-2. **AppDelegate wiring** (`plugin/src/ios/appDelegate.ts` injects
-   `import FirebaseCore` and `FirebaseApp.configure()`). Here the AppDelegate
-   is ours (`examples/host-ios/Sources/main.swift`), so there is no injection:
-   it calls `registerForRemoteNotifications()`, hands the APNs token to
-   `NshFirebase.shared.setAPNSToken`, and forwards
-   `didReceiveRemoteNotification` to `NshFirebase.shared.onRemoteMessage`.
-   With `FirebaseAppDelegateProxyEnabled = false` in Info.plist nothing
-   swizzles in between — the explicit counterpart of RNFB's
-   `GULAppDelegateSwizzler` interceptors.
-3. **Podfile / dependency management** (`plugin/src/ios/podfile.ts`; Firebase
-   13+ is SPM-only, RNFB now rejects `disableSPM`). Here: no CocoaPods at
-   all. `native/ios/NshFirebase/Package.swift` pins
-   `firebase-ios-sdk` **13.1.1** (the exact SPM pin in RNFB's
-   `packages/app/ios/RNFBFirebase/Package.swift`) with the `["Firestore"]`
-   trait — the only trait in this SDK; it pulls gRPC and abseil into every
-   build, and the stretch handlers need Firestore. The other five stretch
-   products (`FirebaseRemoteConfig`, `FirebaseCrashlytics`,
-   `FirebaseInstallations`, `FirebaseAppCheck`, `FirebaseFunctions`) are
-   plain products, not trait-gated. `project.yml` declares the package as a
-   local package dependency next to `NativeShell.xcframework` from the `nsh`
-   Homebrew install. First resolve after the trait switch downloads abseil
-   and gRPC — several hundred MB more.
-4. **Delegates** — RNFB's `packages/messaging/ios/RNFBMessaging/RNFBMessaging+{AppDelegate,FIRMessagingDelegate,UNUserNotificationCenter}.m`
-   swap `FIRMessaging.delegate` and `UNUserNotificationCenter.delegate` for
-   themselves, keep the previous delegates, and forward. `NshFirebase.configure(from:)`
-   does the same swap natively: it stores whatever delegate was set before it
-   and forwards `willPresentNotification` and
-   `didReceiveNotificationResponse` to it, emitting `firebase.messaging.*`
-   events on the way.
-5. **Entitlements (push)**: the plugin's RNFB docs ask for the Push
-   Notifications capability and background modes. Here `project.yml`
-   generates `aps-environment: development` and
-   `UIBackgroundModes: [remote-notification]`. Note the limits: a real APNs
-   transport needs a real Apple developer account and Firebase project, which
-   this sandbox never has. On the simulator the plumbing is proven with
-   `xcrun simctl push <udid> payload.apns`; a fake project makes the token
-   request fail loudly instead of producing a token.
+No prebuilt archives are published yet (`crates/nsh-firebase-native/apple.lock.json` lists none), so build them from the clone. This needs macOS with Xcode, `jq`, and network access for SwiftPM's first resolve, which downloads several hundred MB.
 
-## Build and run
-
-```bash
-# 1. the app bundle the host embeds (the demo area's examples/demo/dist/nsh
-#    can replace this once it lands)
-cd examples/host-ios/mini-app && nsh build --release --out ../App/nsh
-
-# 2. regenerate the Xcode project (needed after project.yml or sources change)
-cd .. && xcodegen generate
-
-# 3. build. The host uses the UIScene life cycle (a SceneDelegate builds
-#    the window; the UIApplicationSceneManifest in project.yml names it) —
-#    this SDK refuses to launch a legacy-AppDelegate-only app.
-
-xcodebuild -project NshFirebaseHost.xcodeproj \
-  -scheme NshFirebaseHost -sdk iphonesimulator \
-  -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath build build
+```sh
+cd my-app
+nsh-firebase setup --build-apple
 ```
 
-`NSH_EMBED_IOS` in `project.yml` points at the 0.9.0 nsh embedding
-framework (`.nsh-embed/0.9.0/ios`, unpacked by `tools/fetch-nsh-embed.sh`);
-override it there to use another copy. SwiftPM fetches the Firebase SDK on first resolve —
-several hundred MB of binary frameworks, be patient.
+`--build-apple` runs `scripts/native/build-apple.sh` from the clone the app's `nsh-firebase-native` path points into, once per Apple target; `--target aarch64-apple-ios-sim` limits it to one. The script can also run on its own:
 
-## The six stretch handlers and what they initialize
+```sh
+nsh-firebase/scripts/native/build-apple.sh aarch64-apple-ios-sim
+```
 
-The handlers (`firebase.firestore.*`, `firebase.remote-config.*`,
-`firebase.crashlytics.*`, `firebase.installations.*`,
-`firebase.appCheck.getToken`, `firebase.functions.call`) are registered like
-the messaging and analytics ones: the host's `registerHandlers(on:)` loop
-covers every name in `NshFirebase.handlerNames`. Nothing extra is needed at
-configure time. The library sets its App Check factory before it calls
-`FirebaseApp.configure`: DeviceCheck on a device, the debug provider on the
-simulator. Set `NshFirebase.shared.appCheckProviderFactory` before configuring
-to use another one. `firebase.appCheck.getToken({debug:true})` uses the debug
-provider for that call; a later call without `debug` goes back to yours. Crashlytics, Installations, Remote Config, Firestore and
-Functions need no setup call at all: `FirebaseApp.configure` plus the module
-imports is the whole integration (the SDK's component discovery does the
-rest, the same mechanism RNFB's `RNFBConfig`, `RNFBFirestore` and co. rely
-on).
+It builds the `NshFirebaseNative` product of `native/ios/NshFirebase` with `xcodebuild`, turns each target's object file into a static library, adds Google's prebuilt Analytics binaries, and writes the set into the cache directory above. A macOS set holds only the four products Google ships for macOS: Analytics, App Check, Crashlytics and Messaging.
+
+Without archives the crate still builds. It prints `no Firebase archives for <target>` as a warning and the module reports no products, so the app runs on the pure clients. Set `NSH_FIREBASE_REQUIRE_NATIVE=1` to turn that warning into a build error on iOS; a release build should.
+
+## What the build adds to the app
+
+- `FirebaseAppDelegateProxyEnabled = false` in Info.plist, from the crate's own `package.metadata.nsh`. The module wires the APNs token and notification delegates itself, so nothing swizzles.
+- `NSHFirebaseOptions` in Info.plist, written into `nsh.json` by `nsh-firebase setup` from `GoogleService-Info.plist`. The module configures the SDK from it; the plist file itself is not bundled.
+- The frameworks each product needs (DeviceCheck for App Check, AuthenticationServices for App Distribution and the sign-in sheets, GameKit for Game Center), linked by the build script for the chosen features only.
+
+## Push
+
+Messaging needs the Push Notifications capability: an `aps-environment` entitlement in the provisioning profile, and an APNs key uploaded to the Firebase console. Neither comes from this repository. On the simulator a token request fails without a real project; `xcrun simctl push` can still deliver a payload to test the message path.
+
+## Phone sign-in
+
+With `phone-auth`, `nsh-firebase setup` adds the URL scheme Firebase returns to after a reCAPTCHA check (built from the app id) to `schemes` in `nsh.json`. `nsh-firebase check` reports it when it is missing.
+
+## Crashlytics symbols
+
+`nsh package` strips the Apple runner, so a stack trace from a normal package shows addresses for Rust frames. To keep names, package with symbols and upload them:
+
+```sh
+CARGO_PROFILE_RUNNER_STRIP=false CARGO_PROFILE_RUNNER_DEBUG=line-tables-only nsh package App.tsx --target ios --out out
+nsh-firebase upload-symbols ios --app out/MyApp.app --plist GoogleService-Info.plist
+```
+
+`upload-symbols ios` runs `dsymutil` on the app's executable and sends the result with Google's `upload-symbols` tool, which it downloads and checks by hash. Whether Crashlytics then shows Rust function names has not been checked against a real project.
+
+## macOS
+
+The macOS slices carry Analytics, App Check, Crashlytics, Messaging and Installations. Performance, In-App Messaging, App Distribution and Remote Config's SDK have no macOS build from Google; Remote Config uses the pure client there.
+
+- An app run outside a bundle (`nsh dev`, a bare binary) reports no products, so nothing reaches an SDK that expects a bundle.
+- App Check, Installations and Messaging keep their state in the data protection keychain, which needs a signed app with `keychain-access-groups`. An unsigned app lists only Analytics and Crashlytics; the rest use the pure clients or fail with `core/unavailable`.
+- APNs on macOS needs the same push entitlement as on iOS.
+
+CI has no signing identity, so the signed macOS case is unverified.
+
+## Catalyst
+
+NSH packages no Catalyst app. A Catalyst build of the crate gets no products.
+
+## Embedding hosts
+
+`examples/host-ios` is an Xcode app that embeds NSH and answers the `firebase.*` calls with `native/ios/NshFirebase` instead of the module. It is kept for hosts written against 0.2.0. Build it with `xcodegen generate` and `xcodebuild` from its directory; `project.yml` names the NSH embedding framework it expects. Its fixture `fixtures/GoogleService-Info.plist` is fake: project `demo-nsh`, API key `AIzaSyFAKE-nsh-firebase-demo-0000000000`. Never replace it with a real one.

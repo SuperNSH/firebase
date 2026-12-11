@@ -1,5 +1,28 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- `nsh-firebase-native`, a Rust nshm that carries Google's iOS, Android and macOS SDKs behind one call and event channel. TSX apps join it with `useNative(FirebaseNative)`, Rust apps with `nsh_firebase_native::install()`. Cargo features pick the products; on Linux, Windows and the web it reports none.
+- The `nsh-firebase` command (`crates/nsh-firebase-cli`): `setup` writes the app's Firebase options and flags into `nsh.json` and Android resources, vendors the Android libraries and builds or fetches the Apple archives; `check` reports what is missing, including network grants; `upload-symbols` sends Crashlytics symbols for Android and iOS.
+- New products in Rust and TSX: Firebase AI Logic (with the `vertexai` aliases), Data Connect with live queries and a cache, In-App Messaging, App Distribution and Phone Number Verification.
+- Full surfaces for the products 0.2.0 had: Auth (multi-factor, phone, email links, provider sign-in, action codes), the Realtime Database socket protocol with presence, transactions and offline writes, resumable Storage transfers, Functions streaming, Remote Config realtime updates and custom signals, Installations, App Check providers with auto refresh, Analytics with a persistent Measurement Protocol queue, Crashlytics error capture, and the whole Messaging API.
+- Firestore live listeners over the Listen WebChannel, a local view and an offline write queue, disk persistence in NSH Storage, bundles and named queries, the persistent cache index calls, and pipelines with all 17 stages.
+- A page host for the web, `web/nsh-firebase-host.js`, which runs firebase-js-sdk for Analytics, Performance, Messaging, reCAPTCHA and popup sign-in.
+- macOS native support for Analytics, App Check, Crashlytics, Messaging and Installations in a bundled app; the keychain products need a signed one.
+- `contract/wire.json`, the generated wire contract both languages and both native sides are checked against, and parity lists of the React Native Firebase and FlutterFire names, each decided in `docs/status`.
+
+### Changed
+
+- Firestore and Functions always run over HTTP and no longer go to a native host. Installations and Remote Config use the SDK where the native module has it and REST elsewhere.
+- Pure products now need network grants for Google's hosts. [docs/migration-0.2.md](docs/migration-0.2.md) lists them and every other behavior change from 0.2.0.
+- Functions uses the local emulator only for `demo-` projects.
+
+### Not verified
+
+Real phones, FCM and APNs delivery, App Check attestation, and Analytics, Performance and Crashlytics uploads need a real Firebase project, which CI does not have. See [docs/STATUS.md](docs/STATUS.md).
+
 ## [0.2.0] - 2026-12-09
 
 - Unified root layout: the TypeScript bindings live in `tsx/`, the demos in `examples/demo`, `examples/tsx-app` and `examples/rust-app`, and the required NSH version is 0.9.0.

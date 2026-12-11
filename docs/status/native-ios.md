@@ -1,5 +1,7 @@
 # native-ios status
 
+This page covers `native/ios/NshFirebase` as the embedding host `examples/host-ios` uses it, and was written for 0.2.0. The handler list and the Firestore and Functions handlers below are that version's; the package now carries one Swift target per product for `nsh-firebase-native` as well. For apps, read [../setup-ios.md](../setup-ios.md).
+
 Firebase Apple SDK pin: **firebase-ios-sdk 13.1.1**, exact, via SwiftPM,
 traits `["Firestore"]` (RNFB's shipped SPM pin; see
 `~/fo/.refs/react-native-firebase/packages/app/ios/RNFBFirebase/Package.swift`.

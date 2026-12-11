@@ -92,7 +92,7 @@ A transaction takes no lock. It commits with the version of each document it rea
 - `tests/emulator_firestore.rs` and `examples/tsx-app/tests/emulator/firestore.sandbox.test.tsx` run against the emulator: a document of every value type, composite, cursor and collection group queries, aggregates, batches, contended transactions and security rules.
 - `tests/emulator_firestore_live.rs` and `examples/tsx-app/tests/emulator/firestore-live.sandbox.test.tsx` run listeners against the emulator: two clients see each other's writes, a write made with the network off shows at once and reaches the server after `enableNetwork`, and an unsubscribed listener hears nothing more and leaves no target, document, write or channel behind.
 
-CI: @@RUNS@@
+CI: Fast run [48864590510](https://github.com/SuperNSH/firebase/actions/runs/48864590510) passed the vectors, the scripted client tests and both emulator suites, listeners included, at `04999db`. The cache, bundle, index and pipeline tests landed after it and have no passing run yet.
 
 ## Parity with React Native Firebase
 

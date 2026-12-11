@@ -19,7 +19,7 @@ firebase-js-sdk 13.5.0 is pinned and imported from `https://www.gstatic.com/fire
 
 ## Setup
 
-Copy `web/nsh-firebase-host.js` into your app's directory. `nsh package` refuses a `web.host` outside the directory that holds `nsh.json`, symbolic links included.
+Copy `web/nsh-firebase-host.js` into your app's directory, or let `nsh-firebase setup --web-host <path to web/nsh-firebase-host.js>` copy it and write the `web` settings below. `nsh package` refuses a `web.host` outside the directory that holds `nsh.json`, symbolic links included.
 
 ```json
 {

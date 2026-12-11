@@ -1,5 +1,7 @@
 # native-android status
 
+This page covers `native/android` and the embedding host `examples/host-android`, and was written for 0.2.0. The native module's Java side is the newer `native/android/bridge` library. For apps, read [../setup-android.md](../setup-android.md).
+
 Area: native/android (library module) + examples/host-android (embedding host)
 + fixtures/google-services.json + docs/setup-android.md.
 

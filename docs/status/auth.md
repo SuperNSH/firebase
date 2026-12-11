@@ -39,7 +39,7 @@ The emulator does not serve these, so only stubbed tests cover them: TOTP, the p
 | `multiFactor`, `getMultiFactorResolver` | done | |
 | `validatePassword`, `revokeToken`, `revokeAccessToken` | done | stub-tested |
 | `useUserAccessGroup` | done | a store without access groups rejects `core/unavailable`; no store here has them yet |
-| `signInWithPopup`, `signInWithRedirect`, `linkWithPopup`, `linkWithRedirect`, `reauthenticateWithPopup`, `reauthenticateWithRedirect` | excluded | needs the sheets and sessions of the native and web modules; rejects `core/unavailable` until they land |
+| `signInWithPopup`, `signInWithRedirect`, `linkWithPopup`, `linkWithRedirect`, `reauthenticateWithPopup`, `reauthenticateWithRedirect` | done | the page host's popup on the web, the native module's `auth-session` browser session elsewhere; without either, `core/unavailable`; a redirect runs the same flow, since a full-page redirect would restart the app |
 | `getRedirectResult` | done | always empty: a redirect sign-in resolves where it was called |
 
 ## FlutterFire
@@ -53,4 +53,4 @@ The emulator does not serve these, so only stubbed tests cover them: TOTP, the p
 | `revokeTokenWithAuthorizationCode` | done | `revokeToken` |
 | `initializeRecaptchaConfig` | done | fails with `auth/missing-recaptcha-token` when the project enforces Enterprise, whose tokens no module here can make |
 | `MicrosoftAuthProvider`, `YahooAuthProvider`, `SAMLAuthProvider`, `PlayGamesAuthProvider`, `GameCenterAuthProvider` | done | credentials only; Microsoft and SAML need a provider sign-in |
-| `signInWithProvider`, `linkWithProvider`, `reauthenticateWithProvider` | excluded | needs the sheets and sessions of the native and web modules; rejects `core/unavailable` until they land |
+| `signInWithProvider`, `linkWithProvider`, `reauthenticateWithProvider` | done | the page host's popup on the web, the native module's `auth-session` browser session elsewhere; without either, `core/unavailable` |
