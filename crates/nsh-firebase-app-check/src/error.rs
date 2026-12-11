@@ -69,7 +69,7 @@ pub(crate) fn unavailable(what: &str) -> FirebaseError {
 }
 
 pub(crate) fn provider_failure(error: FirebaseError, what: &str) -> FirebaseError {
-    if !error.code.is_empty() {
+    if error.code.starts_with("core/") || error.code.starts_with("app-check/") {
         return error;
     }
     FirebaseError {

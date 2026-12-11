@@ -122,7 +122,7 @@ export function sourceOf(provider: AppCheckProvider | undefined): Source {
 }
 
 function platformSource(options: PlatformProviderOptions): Source {
-  const name = platform.os === "ios" || platform.os === "macos" ? "android" : "apple";
+  const name = platform.os === "ios" || platform.os === "macos" ? "apple" : platform.os;
   const choice = (options as Record<string, Choice | undefined> | undefined)?.[name];
   if (!choice) return { kind: "none" };
   const provider = choice.provider ?? DEFAULTS[name] ?? "debug";
@@ -133,5 +133,6 @@ function platformSource(options: PlatformProviderOptions): Source {
 }
 
 function recaptcha(siteKey: string | undefined, enterprise: boolean): Source {
-  return { kind: "recaptcha", siteKey: siteKey ?? "", enterprise };
+  if (!siteKey) throw invalidArgument("a reCAPTCHA provider needs a site key");
+  return { kind: "recaptcha", siteKey, enterprise };
 }

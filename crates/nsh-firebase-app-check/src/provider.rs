@@ -41,7 +41,7 @@ pub enum Attestation {
 impl Attestation {
     pub(crate) fn wire_name(self) -> &'static str {
         match self {
-            Self::AppAttest => "deviceCheck",
+            Self::AppAttest => "appAttest",
             Self::DeviceCheck => "deviceCheck",
             Self::AppAttestWithDeviceCheckFallback => "appAttestWithDeviceCheckFallback",
             Self::PlayIntegrity => "playIntegrity",
@@ -87,7 +87,7 @@ impl PlatformProvider {
             Os::Ios | Os::MacOs => self.apple.as_deref(),
             Os::Android => self.android.as_deref(),
             Os::Web => self.web.as_deref(),
-            Os::Windows => self.linux.as_deref(),
+            Os::Windows => self.windows.as_deref(),
             Os::Linux => self.linux.as_deref(),
         }
     }

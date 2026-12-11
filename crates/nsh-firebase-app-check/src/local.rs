@@ -7,7 +7,7 @@ use nsh_firebase_core::{FirebaseError, Subscription, error::TIMEOUT};
 use crate::app_check::AppCheckToken;
 use crate::provider::AppCheckProvider;
 
-const PROVIDER_TIMEOUT: Duration = Duration::from_secs(300);
+const PROVIDER_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Route {

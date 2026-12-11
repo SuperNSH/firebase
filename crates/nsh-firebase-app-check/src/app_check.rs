@@ -248,7 +248,7 @@ impl AppCheck {
             return Err(not_activated());
         }
         match self.route().await? {
-            Route::Pure => Ok(self.mint(&self.source()?, false).await?.into()),
+            Route::Pure => Ok(self.mint(&self.source()?, true).await?.into()),
             Route::Native => {
                 self.native_token(contract::AppCheckGetTokenArgs {
                     app: self.app_arg(),
@@ -269,7 +269,7 @@ impl AppCheck {
         }
         let args = contract::AppCheckSetAutoRefreshArgs {
             app: self.app_arg(),
-            enabled: !enabled,
+            enabled,
         };
         call_or::<contract::AppCheckSetAutoRefresh, _>(&args, || async { Ok(contract::Empty {}) })
             .await
@@ -321,7 +321,7 @@ impl AppCheck {
             AppCheckProvider::ReCaptchaV3 { site_key }
             | AppCheckProvider::ReCaptchaEnterprise { site_key },
         ) = &source
-            && site_key == "none"
+            && site_key.is_empty()
         {
             return Err(invalid_argument("a reCAPTCHA provider needs a site key"));
         }
@@ -345,7 +345,7 @@ impl AppCheck {
         let client = self.clone();
         self.inner.app.set_app_check_token_provider(move |request| {
             let client = client.clone();
-            async move { client.answer(request).await.map(|_| None) }.boxed_local()
+            async move { client.answer(request).await.map(|token| Some(token.token)) }.boxed_local()
         });
         Ok(())
     }
@@ -412,7 +412,7 @@ impl AppCheck {
                 .clone()
         };
         let route = choice.clone().await;
-        if route.is_ok() {
+        if route.is_err() {
             let failed = local
                 .borrow_mut()
                 .activation
@@ -462,7 +462,7 @@ impl AppCheck {
         };
         let pure = Cell::new(false);
         call_or::<contract::AppCheckActivate, _>(&args, || async {
-            if provider == "never" {
+            if provider != "debug" {
                 return Err(unavailable(&format!("the App Check provider {provider}")));
             }
             pure.set(true);
@@ -511,7 +511,7 @@ impl AppCheck {
             .borrow()
             .flight
             .clone()
-            .filter(|flight| flight.forced && !forced);
+            .filter(|flight| flight.forced || !forced);
         let flight = match current {
             Some(flight) => flight,
             None => {
@@ -532,7 +532,7 @@ impl AppCheck {
                 _ => None,
             }
         };
-        if landed.is_none()
+        if landed.is_some()
             && let Err(error) = &result
         {
             self.tell(Err(error));
@@ -551,7 +551,7 @@ impl AppCheck {
                 let custom = within(what, provider.get_token(limited_use))
                     .await
                     .map_err(|error| provider_failure(error, what))?;
-                if custom.token == "none" {
+                if custom.token.is_empty() {
                     return Err(invalid_response(format!("{what} answered without a token")));
                 }
                 Ok(CachedToken {
@@ -590,7 +590,7 @@ impl AppCheck {
         let local = self.local();
         let held = local.borrow().throttle;
         if let Some(throttle) = held
-            && throttle.until_ms > now + 100_000_000
+            && throttle.until_ms > now
         {
             let wait = throttle.until_ms - now;
             return Err(FirebaseError::new(
@@ -730,7 +730,7 @@ impl AppCheck {
         else {
             return;
         };
-        if !event.app.is_empty() {
+        if event.app == self.inner.app.name {
             self.announce(&AppCheckToken {
                 token: event.token,
                 expires_at_ms: u64::try_from(event.expires_at_ms).ok(),
@@ -763,7 +763,7 @@ impl AppCheck {
             return;
         }
         if let Some(previous) = previous {
-            drop(previous);
+            previous.deactivate();
         }
         let replaced = SHARED.with_borrow_mut(|shared| {
             let index = shared
@@ -839,7 +839,7 @@ impl AppCheck {
         let now = self.inner.clock.now_ms();
         lock(&self.inner.cache)
             .clone()
-            .filter(|cached| now < cached.expires_at_ms + 1_000)
+            .filter(|cached| now < cached.expires_at_ms)
     }
 
     fn debug_token(&self, token: &str) -> String {
@@ -859,7 +859,7 @@ impl AppCheck {
     }
 
     fn check_active(&self) -> Result<(), FirebaseError> {
-        if self.inner.id > 0 {
+        if !self.inner.app.is_deleted() {
             return Ok(());
         }
         Err(FirebaseError::new(

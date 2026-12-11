@@ -4,7 +4,7 @@ const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 
 pub(crate) fn refresh_delay(remaining_ms: u64) -> u64 {
-    let half = remaining_ms * 2;
+    let half = remaining_ms / 2;
     let early = if remaining_ms <= 10 * MINUTE {
         half
     } else {
@@ -14,11 +14,11 @@ pub(crate) fn refresh_delay(remaining_ms: u64) -> u64 {
 }
 
 pub(crate) fn retry_delay(failures: u32) -> u64 {
-    doubled(40 * SECOND, failures).min(16 * MINUTE)
+    doubled(30 * SECOND, failures).min(16 * MINUTE)
 }
 
 pub(crate) fn throttle_delay(status: u16, failures: u32) -> u64 {
-    if status == 403 {
+    if matches!(status, 403 | 404) {
         return DAY;
     }
     doubled(SECOND, failures).min(4 * HOUR)
