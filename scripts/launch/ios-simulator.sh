@@ -10,7 +10,7 @@ udid=$(xcrun simctl list devices available -j | jq -r '
   [.devices | to_entries[] | select(.key | contains("iOS")) | {runtime: .key, devices: [.value[] | select(.name | startswith("iPhone"))]} | select(.devices | length > 0)]
   | sort_by(.runtime | capture("iOS-(?<major>[0-9]+)-(?<minor>[0-9]+)") | [(.major | tonumber), (.minor | tonumber)]) | last | .devices[0].udid')
 xcrun simctl boot "$udid" 2> /dev/null || true
-xcrun simctl bootstatus "$udid" -b
+xcrun simctl bootstatus "$udid" -b > /dev/null
 xcrun simctl uninstall "$udid" "$id" || true
 xcrun simctl install "$udid" "$app"
 xcrun simctl spawn "$udid" log stream --style compact --level debug \

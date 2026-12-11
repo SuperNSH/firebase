@@ -6,7 +6,8 @@ log=${3:?}
 result=${4:?}
 source "$(dirname "$0")/lib.sh"
 
-adb install -r "$apk"
+adb uninstall "$id" > /dev/null 2>&1 || true
+adb install "$apk"
 adb logcat -c
 adb logcat -v time > "$log" 2>&1 &
 logcat=$!
