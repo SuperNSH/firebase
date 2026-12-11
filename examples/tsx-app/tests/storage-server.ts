@@ -68,7 +68,7 @@ export class StorageServer {
     }
     if (seen.command === "start") return this.start(seen);
     if (seen.command !== "") return this.upload(seen);
-    const [path, query = ""] = url.slice(url.indexOf("/o") + 2).split("?");
+    const [path, query = ""] = url.slice(url.indexOf("/", url.indexOf("/b/") + 3) + 2).split("?");
     if (path === "") return this.list(query);
     return this.object(seen, decodeURIComponent(path.slice(1)), query);
   }

@@ -2,7 +2,7 @@ import { FirebaseError } from "../core/error";
 import { MAX_WRITE_BYTES, writeLocalFile } from "./files";
 import type { StorageRef } from "./storage";
 import { StorageTask } from "./task";
-import { CHUNK_SIZE, INVALID_ARGUMENT, MAX_CHUNK_SIZE, UNKNOWN, type ObjectMetadata } from "./wire";
+import { CANCELED, CHUNK_SIZE, INVALID_ARGUMENT, MAX_CHUNK_SIZE, UNKNOWN, type ObjectMetadata } from "./wire";
 
 export class RangeReader {
   private offset = 0;
@@ -29,6 +29,7 @@ export class RangeReader {
     const ranged = contentEncoding === undefined || contentEncoding === "identity";
     const headers = ranged ? { Range: `bytes=${this.offset}-${end - 1}` } : undefined;
     const response = await this.ref.media({ signal, headers });
+    if (signal.aborted) throw new FirebaseError(CANCELED, "the download was stopped");
     const etag = response.headers.get("ETag");
     if (this.etag !== null && etag !== null && etag !== this.etag) {
       throw new FirebaseError(UNKNOWN, "the object changed while it was downloaded");

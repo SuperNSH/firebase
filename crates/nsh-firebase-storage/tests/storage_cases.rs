@@ -9,7 +9,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use nsh_core::prelude::*;
+use nsh_core::{element::create_root, prelude::*};
 use nsh_engine::{Clock, EngineConfig, Root};
 use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
 use nsh_firebase_storage::{

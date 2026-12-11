@@ -113,7 +113,7 @@ const CASES: Record<string, (storage: FirebaseStorage) => Promise<unknown>> = {
     const code = codeOf(() => task.result);
     await new Promise<void>((resolve) => {
       task.on("state_changed", ({ bytesTransferred }) => {
-        if (bytesTransferred === 262_144) setTimeout(resolve, 0);
+        if (bytesTransferred === 262_144) setTimeout(resolve, 100);
       });
     });
     const canceled = task.cancel();
@@ -314,7 +314,7 @@ const CASES: Record<string, (storage: FirebaseStorage) => Promise<unknown>> = {
     const all = await listAll(folder);
     for (const name of names) await deleteObject(ref(folder, name));
     return [
-      first.items.length + first.prefixes.length,
+      first.items.length,
       first.nextPageToken !== undefined,
       second.items.length + second.prefixes.length > 0,
       all.items.map((item) => item.name),

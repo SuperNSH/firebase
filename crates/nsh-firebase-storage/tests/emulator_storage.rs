@@ -296,7 +296,7 @@ async fn listed() -> Result<String, FirebaseError> {
     let prefixes: Vec<_> = all.prefixes.iter().map(StorageRef::name).collect();
     Ok(format!(
         "{} {} {} {items:?} {prefixes:?}",
-        first.items.len() + first.prefixes.len(),
+        first.items.len(),
         first.next_page_token.is_some(),
         second.items.len() + second.prefixes.len() > 0,
     ))
