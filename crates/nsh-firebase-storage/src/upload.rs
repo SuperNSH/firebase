@@ -1,310 +1,301 @@
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{cell::RefCell, ops::Deref, rc::Rc};
 
-use nsh_core::{element::HttpResponse, prelude::*};
+use nsh_core::{element::HttpResponse, platform::HttpRequest};
 use nsh_firebase_core::FirebaseError;
-use serde_json::Value as JsonValue;
 
-use crate::wire;
+use crate::{
+    files::{LocalFile, open_local_file, read_slice},
+    retry::{Backoff, Failure},
+    storage::{StorageRef, json_of},
+    task::{Run, StorageTask, Transfer, TransferFuture, spawn_detached},
+    transport::{Kind, StorageRequest},
+    wire::{self, ObjectMetadata, SettableMetadata},
+};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UploadState {
-    Paused,
-    Running,
-    Done,
-    Error,
+pub use crate::task::{UploadProgress, UploadState};
+
+pub(crate) enum Origin {
+    Bytes {
+        bytes: Rc<Vec<u8>>,
+        content_type: Option<String>,
+    },
+    Path(String),
 }
 
-impl UploadState {
-    pub fn as_str(&self) -> &'static str {
+#[derive(Clone)]
+enum Source {
+    Bytes {
+        bytes: Rc<Vec<u8>>,
+        content_type: Option<String>,
+    },
+    File(LocalFile),
+}
+
+impl Source {
+    fn size(&self) -> u64 {
         match self {
-            UploadState::Paused => "paused",
-            UploadState::Running => "running",
-            UploadState::Done => "done",
-            UploadState::Error => "error",
+            Self::Bytes { bytes, .. } => bytes.len() as u64,
+            Self::File(file) => file.size,
+        }
+    }
+
+    fn content_type(&self) -> Option<&str> {
+        match self {
+            Self::Bytes { content_type, .. } => content_type.as_deref(),
+            Self::File(file) => file.content_type.as_deref(),
+        }
+    }
+
+    async fn slice(&self, start: u64, end: u64) -> Result<Vec<u8>, FirebaseError> {
+        match self {
+            Self::Bytes { bytes, .. } => Ok(bytes[start as usize..end as usize].to_vec()),
+            Self::File(file) => read_slice(&file.path, start, (end - start) as usize).await,
         }
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UploadProgress {
-    pub bytes_transferred: u64,
-    pub total_bytes: u64,
-    pub state: UploadState,
+struct Upload {
+    reference: StorageRef,
+    origin: Origin,
+    metadata: SettableMetadata,
+    session: RefCell<Option<String>>,
+    source: RefCell<Option<Source>>,
 }
 
-pub(crate) struct UploadJob {
-    pub start_url: String,
-    pub path: String,
-    pub start_body: Vec<u8>,
-    pub start_content_type: String,
-    pub session_url: std::cell::RefCell<Option<String>>,
-    pub bytes: Rc<Vec<u8>>,
-}
-
-pub(crate) struct UploadTaskInner {
-    pub progress: Signal<UploadProgress>,
-    pub result: Signal<Option<Result<wire::ObjectMetadata, FirebaseError>>>,
-    pub paused: Cell<bool>,
-    pub cancelled: Cell<bool>,
-    pub job: UploadJob,
-    pub auth: Option<Rc<dyn Fn() -> Option<String>>>,
-}
-
-impl UploadTaskInner {
-    fn take_session(&self) -> Option<String> {
-        self.job.session_url.borrow_mut().take()
-    }
-
-    fn store_session(&self, url: String) {
-        *self.job.session_url.borrow_mut() = Some(url);
-    }
+#[derive(Debug, Clone, PartialEq)]
+pub struct UploadTask {
+    task: StorageTask,
+    upload: UploadHandle,
 }
 
 #[derive(Clone)]
-pub struct UploadTask {
-    pub(crate) inner: Rc<UploadTaskInner>,
-}
+struct UploadHandle(Rc<Upload>);
 
-impl PartialEq for UploadTask {
+impl PartialEq for UploadHandle {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.inner, &other.inner)
+        Rc::ptr_eq(&self.0, &other.0)
     }
 }
 
-impl std::fmt::Debug for UploadTask {
+impl std::fmt::Debug for UploadHandle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("UploadTask")
+        f.write_str("Upload")
+    }
+}
+
+impl Deref for UploadTask {
+    type Target = StorageTask;
+
+    fn deref(&self) -> &StorageTask {
+        &self.task
     }
 }
 
 impl UploadTask {
-    pub(crate) fn new(inner: Rc<UploadTaskInner>) -> Self {
-        Self { inner }
-    }
-
-    pub fn progress(&self) -> ReadSignal<UploadProgress> {
-        self.inner.progress.read_only()
-    }
-
-    pub fn snapshot(&self) -> Option<UploadProgress> {
-        self.inner.progress.try_get()
+    pub(crate) fn start(
+        reference: StorageRef,
+        origin: Origin,
+        metadata: SettableMetadata,
+        session_url: Option<String>,
+    ) -> Self {
+        let total = match &origin {
+            Origin::Bytes { bytes, .. } => bytes.len() as u64,
+            Origin::Path(_) => 0,
+        };
+        let described = metadata.described(reference.bucket(), reference.full_path());
+        let upload = Rc::new(Upload {
+            reference: reference.clone(),
+            origin,
+            metadata,
+            session: RefCell::new(session_url),
+            source: RefCell::new(None),
+        });
+        let transfer: Rc<dyn Transfer> = upload.clone();
+        Self {
+            task: StorageTask::start(transfer, reference, described, total),
+            upload: UploadHandle(upload),
+        }
     }
 
     pub fn session_url(&self) -> Option<String> {
-        self.inner.job.session_url.borrow().clone()
+        self.upload.0.session.borrow().clone()
+    }
+}
+
+impl Transfer for Upload {
+    fn transfer(self: Rc<Self>, run: Run) -> TransferFuture {
+        Box::pin(async move { self.upload(&run).await })
     }
 
-    pub async fn finished(&self) -> Result<wire::ObjectMetadata, FirebaseError> {
+    fn canceled(&self) {
+        let Some(session) = self.session.borrow().clone() else {
+            return;
+        };
+        let reference = self.reference.clone();
+        spawn_detached(async move {
+            let request =
+                HttpRequest::post(session, Vec::new()).header("X-Goog-Upload-Command", "cancel");
+            let _ = attempt(&reference, request).await;
+        });
+    }
+}
+
+async fn attempt(reference: &StorageRef, request: HttpRequest) -> Result<HttpResponse, Failure> {
+    let request = StorageRequest {
+        kind: Kind::Upload,
+        http: request,
+        path: reference.full_path(),
+        accept_status: None,
+    };
+    reference.storage().transport.attempt(&request).await
+}
+
+impl Upload {
+    async fn upload(&self, run: &Run) -> Result<ObjectMetadata, FirebaseError> {
+        self.reference.assert_object()?;
+        let source = self.open().await?;
+        run.report(run.bytes_transferred(), source.size()).await;
+        let mut backoff = Backoff::default();
+        let mut chunk_size = wire::CHUNK_SIZE;
         loop {
-            match self.inner.result.try_get() {
-                None => {
-                    return Err(FirebaseError::new(
-                        wire::CANCELED,
-                        "the upload's owner was disposed",
-                    ));
+            match self
+                .send_all(&source, run, &mut backoff, &mut chunk_size)
+                .await
+            {
+                Ok(metadata) => return self.checked(metadata),
+                Err(Failure::Fatal(error)) => return Err(error),
+                Err(Failure::Transient(error)) => {
+                    chunk_size = wire::CHUNK_SIZE;
+                    let limit = self.reference.storage().max_upload_retry_time();
+                    backoff.after_failure(error, limit).await?;
                 }
-                Some(Some(ended)) => return ended,
-                Some(None) => timer(Duration::from_millis(16)).await,
             }
         }
     }
 
-    pub fn pause(&self) {
-        let snapshot = match self.inner.progress.try_get() {
-            Some(snapshot) => snapshot,
-            None => return,
-        };
-        if snapshot.state != UploadState::Running {
-            return;
+    async fn open(&self) -> Result<Source, FirebaseError> {
+        if let Some(source) = self.source.borrow().clone() {
+            return Ok(source);
         }
-        self.inner.paused.set(true);
+        let source = match &self.origin {
+            Origin::Bytes {
+                bytes,
+                content_type,
+            } => Source::Bytes {
+                bytes: Rc::clone(bytes),
+                content_type: content_type.clone(),
+            },
+            Origin::Path(path) => Source::File(open_local_file(path).await?),
+        };
+        self.source.replace(Some(source.clone()));
+        Ok(source)
     }
 
-    pub fn resume(&self) {
-        let Some(snapshot) = self.inner.progress.try_get() else {
-            return;
-        };
-        if snapshot.state != UploadState::Paused {
-            return;
+    async fn session(&self, source: &Source) -> Result<String, Failure> {
+        if let Some(session) = self.session.borrow().clone() {
+            return Ok(session);
         }
-        self.inner.paused.set(false);
-        self.inner.progress.try_set(UploadProgress {
-            bytes_transferred: snapshot.bytes_transferred,
-            total_bytes: snapshot.total_bytes,
-            state: UploadState::Running,
-        });
-        spawn(run_loop(Rc::new(UploadTask {
-            inner: Rc::clone(&self.inner),
-        })));
+        let content_type = self
+            .metadata
+            .content_type
+            .as_deref()
+            .or(source.content_type())
+            .unwrap_or("application/octet-stream");
+        let mut resource = self.metadata.resource();
+        resource["name"] = self.reference.full_path().into();
+        resource["contentType"] = content_type.into();
+        let url = wire::start_url(
+            &self.reference.storage().objects_base(),
+            self.reference.full_path(),
+        );
+        let request = HttpRequest::post(url, resource.to_string())
+            .header("X-Goog-Upload-Protocol", "resumable")
+            .header("X-Goog-Upload-Command", "start")
+            .header(
+                "X-Goog-Upload-Header-Content-Length",
+                source.size().to_string(),
+            )
+            .header("X-Goog-Upload-Header-Content-Type", content_type)
+            .header("Content-Type", "application/json; charset=utf-8");
+        let response = attempt(&self.reference, request).await?;
+        upload_status(&response, &["active"])?;
+        let session = response.header("X-Goog-Upload-URL").ok_or_else(|| {
+            FirebaseError::new(
+                wire::RETRY_LIMIT_EXCEEDED,
+                "the start response has no X-Goog-Upload-URL",
+            )
+        })?;
+        self.session.replace(Some(session.to_owned()));
+        Ok(session.to_owned())
     }
 
-    pub fn cancel(&self) {
-        let snapshot = match self.inner.progress.try_get() {
-            Some(snapshot) => snapshot,
-            None => return,
-        };
-        self.inner.cancelled.set(true);
-        if snapshot.state == UploadState::Paused {
-            self.end(Err(FirebaseError::new(
-                wire::CANCELED,
-                "the upload was canceled",
+    async fn send_all(
+        &self,
+        source: &Source,
+        run: &Run,
+        backoff: &mut Backoff,
+        chunk_size: &mut usize,
+    ) -> Result<ObjectMetadata, Failure> {
+        let total = source.size();
+        let session = self.session(source).await?;
+        let query =
+            HttpRequest::post(session.clone(), Vec::new()).header("X-Goog-Upload-Command", "query");
+        let query = attempt(&self.reference, query).await?;
+        let is_final = upload_status(&query, &["active", "final"])? == "final";
+        let mut offset = size_received(&query)?;
+        if offset > total || (is_final && offset != total) {
+            return Err(Failure::Fatal(FirebaseError::new(
+                wire::SERVER_FILE_WRONG_SIZE,
+                format!("the server holds {offset} bytes of the {total} to upload"),
             )));
         }
-    }
-
-    pub(crate) fn end(&self, outcome: Result<wire::ObjectMetadata, FirebaseError>) {
-        if self.inner.result.try_get().flatten().is_some() {
-            return;
+        if is_final {
+            return self.reference.get_metadata().await.map_err(Failure::Fatal);
         }
-        let snapshot = self.inner.progress.try_get();
-        let state = if outcome.is_ok() {
-            UploadState::Done
-        } else {
-            UploadState::Error
-        };
-        self.inner.result.try_set(Some(outcome));
-        if let Some(snapshot) = snapshot {
-            self.inner.progress.try_set(UploadProgress {
-                bytes_transferred: if state == UploadState::Done {
-                    snapshot.total_bytes
-                } else {
-                    snapshot.bytes_transferred
-                },
-                total_bytes: snapshot.total_bytes,
-                state,
-            });
-        }
-    }
+        run.report(offset, total).await;
 
-    pub(crate) fn set_running(&self, bytes_transferred: u64) {
-        if let Some(snapshot) = self.inner.progress.try_get() {
-            self.inner.progress.try_set(UploadProgress {
-                bytes_transferred,
-                total_bytes: snapshot.total_bytes,
-                state: UploadState::Running,
-            });
+        loop {
+            let end = total.min(offset + *chunk_size as u64);
+            let last = end == total;
+            let command = match (offset == end, last) {
+                (true, _) => "finalize",
+                (false, true) => "upload, finalize",
+                (false, false) => "upload",
+            };
+            let slice = source.slice(offset, end).await?;
+            let request = HttpRequest::post(session.clone(), slice)
+                .header("X-Goog-Upload-Command", command)
+                .header("X-Goog-Upload-Offset", offset.to_string())
+                .header("Content-Type", "application/octet-stream");
+            let response = attempt(&self.reference, request).await?;
+            let allowed: &[&str] = if last {
+                &["final"]
+            } else {
+                &["active", "final"]
+            };
+            if upload_status(&response, allowed)? == "final" {
+                return Ok(ObjectMetadata::parse(&json_of(&response)?));
+            }
+            offset = end;
+            *backoff = Backoff::default();
+            *chunk_size = (*chunk_size * 2).min(wire::MAX_CHUNK_SIZE);
+            run.report(offset, total).await;
         }
     }
 
-    pub(crate) fn transferred(&self, bytes_transferred: u64) {
-        if let Some(snapshot) = self.inner.progress.try_get()
-            && snapshot.state == UploadState::Running
-        {
-            self.inner.progress.try_set(UploadProgress {
-                bytes_transferred,
-                total_bytes: snapshot.total_bytes,
-                state: UploadState::Running,
-            });
+    fn checked(&self, metadata: ObjectMetadata) -> Result<ObjectMetadata, FirebaseError> {
+        match (&self.metadata.md5_hash, &metadata.md5_hash) {
+            (Some(expected), Some(found)) if expected != found => Err(FirebaseError::new(
+                wire::INVALID_CHECKSUM,
+                "the uploaded object has another MD5 hash than the one given",
+            )),
+            _ => Ok(metadata),
         }
-    }
-
-    pub(crate) fn mark_paused(&self) {
-        if let Some(snapshot) = self.inner.progress.try_get() {
-            self.inner.progress.try_set(UploadProgress {
-                bytes_transferred: snapshot.bytes_transferred,
-                total_bytes: snapshot.total_bytes,
-                state: UploadState::Paused,
-            });
-        }
-    }
-
-    pub(crate) fn is_cancelled(&self) -> bool {
-        self.inner.cancelled.get()
-    }
-
-    pub(crate) fn is_paused(&self) -> bool {
-        self.inner.paused.get()
-    }
-
-    fn auth_header(&self) -> Vec<(&'static str, String)> {
-        auth_header(self.inner.auth.as_deref())
-    }
-
-    async fn send(
-        &self,
-        request: nsh_core::platform::HttpRequest,
-    ) -> Result<HttpResponse, FirebaseError> {
-        let mut request = request;
-        for (name, value) in self.auth_header() {
-            request = request.header(name, value);
-        }
-        nsh_firebase_core::send(request).await
     }
 }
 
-pub(crate) fn auth_header(
-    auth: Option<&(dyn Fn() -> Option<String> + 'static)>,
-) -> Vec<(&'static str, String)> {
-    match auth.and_then(|auth| auth()) {
-        Some(token) if !token.is_empty() => {
-            vec![("Authorization", format!("Firebase {token}"))]
-        }
-        _ => Vec::new(),
-    }
-}
-
-const PAUSED: &str = "storage/paused";
-
-pub(crate) async fn run_loop(task: Rc<UploadTask>) {
-    task.set_running(task.snapshot().map_or(0, |s| s.bytes_transferred));
-    match run_session(&task).await {
-        Err(error) if error.code == PAUSED && task.is_paused() => task.mark_paused(),
-        outcome => task.end(outcome),
-    }
-}
-
-async fn run_session(task: &Rc<UploadTask>) -> Result<wire::ObjectMetadata, FirebaseError> {
-    let total = task.snapshot().map_or(0, |s| s.total_bytes);
-    let path = task.inner.job.path.clone();
-    let ensure_ok = |response: &HttpResponse| -> Result<(), FirebaseError> {
-        if response.ok() {
-            Ok(())
-        } else {
-            Err(map_status_error(response.status(), &path, &response.text()))
-        }
-    };
-    let session = match task.inner.take_session() {
-        Some(session) => session,
-        None => {
-            let response = task
-                .send(
-                    nsh_core::platform::HttpRequest::post(
-                        task.inner.job.start_url.clone(),
-                        task.inner.job.start_body.clone(),
-                    )
-                    .header("X-Goog-Upload-Protocol", "resumable")
-                    .header("X-Goog-Upload-Command", "start")
-                    .header("X-Goog-Upload-Header-Content-Length", total.to_string())
-                    .header(
-                        "X-Goog-Upload-Header-Content-Type",
-                        task.inner.job.start_content_type.clone(),
-                    )
-                    .header("Content-Type", "application/json; charset=utf-8"),
-                )
-                .await?;
-            ensure_ok(&response)?;
-            check_upload_status(&response, &["active"])?;
-            let session = response.header("X-Goog-Upload-URL").ok_or_else(|| {
-                FirebaseError::new(
-                    wire::RETRY_LIMIT_EXCEEDED,
-                    "the start response has no X-Goog-Upload-URL",
-                )
-            })?;
-            let session = session.to_owned();
-            task.inner.store_session(session.clone());
-            session
-        }
-    };
-
-    let query = task
-        .send(
-            nsh_core::platform::HttpRequest::post(session.clone(), Vec::new())
-                .header("X-Goog-Upload-Command", "query"),
-        )
-        .await?;
-    ensure_ok(&query)?;
-    let query_status = check_upload_status(&query, &["active", "final"])?;
-    let size_received: u64 = query
+fn size_received(query: &HttpResponse) -> Result<u64, FirebaseError> {
+    query
         .header("X-Goog-Upload-Size-Received")
         .and_then(|size| size.parse().ok())
         .ok_or_else(|| {
@@ -312,164 +303,24 @@ async fn run_session(task: &Rc<UploadTask>) -> Result<wire::ObjectMetadata, Fire
                 wire::RETRY_LIMIT_EXCEEDED,
                 "the query response has no X-Goog-Upload-Size-Received",
             )
-        })?;
-    if size_received > total {
-        return Err(FirebaseError::new(
-            wire::SERVER_FILE_WRONG_SIZE,
-            format!("the session holds {size_received} bytes, more than the {total} to upload"),
-        ));
-    }
-    if query_status == "final" && size_received != total {
-        return Err(FirebaseError::new(
-            wire::SERVER_FILE_WRONG_SIZE,
-            format!("the session finalized at {size_received} bytes, not the {total} to upload"),
-        ));
-    }
-    task.set_running(size_received);
+        })
+}
 
-    let mut offset = size_received;
-    while offset < total {
-        if task.is_cancelled() {
-            return Err(FirebaseError::new(
-                wire::CANCELED,
-                "the upload was canceled",
-            ));
-        }
-        if task.is_paused() {
-            return Err(FirebaseError::new(
-                PAUSED,
-                "the upload is paused; resume() continues it",
-            ));
-        }
-        let end = (offset as usize + wire::CHUNK_SIZE).min(total as usize);
-        let slice = &task.inner.job.bytes[offset as usize..end];
-        let command = if end == total as usize {
-            "upload, finalize"
-        } else {
-            "upload"
-        };
-        let response = task
-            .send(
-                nsh_core::platform::HttpRequest::post(session.clone(), slice.to_vec())
-                    .header("X-Goog-Upload-Command", command)
-                    .header("X-Goog-Upload-Offset", offset.to_string())
-                    .header("Content-Type", "application/octet-stream"),
+fn upload_status<'a>(
+    response: &'a HttpResponse,
+    allowed: &[&str],
+) -> Result<&'a str, FirebaseError> {
+    let status = response.header("X-Goog-Upload-Status");
+    status
+        .filter(|status| allowed.contains(status))
+        .ok_or_else(|| {
+            FirebaseError::new(
+                wire::RETRY_LIMIT_EXCEEDED,
+                format!(
+                    "the upload status is {}, not one of {}",
+                    status.unwrap_or("missing"),
+                    allowed.join("/")
+                ),
             )
-            .await?;
-        ensure_ok(&response)?;
-        let status = check_upload_status(&response, &["active", "final"])?;
-        offset = end as u64;
-        if status == "final" {
-            let metadata = parse_final_metadata(&response)?;
-            return Ok(metadata);
-        }
-        task.transferred(offset);
-    }
-
-    if task.is_cancelled() {
-        return Err(FirebaseError::new(
-            wire::CANCELED,
-            "the upload was canceled",
-        ));
-    }
-    let response = task
-        .send(
-            nsh_core::platform::HttpRequest::post(session, Vec::new())
-                .header("X-Goog-Upload-Command", "finalize")
-                .header("X-Goog-Upload-Offset", offset.to_string())
-                .header("Content-Type", "application/octet-stream"),
-        )
-        .await?;
-    ensure_ok(&response)?;
-    check_upload_status(&response, &["final"])?;
-    parse_final_metadata(&response)
-}
-
-fn check_upload_status(response: &HttpResponse, allowed: &[&str]) -> Result<String, FirebaseError> {
-    let status = response.header("X-Goog-Upload-Status").ok_or_else(|| {
-        FirebaseError::new(
-            wire::RETRY_LIMIT_EXCEEDED,
-            format!(
-                "the response has no X-Goog-Upload-Status (HTTP {})",
-                response.status()
-            ),
-        )
-    })?;
-    if !allowed.contains(&status) {
-        return Err(FirebaseError::new(
-            wire::RETRY_LIMIT_EXCEEDED,
-            format!(
-                "the upload status is {status}, not one of {}",
-                allowed.join("/")
-            ),
-        ));
-    }
-    Ok(status.to_owned())
-}
-
-fn parse_final_metadata(response: &HttpResponse) -> Result<wire::ObjectMetadata, FirebaseError> {
-    let json: JsonValue = serde_json::from_str(&response.text()).map_err(|error| {
-        FirebaseError::new(
-            wire::UNKNOWN,
-            format!("the final response body is not JSON: {error}"),
-        )
-    })?;
-    Ok(wire::ObjectMetadata::parse(&json))
-}
-
-pub(crate) fn map_status_error(status: u16, path: &str, body: &str) -> FirebaseError {
-    let code = match status {
-        401 => wire::UNAUTHENTICATED,
-        402 => wire::QUOTA_EXCEEDED,
-        403 => wire::UNAUTHORIZED,
-        404 => wire::OBJECT_NOT_FOUND,
-        _ => wire::UNKNOWN,
-    };
-    let detail = body.trim();
-    FirebaseError::new(
-        code,
-        if detail.is_empty() {
-            format!("{status} on {path}")
-        } else {
-            format!("{status} on {path}: {detail}")
-        },
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn states_read_as_the_type_script_strings() {
-        assert_eq!(UploadState::Paused.as_str(), "paused");
-        assert_eq!(UploadState::Running.as_str(), "running");
-        assert_eq!(UploadState::Done.as_str(), "done");
-        assert_eq!(UploadState::Error.as_str(), "error");
-    }
-
-    #[test]
-    fn status_errors_map_like_the_sdk() {
-        let error = map_status_error(404, "a/b.txt", "");
-        assert_eq!(error.code, wire::OBJECT_NOT_FOUND);
-        assert_eq!(error.message, "404 on a/b.txt");
-        assert_eq!(map_status_error(403, "x", "").code, wire::UNAUTHORIZED);
-        assert_eq!(map_status_error(401, "x", "").code, wire::UNAUTHENTICATED);
-        assert_eq!(map_status_error(402, "x", "").code, wire::QUOTA_EXCEEDED);
-        let server_said = map_status_error(500, "x", "{\"error\":\"boom\"}");
-        assert_eq!(server_said.code, wire::UNKNOWN);
-        assert!(server_said.message.contains("boom"));
-    }
-
-    #[test]
-    fn the_auth_header_is_firebase_prefixed_and_optional() {
-        let provider = || Some("id-token".to_owned());
-        assert_eq!(
-            auth_header(Some(&provider)),
-            vec![("Authorization", "Firebase id-token".to_owned())]
-        );
-        let empty = || None::<String>;
-        assert!(auth_header(Some(&empty)).is_empty());
-        assert!(auth_header(None).is_empty());
-    }
+        })
 }
