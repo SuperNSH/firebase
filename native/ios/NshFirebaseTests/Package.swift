@@ -16,7 +16,8 @@ let package = Package(
                 .product(name: "NshFirebase", package: "NshFirebase"),
             ],
             path: "Tests",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [.unsafeFlags(["-ObjC"])]
         ),
     ]
 )

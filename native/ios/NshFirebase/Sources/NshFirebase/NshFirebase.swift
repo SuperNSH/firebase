@@ -73,6 +73,8 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
 
     private var appCheck: AppCheckFactory?
 
+    var isConfigured: () -> Bool = { FirebaseApp.app() != nil }
+
     private nonisolated(unsafe) var previousCenterDelegate: UNUserNotificationCenterDelegate?
     private nonisolated(unsafe) var previousMessagingDelegate: MessagingDelegate?
 
@@ -143,7 +145,7 @@ public final class NshFirebase: NSObject, UNUserNotificationCenterDelegate, Mess
     ) {
         log(name)
         if Self.handlerNames.contains(name), !Self.handlersWithoutFirebase.contains(name),
-            FirebaseApp.app() == nil
+            !isConfigured()
         {
             reply(nil, "\(name): Firebase is not configured; call configure(from:) first")
             return

@@ -7,6 +7,8 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isA;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -110,12 +112,45 @@ public class NshFirebaseTest {
     @Test
     public void aNullUserIdClearsTheUser() {
         configure();
+        FirebaseAnalytics analytics = analyticsAfter("firebase.analytics.setUserId", args("userId", null));
+        verify(analytics).setUserId(null);
+    }
+
+    private static FirebaseAnalytics analyticsAfter(String name, Map<String, Object> args) {
         FirebaseAnalytics analytics = mock(FirebaseAnalytics.class);
         try (MockedStatic<FirebaseAnalytics> sdk = mockStatic(FirebaseAnalytics.class)) {
             sdk.when(() -> FirebaseAnalytics.getInstance(any())).thenReturn(analytics);
-            assertNull(dispatch("firebase.analytics.setUserId", args("userId", null)).error);
+            assertNull(dispatch(name, args).error);
         }
-        verify(analytics).setUserId(null);
+        return analytics;
+    }
+
+    @Test
+    public void consentWordsReachTheAnalyticsSdk() {
+        configure();
+        FirebaseAnalytics analytics = analyticsAfter("firebase.analytics.setConsent",
+                args("analyticsStorage", "denied", "adStorage", "granted", "adUserData", null));
+        verify(analytics).setConsent(Map.of(
+                FirebaseAnalytics.ConsentType.ANALYTICS_STORAGE, FirebaseAnalytics.ConsentStatus.DENIED,
+                FirebaseAnalytics.ConsentType.AD_STORAGE, FirebaseAnalytics.ConsentStatus.GRANTED));
+    }
+
+    @Test
+    public void aUserPropertyReachesTheAnalyticsSdk() {
+        configure();
+        FirebaseAnalytics analytics = analyticsAfter("firebase.analytics.setUserProperty",
+                args("key", "tier", "value", "gold"));
+        verify(analytics).setUserProperty("tier", "gold");
+    }
+
+    @Test
+    public void aScreenViewReachesTheAnalyticsSdk() {
+        configure();
+        FirebaseAnalytics analytics = analyticsAfter("firebase.analytics.logScreenView",
+                args("screenName", "Inventory", "screenClass", "InventoryScreen"));
+        verify(analytics).logEvent(eq("screen_view"), argThat(params ->
+                "Inventory".equals(params.getString("screen_name"))
+                        && "InventoryScreen".equals(params.getString("screen_class"))));
     }
 
     @Test

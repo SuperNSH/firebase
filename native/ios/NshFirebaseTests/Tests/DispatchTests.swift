@@ -1,3 +1,4 @@
+import FirebaseAnalytics
 import XCTest
 
 @testable import NshFirebase
@@ -9,6 +10,65 @@ final class DispatchTests: XCTestCase {
         NshFirebase.shared.dispatch(name: name, data: data) { answers.append(($0, $1)) }
         XCTAssertEqual(answers.count, 1, name)
         return answers.first
+    }
+
+    private func dispatchConfigured(
+        _ name: String, _ data: [String: Any], replacing selector: String, with block: Any
+    ) throws {
+        let method = try XCTUnwrap(
+            class_getClassMethod(Analytics.self, NSSelectorFromString(selector)), selector)
+        let original = method_setImplementation(
+            method, imp_implementationWithBlock(block))
+        let wasConfigured = NshFirebase.shared.isConfigured
+        NshFirebase.shared.isConfigured = { true }
+        defer {
+            method_setImplementation(method, original)
+            NshFirebase.shared.isConfigured = wasConfigured
+        }
+        XCTAssertNil(dispatch(name, data)?.error)
+    }
+
+    func testConsentWordsReachTheAnalyticsSdk() throws {
+        var sent: [String: String]?
+        let record: @convention(block) (AnyObject, NSDictionary) -> Void = { _, consent in
+            sent = consent as? [String: String]
+        }
+        try dispatchConfigured(
+            "firebase.analytics.setConsent",
+            ["analyticsStorage": "denied", "adStorage": "granted", "adUserData": NSNull()],
+            replacing: "setConsent:", with: record)
+        XCTAssertEqual(
+            sent,
+            [
+                ConsentType.analyticsStorage.rawValue: ConsentStatus.denied.rawValue,
+                ConsentType.adStorage.rawValue: ConsentStatus.granted.rawValue,
+            ])
+    }
+
+    func testAUserPropertyReachesTheAnalyticsSdk() throws {
+        var sent: [String?] = []
+        let record: @convention(block) (AnyObject, NSString?, NSString) -> Void = { _, value, name in
+            sent = [name as String, value as String?]
+        }
+        try dispatchConfigured(
+            "firebase.analytics.setUserProperty", ["key": "tier", "value": "gold"],
+            replacing: "setUserPropertyString:forName:", with: record)
+        XCTAssertEqual(sent, ["tier", "gold"])
+    }
+
+    func testAScreenViewReachesTheAnalyticsSdk() throws {
+        var event: String?
+        var params: [String: String]?
+        let record: @convention(block) (AnyObject, NSString, NSDictionary?) -> Void = { _, name, values in
+            event = name as String
+            params = values as? [String: String]
+        }
+        try dispatchConfigured(
+            "firebase.analytics.logScreenView",
+            ["screenName": "Inventory", "screenClass": "InventoryScreen"],
+            replacing: "logEventWithName:parameters:", with: record)
+        XCTAssertEqual(event, "screen_view")
+        XCTAssertEqual(params, ["screen_name": "Inventory", "screen_class": "InventoryScreen"])
     }
 
     func testRemoteConfigRejectsWhenFirebaseIsNotConfigured() {
