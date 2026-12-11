@@ -2,7 +2,7 @@ use std::time::{Duration, SystemTime};
 
 use nsh_core::{JsonValue, prelude::*};
 use nsh_engine::{Clock, EngineConfig, HostChannel, Root};
-use nsh_firebase_core::{FirebaseError, default_host};
+use nsh_firebase_core::{FirebaseError, call_or, default_host, wire_gen as wire};
 use nsh_testing::Headless;
 use serde_json::json;
 
@@ -23,6 +23,23 @@ fn TokenApp() -> impl IntoElement {
                     });
                 })
                 .child(text("call")),
+        )
+        .child(
+            view()
+                .test_id("call-or")
+                .on_press(move || {
+                    spawn(async move {
+                        let args = wire::InstallationsGetIdArgs::default();
+                        let pure = || async {
+                            Ok(wire::InstallationsGetIdReply {
+                                id: "pure".to_owned(),
+                            })
+                        };
+                        let reply = call_or::<wire::InstallationsGetId, _>(&args, pure).await;
+                        line.set(reply.map_or_else(|error| error.code, |reply| reply.id));
+                    });
+                })
+                .child(text("call or")),
         )
         .child(text(move || line.get()))
 }
@@ -103,4 +120,36 @@ fn a_coded_host_failure_keeps_its_code() {
         call.reject(r#"nshfb2:{"code":"messaging/token-failed","message":"no"}"#);
     });
     expect(host, "messaging/token-failed");
+}
+
+#[test]
+fn what_a_0_2_0_host_does_not_handle_runs_pure() {
+    let mut app = start(with_token());
+    for _ in 0..2 {
+        app.press("id:call-or").unwrap();
+        app.wait_for("text:pure").unwrap();
+    }
+}
+
+#[test]
+fn what_a_host_does_not_list_runs_pure() {
+    let host = with_token();
+    host.handle(CAPABILITIES, |call| call.resolve(listing(&["messaging"])));
+    let mut app = start(host);
+    app.press("id:call-or").unwrap();
+    app.wait_for("text:pure").unwrap();
+}
+
+#[test]
+fn a_failure_of_a_listed_call_is_not_hidden_by_the_pure_tier() {
+    let host = HostChannel::new();
+    host.handle(CAPABILITIES, |call| {
+        call.resolve(listing(&["installations"]));
+    });
+    host.handle("firebase.installations.getId", |call| {
+        call.reject(r#"nshfb2:{"code":"installations/request-failed","message":"offline"}"#);
+    });
+    let mut app = start(host);
+    app.press("id:call-or").unwrap();
+    app.wait_for("text:installations/request-failed").unwrap();
 }

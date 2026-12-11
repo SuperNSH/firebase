@@ -1,6 +1,6 @@
 use std::{
-    cell::RefCell,
-    collections::HashSet,
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, HashSet},
     rc::Rc,
     sync::{Arc, Mutex},
     time::Duration,
@@ -16,12 +16,12 @@ use tokio::sync::oneshot;
 
 use crate::{
     app::{DEFAULT_APP, FirebaseApp, get_apps},
-    error::{FirebaseError, HOST_ERROR, TIMEOUT, UNAVAILABLE},
+    error::{ACCESS_DENIED, FirebaseError, HOST_ERROR, TIMEOUT, UNAVAILABLE},
     host::{FirebaseHost, HostCallFuture, HostListener},
     logging::{LogLevel, log},
     subscription::Subscription,
     sync::lock,
-    wire::{Capabilities, WireCall},
+    wire::{Capabilities, WireCall, call},
     wire_gen::{
         CALLS, ConfigureOptions, CoreCapabilities, CoreConfigure, CoreConfigureArgs,
         CoreSetAutomaticDataCollectionEnabled, CoreSetAutomaticDataCollectionEnabledArgs, PROTOCOL,
@@ -40,8 +40,17 @@ struct Installed {
     configured: Arc<tokio::sync::Mutex<HashSet<u64>>>,
 }
 
+struct Heard {
+    event: String,
+    listener: HostListener,
+    native: Subscription,
+}
+
 thread_local! {
     static PROBE: RefCell<Option<Probe>> = const { RefCell::new(None) };
+    static HEARD: RefCell<BTreeMap<u64, Heard>> = const { RefCell::new(BTreeMap::new()) };
+    static NEXT_HEARD: Cell<u64> = const { Cell::new(0) };
+    static REFUSED: RefCell<HashSet<&'static str>> = RefCell::new(HashSet::new());
 }
 
 static INSTALLED: Mutex<Option<Arc<Installed>>> = Mutex::new(None);
@@ -53,6 +62,74 @@ pub fn set_default_host(host: Option<Arc<dyn FirebaseHost>>) {
             configured: Arc::default(),
         })
     });
+    listen_again();
+}
+
+fn native_listen(event: &str, listener: &HostListener) -> Subscription {
+    installed().map_or_else(Subscription::none, |installed| {
+        installed.host.on(event, Rc::clone(listener))
+    })
+}
+
+fn listen_again() {
+    let heard: Vec<(u64, String, HostListener)> = HEARD.with_borrow(|heard| {
+        heard
+            .iter()
+            .map(|(id, heard)| (*id, heard.event.clone(), Rc::clone(&heard.listener)))
+            .collect()
+    });
+    for (id, event, listener) in heard {
+        let native = native_listen(&event, &listener);
+        let replaced = HEARD.with_borrow_mut(|heard| match heard.get_mut(&id) {
+            Some(heard) => std::mem::replace(&mut heard.native, native),
+            None => native,
+        });
+        drop(replaced);
+    }
+}
+
+pub async fn is_native_supported(name: &str) -> bool {
+    if installed_for(name).is_some() {
+        return true;
+    }
+    if try_os().is_none() {
+        return false;
+    }
+    match probe().await {
+        Probe::Legacy => true,
+        Probe::Listed(capabilities) => capabilities.lists(name),
+        Probe::None => false,
+    }
+}
+
+fn is_legacy(name: &str) -> bool {
+    installed_for(name).is_none() && PROBE.with_borrow(|probe| matches!(probe, Some(Probe::Legacy)))
+}
+
+pub async fn call_or<C: WireCall, F>(
+    args: &C::Args,
+    pure: impl FnOnce() -> F,
+) -> Result<C::Reply, FirebaseError>
+where
+    F: Future<Output = Result<C::Reply, FirebaseError>>,
+{
+    let supported = is_native_supported(C::NAME).await;
+    let legacy = is_legacy(C::NAME);
+    if !supported || (legacy && REFUSED.with_borrow(|refused| refused.contains(C::NAME))) {
+        return pure().await;
+    }
+    match call::<C>(&TieredHost, args).await {
+        Err(error) if legacy && refused_by_legacy_host(&error) => {
+            REFUSED.with_borrow_mut(|refused| refused.insert(C::NAME));
+            pure().await
+        }
+        result => result,
+    }
+}
+
+fn refused_by_legacy_host(error: &FirebaseError) -> bool {
+    error.code == ACCESS_DENIED
+        || (error.code == HOST_ERROR && error.message.contains("handles no "))
 }
 
 pub fn default_host() -> Arc<dyn FirebaseHost> {
@@ -137,7 +214,14 @@ impl FirebaseHost for TieredHost {
     }
 
     fn on(&self, event: &str, listener: HostListener) -> Subscription {
-        let native = installed().map(|installed| installed.host.on(event, Rc::clone(&listener)));
+        let id = NEXT_HEARD.get();
+        NEXT_HEARD.set(id + 1);
+        let heard = Heard {
+            event: event.to_owned(),
+            listener: Rc::clone(&listener),
+            native: native_listen(event, &listener),
+        };
+        HEARD.with_borrow_mut(|all| all.insert(id, heard));
         let alive = Rc::new(RefCell::new(Some(listener)));
         if try_os().is_some() {
             let heard = Rc::clone(&alive);
@@ -150,7 +234,8 @@ impl FirebaseHost for TieredHost {
         }
         Subscription::new(move || {
             alive.replace(None);
-            drop(native);
+            let heard = HEARD.try_with(|all| all.borrow_mut().remove(&id));
+            drop(heard);
         })
     }
 
