@@ -223,7 +223,7 @@ impl ConnectorStream {
     }
 
     fn send(self: &Rc<Self>, request_id: &str, kind: Kind) {
-        let mut state = self.state.borrow_mut();
+        let state = self.state.borrow_mut();
         if let Some(link) = &state.link {
             let _ = link.send(Frame {
                 request_id: request_id.to_owned(),
