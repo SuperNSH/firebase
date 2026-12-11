@@ -80,9 +80,9 @@ export function AnalyticsScreen() {
             variant="outline"
             accessibilityLabel="Log SDK event"
             testID="analytics-sdk"
-            onPress={() => {
+            onPress={async () => {
               try {
-                new NativeAnalytics(demoApp().tier).logEvent("demo_sdk_tap", { screen: "analytics" });
+                await new NativeAnalytics(demoApp().tier).logEvent("demo_sdk_tap", { screen: "analytics" });
                 sdkLine.set("SDK: demo_sdk_tap posted to the host.");
               } catch (error) {
                 sdkLine.set(`SDK: ${(error as { message?: string }).message ?? "failed"}`);

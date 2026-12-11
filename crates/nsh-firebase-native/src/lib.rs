@@ -29,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use nsh_core::prelude::*;
 use nsh_firebase_core::{
     Capabilities, WireCall,
-    wire_gen::{CoreConfigure, PROTOCOL},
+    wire_gen::{CoreCapabilities, CoreConfigure, PROTOCOL},
 };
 
 static CONFIGURED: AtomicBool = AtomicBool::new(false);
@@ -92,7 +92,24 @@ pub async fn call(name: &str, json: &str) -> Result<String, NativeError> {
     if name == CoreConfigure::NAME && reply.is_ok() {
         CONFIGURED.store(true, Ordering::Relaxed);
     }
+    if cfg!(target_os = "macos") && name == CoreCapabilities::NAME {
+        return reply.map(filter_capabilities);
+    }
     reply
+}
+
+fn filter_capabilities(body: String) -> String {
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&body) else {
+        return body;
+    };
+    let allowed = platform::products();
+    if let Some(products) = value.get_mut("products").and_then(|v| v.as_array_mut()) {
+        products.retain(|item| {
+            item.as_str()
+                .is_some_and(|name| allowed.iter().any(|p| p == name))
+        });
+    }
+    serde_json::to_string(&value).unwrap_or(body)
 }
 
 #[native_module("nsh-firebase-native")]

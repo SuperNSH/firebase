@@ -55,7 +55,9 @@ async function persistence() {
 export async function authNative() {
   const { features = [] } = JSON.parse(FirebaseNative.capabilities()) as { features?: string[] };
   const unclaimed = await closed(UNCLAIMED);
+  await settle(SHOWN_MS);
   const cancelled = await closed(CLAIMED);
+  await settle(SHOWN_MS);
   return {
     features: features.filter((name) => ["auth-ui", "phone-auth", "session", "secure-store"].includes(name)).sort(),
     unclaimed,

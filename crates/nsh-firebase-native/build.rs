@@ -44,7 +44,11 @@ const PRODUCTS: &[Product] = &[
         cfg: "nshfb_app_check",
         archive: "NshFirebaseAppCheck",
         on_macos: true,
-        modules: &["AppCheckCore", "FirebaseAppCheck"],
+        modules: &[
+            "AppCheckCore",
+            "AppCheckRecaptchaProvider",
+            "FirebaseAppCheck",
+        ],
         frameworks: &["DeviceCheck"],
     },
     Product {
