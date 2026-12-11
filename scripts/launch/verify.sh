@@ -20,7 +20,7 @@ case $kind in
     check "the installation id has 22 characters" '.fid.value.id | length == 22'
     check "nobody was asked about notifications" '.permission.value.permission == "default"'
     check "the app did not crash before" '.crashed.value.crashed == false'
-    check "analytics answered" '.analytics.value != null or .analytics.code != null'
+    check "analytics has an app instance id" '.analytics.value.id | type == "string" and length > 0'
     ;;
   stub)
     check "no Firebase SDK is available" '.available == false'

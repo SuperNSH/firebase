@@ -13,9 +13,10 @@ google-chrome --headless=new --no-sandbox --disable-gpu --enable-unsafe-swiftsha
 chrome=$!
 trap 'kill "$chrome" "$server" 2> /dev/null || true; wait; cat "$log"' EXIT
 alive() { kill -0 "$chrome" 2> /dev/null; }
+page_answers() { alive && node "$(dirname "$0")/devtools.mjs" 9333 Runtime.evaluate '{"expression":"1"}'; }
 
 wait_for_result alive "$log"
-stays_alive alive
+stays_alive page_answers
 no_fatal_lines "$log"
 if grep -E 'CONSOLE.*(RuntimeError|Uncaught|unreachable)' "$log"; then exit 1; fi
 print_result "$log" > "$result"
