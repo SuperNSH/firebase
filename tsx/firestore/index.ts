@@ -80,6 +80,22 @@ export {
   sum,
 } from "./aggregate";
 export { Transaction, runTransaction } from "./transaction";
+export {
+  disableNetwork,
+  enableNetwork,
+  getListenStats,
+  onSnapshot,
+  onSnapshotsInSync,
+  waitForPendingWrites,
+} from "./listen";
+export type { SnapshotListenOptions, SnapshotObserver, Unsubscribe } from "./listen";
+export type { ListenStats } from "./live";
+export { LiveEngine, codeForStatus } from "./engine";
+export type { LiveChange, LiveError, Outcome, Raised, ViewDoc } from "./engine";
+export type { LiveDoc, LiveTarget } from "./matcher";
+export { compareValues } from "./order";
+export { applyWrite } from "./mutation";
+export { ChunkParser, forwardBody } from "./channel";
 export { WriteBatch } from "./write";
 export {
   addDoc,

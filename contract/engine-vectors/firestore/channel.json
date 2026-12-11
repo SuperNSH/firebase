@@ -1,0 +1,149 @@
+{
+  "chunks": [
+    {
+      "name": "a session and data in one body",
+      "input": [
+        "33\n[[0,[\"c\",\"sid-1\",\"\",8,14,30000]]]80\n[[1,[{\"targetChange\":{\"targetChangeType\":\"ADD\",\"targetIds\":[2]}}]],[2,[\"noop\"]]]"
+      ],
+      "arrays": [
+        [
+          0,
+          [
+            "c",
+            "sid-1",
+            "",
+            8,
+            14,
+            30000
+          ]
+        ],
+        [
+          1,
+          [
+            {
+              "targetChange": {
+                "targetChangeType": "ADD",
+                "targetIds": [
+                  2
+                ]
+              }
+            }
+          ]
+        ],
+        [
+          2,
+          [
+            "noop"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "newlines between chunks",
+      "input": [
+        "14\n[[3,[\"noop\"]]]\n33\n[[0,[\"c\",\"sid-1\",\"\",8,14,30000]]]\n"
+      ],
+      "arrays": [
+        [
+          3,
+          [
+            "noop"
+          ]
+        ],
+        [
+          0,
+          [
+            "c",
+            "sid-1",
+            "",
+            8,
+            14,
+            30000
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "a chunk split across reads",
+      "input": [
+        "1",
+        "4\n[[3,[",
+        "\"noop\"]]]"
+      ],
+      "arrays": [
+        [
+          3,
+          [
+            "noop"
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "a length counts UTF-16 units",
+      "input": [
+        "164\n[[4,[{\"documentChange\":{\"document\":{\"name\":\"projects/demo-nsh/databases/(default)/documents/cities/LA\",\"fields\":{\"s\":{\"stringValue\":\"Zoë 😀\"}}},\"targetIds\":[2]}}]]]"
+      ],
+      "arrays": [
+        [
+          4,
+          [
+            {
+              "documentChange": {
+                "document": {
+                  "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+                  "fields": {
+                    "s": {
+                      "stringValue": "Zoë 😀"
+                    }
+                  }
+                },
+                "targetIds": [
+                  2
+                ]
+              }
+            }
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "a chunk without a length",
+      "input": [
+        "x\n[]"
+      ],
+      "code": "firestore/invalid-response"
+    }
+  ],
+  "bodies": [
+    {
+      "name": "no messages",
+      "messages": [],
+      "offset": 0,
+      "body": "count=0&ofs=0"
+    },
+    {
+      "name": "an add and a remove",
+      "messages": [
+        {
+          "database": "projects/demo-nsh/databases/(default)",
+          "addTarget": {
+            "documents": {
+              "documents": [
+                "projects/demo-nsh/databases/(default)/documents/cities/LA"
+              ]
+            },
+            "targetId": 2,
+            "resumeToken": "dDE="
+          }
+        },
+        {
+          "database": "projects/demo-nsh/databases/(default)",
+          "removeTarget": 4
+        }
+      ],
+      "offset": 3,
+      "body": "count=2&ofs=3&req0___data__=%7B%22database%22%3A%22projects%2Fdemo-nsh%2Fdatabases%2F(default)%22%2C%22addTarget%22%3A%7B%22documents%22%3A%7B%22documents%22%3A%5B%22projects%2Fdemo-nsh%2Fdatabases%2F(default)%2Fdocuments%2Fcities%2FLA%22%5D%7D%2C%22targetId%22%3A2%2C%22resumeToken%22%3A%22dDE%3D%22%7D%7D&req1___data__=%7B%22database%22%3A%22projects%2Fdemo-nsh%2Fdatabases%2F(default)%22%2C%22removeTarget%22%3A4%7D"
+    }
+  ]
+}

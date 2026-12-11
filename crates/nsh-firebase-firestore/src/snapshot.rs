@@ -1,11 +1,13 @@
 use nsh_firebase_core::FirebaseError;
 use serde::de::DeserializeOwned;
-use serde_json::Value as JsonValue;
+use serde_json::{Value as JsonValue, json};
 
 use crate::{
     codec::{decode_fields, encode_argument, fields_to_json},
+    engine::{Raised, ViewDoc},
     field_path::{FieldPath, IntoFieldPath},
     firestore::Firestore,
+    matcher::LiveDoc,
     query::Query,
     reference::DocumentReference,
     value::{Fields, Timestamp, Value},
@@ -36,6 +38,18 @@ impl StoredDocument {
             update_time: document["updateTime"].as_str().map(str::to_owned),
         })
     }
+
+    pub(crate) fn from_live(doc: &LiveDoc, firestore: &Firestore) -> Result<Self, FirebaseError> {
+        let name = format!("{}/documents/{}", firestore.database_name(), doc.path);
+        let mut wire = json!({ "name": name, "fields": doc.fields });
+        if let Some(time) = &doc.create_time {
+            wire["createTime"] = json!(time);
+        }
+        if let Some(time) = &doc.update_time {
+            wire["updateTime"] = json!(time);
+        }
+        Self::from_wire(&wire, firestore)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -48,6 +62,7 @@ pub struct SnapshotMetadata {
 pub struct DocumentSnapshot {
     reference: DocumentReference,
     stored: Option<StoredDocument>,
+    metadata: SnapshotMetadata,
 }
 
 impl PartialEq for DocumentSnapshot {
@@ -58,7 +73,19 @@ impl PartialEq for DocumentSnapshot {
 
 impl DocumentSnapshot {
     pub(crate) fn new(reference: DocumentReference, stored: Option<StoredDocument>) -> Self {
-        Self { reference, stored }
+        Self::with_metadata(reference, stored, SnapshotMetadata::default())
+    }
+
+    pub(crate) fn with_metadata(
+        reference: DocumentReference,
+        stored: Option<StoredDocument>,
+        metadata: SnapshotMetadata,
+    ) -> Self {
+        Self {
+            reference,
+            stored,
+            metadata,
+        }
     }
 
     pub fn reference(&self) -> &DocumentReference {
@@ -74,7 +101,7 @@ impl DocumentSnapshot {
     }
 
     pub fn metadata(&self) -> SnapshotMetadata {
-        SnapshotMetadata::default()
+        self.metadata
     }
 
     pub fn create_time(&self) -> Option<Timestamp> {
@@ -153,6 +180,8 @@ pub struct DocumentChange {
 pub struct QuerySnapshot {
     query: Query,
     docs: Vec<DocumentSnapshot>,
+    metadata: SnapshotMetadata,
+    changes: Option<Vec<DocumentChange>>,
 }
 
 impl QuerySnapshot {
@@ -165,7 +194,52 @@ impl QuerySnapshot {
                 DocumentSnapshot::new(reference, Some(stored))
             })
             .collect();
-        Self { query, docs }
+        Self {
+            query,
+            docs,
+            metadata: SnapshotMetadata::default(),
+            changes: None,
+        }
+    }
+
+    pub(crate) fn from_live(query: Query, raised: &Raised) -> Result<Self, FirebaseError> {
+        let firestore = query.firestore().clone();
+        let snapshot = |doc: &ViewDoc| -> Result<DocumentSnapshot, FirebaseError> {
+            let stored = StoredDocument::from_live(&doc.doc, &firestore)?;
+            let reference = DocumentReference::new(firestore.clone(), stored.segments.clone());
+            let metadata = SnapshotMetadata {
+                from_cache: raised.from_cache,
+                has_pending_writes: doc.pending,
+            };
+            Ok(DocumentSnapshot::with_metadata(
+                reference,
+                Some(stored),
+                metadata,
+            ))
+        };
+        let docs = raised
+            .docs
+            .iter()
+            .map(&snapshot)
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut changes = Vec::new();
+        for change in &raised.changes {
+            changes.push(DocumentChange {
+                change_type: change.change_type,
+                doc: snapshot(&change.doc)?,
+                old_index: change.old_index,
+                new_index: change.new_index,
+            });
+        }
+        Ok(Self {
+            query,
+            docs,
+            metadata: SnapshotMetadata {
+                from_cache: raised.from_cache,
+                has_pending_writes: raised.has_pending_writes,
+            },
+            changes: Some(changes),
+        })
     }
 
     pub fn query(&self) -> &Query {
@@ -185,10 +259,13 @@ impl QuerySnapshot {
     }
 
     pub fn metadata(&self) -> SnapshotMetadata {
-        SnapshotMetadata::default()
+        self.metadata
     }
 
     pub fn doc_changes(&self) -> Vec<DocumentChange> {
+        if let Some(changes) = &self.changes {
+            return changes.clone();
+        }
         self.docs
             .iter()
             .enumerate()

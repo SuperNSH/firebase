@@ -13,15 +13,16 @@ use serde_json::{Value as JsonValue, json};
 
 use crate::{
     codec::{decode_fields, fields_from_json, fields_to_json, value_from_json},
+    live::{existing_live, forget_live, live_of},
     mock_token::MockUserToken,
     query::{Direction, Query, WhereOp},
     reference::{CollectionReference, DocumentReference},
     snapshot::StoredDocument,
     transaction::{Transaction, TransactionOptions, run_transaction},
     wire::{
-        DEFAULT_DATABASE, FAILED_PRECONDITION, Object, emulator_base, encode_path, ensure_ok,
-        invalid_argument, invalid_response, is_missing_document, parse_body, parse_stream,
-        split_collection_path, split_doc_path,
+        DEFAULT_DATABASE, FAILED_PRECONDITION, Object, UNAVAILABLE, emulator_base, encode_path,
+        encode_segment, ensure_ok, invalid_argument, invalid_response, is_missing_document,
+        parse_body, parse_stream, split_collection_path, split_doc_path,
     },
     write::{SetOptions, WriteBatch},
 };
@@ -221,6 +222,9 @@ impl Firestore {
 
     pub fn terminate(&self) {
         lock(&self.inner.state).terminated = true;
+        if let Some(live) = forget_live(self) {
+            live.terminate();
+        }
     }
 
     pub fn is_terminated(&self) -> bool {
@@ -386,14 +390,47 @@ impl Firestore {
             .ok_or_else(|| invalid_response("the aggregation answered without a result"))
     }
 
-    pub(crate) async fn commit(&self, writes: Vec<JsonValue>) -> Result<(), FirebaseError> {
+    pub(crate) async fn write(&self, writes: Vec<JsonValue>) -> Result<(), FirebaseError> {
+        self.assert_running()?;
+        live_of(self).write(writes).await
+    }
+
+    pub(crate) async fn commit(
+        &self,
+        writes: Vec<JsonValue>,
+    ) -> Result<Option<String>, FirebaseError> {
         self.assert_running()?;
         if writes.is_empty() {
-            return Ok(());
+            return Ok(None);
         }
         let body = json!({ "writes": writes });
-        ensure_ok(self.request(":commit", Some(&body)).await?)?;
-        Ok(())
+        let response = ensure_ok(self.request(":commit", Some(&body)).await?)?;
+        let answer: JsonValue = serde_json::from_str(&response.text()).unwrap_or_default();
+        Ok(answer["commitTime"].as_str().map(str::to_owned))
+    }
+
+    pub(crate) async fn listen_headers(
+        &self,
+        force_refresh: bool,
+    ) -> Result<Vec<(String, String)>, FirebaseError> {
+        let own_token = lock(&self.inner.state).auth_token.clone();
+        let mut headers = self
+            .inner
+            .app
+            .request_headers(RequestHeaderOptions {
+                auth: own_token.is_none().then_some(AuthScheme::Bearer),
+                force_refresh,
+                ..RequestHeaderOptions::default()
+            })
+            .await?;
+        if let Some(token) = own_token {
+            headers.push(("Authorization".to_owned(), format!("Bearer {token}")));
+        }
+        let database = self.database_name();
+        let params = format!("database={}", encode_segment(&database));
+        headers.push(("google-cloud-resource-prefix".to_owned(), database));
+        headers.push(("x-goog-request-params".to_owned(), params));
+        Ok(headers)
     }
 
     async fn stream(
@@ -417,6 +454,9 @@ impl Firestore {
         body: Option<&JsonValue>,
     ) -> Result<HttpResponse, FirebaseError> {
         self.assert_running()?;
+        if existing_live(self).is_some_and(|live| !live.network_enabled()) {
+            return Err(FirebaseError::new(UNAVAILABLE, "the network is disabled"));
+        }
         let documents = encode_path(&[
             "projects".to_owned(),
             self.inner.app.options.project_id.clone(),
@@ -464,7 +504,7 @@ impl Firestore {
         Ok((send(request).await?, renewable))
     }
 
-    fn assert_running(&self) -> Result<(), FirebaseError> {
+    pub(crate) fn assert_running(&self) -> Result<(), FirebaseError> {
         if self.is_terminated() {
             return Err(FirebaseError::new(
                 FAILED_PRECONDITION,

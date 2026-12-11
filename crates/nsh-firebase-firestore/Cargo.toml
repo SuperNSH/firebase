@@ -1,6 +1,6 @@
 [package]
 name = "nsh-firebase-firestore"
-description = "Cloud Firestore for Native Shell Rust apps: typed documents, queries, aggregates, batches and transactions over the v1 REST surface, on every target"
+description = "Cloud Firestore for Native Shell Rust apps: typed documents, queries, aggregates, batches, transactions and live listeners over the v1 REST and WebChannel surfaces, on every target"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,6 +16,7 @@ nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["preserve_order"] }
+tokio = { version = "1", default-features = false, features = ["macros", "sync"] }
 
 [dev-dependencies]
 nsh-engine = { workspace = true, features = ["net"] }

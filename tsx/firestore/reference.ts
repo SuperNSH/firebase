@@ -85,15 +85,15 @@ export class DocumentReference<AppModelType = DocumentData, DbModelType extends 
     data: WithFieldValue<AppModelType> | PartialWithFieldValue<AppModelType>,
     options?: SetOptions,
   ): Promise<void> {
-    await this.firestore.commit([setWrite(this, data, options)]);
+    await this.firestore.write([setWrite(this, data, options)]);
   }
 
   async update(data: UpdateData<DbModelType> | string | FieldPath, ...rest: unknown[]): Promise<void> {
-    await this.firestore.commit([updateWrite(this, data, rest)]);
+    await this.firestore.write([updateWrite(this, data, rest)]);
   }
 
   async delete(): Promise<void> {
-    await this.firestore.commit([deleteWrite(this)]);
+    await this.firestore.write([deleteWrite(this)]);
   }
 
   isEqual(other: DocumentReference<any, any>): boolean {
@@ -303,7 +303,7 @@ export class CollectionReference<
 
   async add(data: WithFieldValue<AppModelType>): Promise<DocumentReference<AppModelType, DbModelType>> {
     const reference = this.doc();
-    await this.firestore.commit([setWrite(reference, data, undefined, { exists: false })]);
+    await this.firestore.write([setWrite(reference, data, undefined, { exists: false })]);
     return reference;
   }
 

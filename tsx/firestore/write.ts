@@ -95,7 +95,7 @@ export class WriteBatch {
   async commit(): Promise<void> {
     this.assertOpen();
     this.committed = true;
-    await this.firestore.commit(this.writes);
+    await this.firestore.write(this.writes);
   }
 
   private add(reference: Reference, build: () => WireObject): WriteBatch {

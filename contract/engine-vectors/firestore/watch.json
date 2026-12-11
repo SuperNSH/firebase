@@ -1,0 +1,1217 @@
+[
+  {
+    "name": "a query goes current, then changes",
+    "steps": [
+      {
+        "listen": {
+          "id": 2,
+          "target": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ],
+              "orderBy": [
+                {
+                  "field": {
+                    "fieldPath": "pop"
+                  },
+                  "direction": "ASCENDING"
+                }
+              ]
+            },
+            "limitToLast": false
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "ADD",
+            "targetIds": [
+              2
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "pop": {
+                  "integerValue": "400"
+                }
+              }
+            },
+            "targetIds": [
+              2
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+              "fields": {
+                "pop": {
+                  "integerValue": "100"
+                }
+              }
+            },
+            "targetIds": [
+              2
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              2
+            ],
+            "resumeToken": "dDE="
+          }
+        }
+      },
+      {
+        "resumeToken": {
+          "id": 2,
+          "token": "dDE="
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:01Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 2,
+            "docs": [
+              "cities/SF",
+              "cities/LA"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/SF",
+                -1,
+                0
+              ],
+              [
+                "added",
+                "cities/LA",
+                -1,
+                1
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/NY",
+              "fields": {
+                "pop": {
+                  "integerValue": "800"
+                }
+              }
+            },
+            "targetIds": [
+              2
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+              "fields": {
+                "pop": {
+                  "integerValue": "900"
+                }
+              }
+            },
+            "targetIds": [
+              2
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:03Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 2,
+            "docs": [
+              "cities/LA",
+              "cities/NY",
+              "cities/SF"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/NY",
+                -1,
+                2
+              ],
+              [
+                "modified",
+                "cities/SF",
+                0,
+                2
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "watch": {
+          "documentDelete": {
+            "document": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+            "removedTargetIds": [
+              2
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:04Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 2,
+            "docs": [
+              "cities/NY",
+              "cities/SF"
+            ],
+            "changes": [
+              [
+                "removed",
+                "cities/LA",
+                0,
+                -1
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "sizes": {
+          "targets": 1,
+          "documents": 2,
+          "batches": 0
+        }
+      },
+      {
+        "unlisten": 2
+      },
+      {
+        "sizes": {
+          "targets": 0,
+          "documents": 0,
+          "batches": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "a local write shows at once and settles after the ack",
+    "steps": [
+      {
+        "listen": {
+          "id": 4,
+          "target": {
+            "document": "cities/LA"
+          },
+          "includeMetadataChanges": true
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "n": {
+                  "integerValue": "1"
+                }
+              },
+              "updateTime": "2026-01-01T00:00:01Z"
+            },
+            "targetIds": [
+              4
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              4
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:01Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 4,
+            "docs": [
+              "cities/LA"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/LA",
+                -1,
+                0
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": [],
+            "data": {
+              "cities/LA": {
+                "n": {
+                  "integerValue": "1"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "write": {
+          "batch": 1,
+          "writes": [
+            {
+              "update": {
+                "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+                "fields": {
+                  "n": {
+                    "integerValue": "2"
+                  }
+                }
+              },
+              "updateMask": {
+                "fieldPaths": [
+                  "n"
+                ]
+              },
+              "currentDocument": {
+                "exists": true
+              }
+            }
+          ]
+        },
+        "raised": [
+          {
+            "id": 4,
+            "docs": [
+              "cities/LA"
+            ],
+            "changes": [
+              [
+                "modified",
+                "cities/LA",
+                0,
+                0
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": true,
+            "pending": [
+              "cities/LA"
+            ],
+            "data": {
+              "cities/LA": {
+                "n": {
+                  "integerValue": "2"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "ack": {
+          "batch": 1,
+          "commitTime": "2026-01-01T00:00:02Z"
+        },
+        "raised": [
+          {
+            "id": 4,
+            "docs": [
+              "cities/LA"
+            ],
+            "changes": [
+              [
+                "modified",
+                "cities/LA",
+                0,
+                0
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": [],
+            "data": {
+              "cities/LA": {
+                "n": {
+                  "integerValue": "2"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "n": {
+                  "integerValue": "1"
+                }
+              },
+              "updateTime": "2026-01-01T00:00:01Z"
+            },
+            "targetIds": [
+              4
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:01Z"
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "n": {
+                  "integerValue": "2"
+                }
+              },
+              "updateTime": "2026-01-01T00:00:02Z"
+            },
+            "targetIds": [
+              4
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:02Z"
+          }
+        }
+      },
+      {
+        "online": false,
+        "raised": [
+          {
+            "id": 4,
+            "docs": [
+              "cities/LA"
+            ],
+            "changes": [],
+            "fromCache": true,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "write": {
+          "batch": 2,
+          "writes": [
+            {
+              "delete": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+            }
+          ]
+        },
+        "raised": [
+          {
+            "id": 4,
+            "docs": [],
+            "changes": [
+              [
+                "removed",
+                "cities/LA",
+                0,
+                -1
+              ]
+            ],
+            "fromCache": true,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "sizes": {
+          "targets": 1,
+          "documents": 1,
+          "batches": 1
+        }
+      },
+      {
+        "reject": 2,
+        "raised": [
+          {
+            "id": 4,
+            "docs": [
+              "cities/LA"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/LA",
+                -1,
+                0
+              ]
+            ],
+            "fromCache": true,
+            "hasPendingWrites": false,
+            "pending": [],
+            "data": {
+              "cities/LA": {
+                "n": {
+                  "integerValue": "2"
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "unlisten": 4
+      },
+      {
+        "sizes": {
+          "targets": 0,
+          "documents": 0,
+          "batches": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "a query shows a local add before the server does",
+    "steps": [
+      {
+        "listen": {
+          "id": 6,
+          "target": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ],
+              "where": {
+                "fieldFilter": {
+                  "field": {
+                    "fieldPath": "state"
+                  },
+                  "op": "EQUAL",
+                  "value": {
+                    "stringValue": "CA"
+                  }
+                }
+              }
+            },
+            "limitToLast": false
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              6
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:01Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 6,
+            "docs": [],
+            "changes": [],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "write": {
+          "batch": 7,
+          "writes": [
+            {
+              "update": {
+                "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+                "fields": {
+                  "state": {
+                    "stringValue": "CA"
+                  }
+                }
+              },
+              "currentDocument": {
+                "exists": false
+              }
+            }
+          ]
+        },
+        "raised": [
+          {
+            "id": 6,
+            "docs": [
+              "cities/SF"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/SF",
+                -1,
+                0
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": true,
+            "pending": [
+              "cities/SF"
+            ]
+          }
+        ]
+      },
+      {
+        "write": {
+          "batch": 8,
+          "writes": [
+            {
+              "update": {
+                "name": "projects/demo-nsh/databases/(default)/documents/cities/NY",
+                "fields": {
+                  "state": {
+                    "stringValue": "NY"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      },
+      {
+        "ack": {
+          "batch": 7,
+          "commitTime": "2026-01-01T00:00:02Z"
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+              "fields": {
+                "state": {
+                  "stringValue": "CA"
+                }
+              },
+              "updateTime": "2026-01-01T00:00:02Z"
+            },
+            "targetIds": [
+              6
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:02Z"
+          }
+        }
+      },
+      {
+        "ack": {
+          "batch": 8,
+          "commitTime": "2026-01-01T00:00:03Z"
+        }
+      },
+      {
+        "sizes": {
+          "targets": 1,
+          "documents": 2,
+          "batches": 0
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:03Z"
+          }
+        }
+      },
+      {
+        "sizes": {
+          "targets": 1,
+          "documents": 1,
+          "batches": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "an existence filter that disagrees listens again",
+    "steps": [
+      {
+        "listen": {
+          "id": 8,
+          "target": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ]
+            },
+            "limitToLast": false
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "state": {
+                  "stringValue": "CA"
+                }
+              }
+            },
+            "targetIds": [
+              8
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+              "fields": {
+                "state": {
+                  "stringValue": "CA"
+                }
+              }
+            },
+            "targetIds": [
+              8
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              8
+            ],
+            "resumeToken": "dDI="
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:01Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 8,
+            "docs": [
+              "cities/LA",
+              "cities/SF"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/LA",
+                -1,
+                0
+              ],
+              [
+                "added",
+                "cities/SF",
+                -1,
+                1
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "watch": {
+          "filter": {
+            "targetId": 8,
+            "count": 2
+          }
+        }
+      },
+      {
+        "watch": {
+          "filter": {
+            "targetId": 8,
+            "count": 1
+          }
+        },
+        "relisten": [
+          8
+        ]
+      },
+      {
+        "resumeToken": {
+          "id": 8,
+          "token": null
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/SF",
+              "fields": {
+                "state": {
+                  "stringValue": "CA"
+                }
+              }
+            },
+            "targetIds": [
+              8
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              8
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:02Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 8,
+            "docs": [
+              "cities/SF"
+            ],
+            "changes": [
+              [
+                "removed",
+                "cities/LA",
+                0,
+                -1
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a reset keeps the view until the target is current again",
+    "steps": [
+      {
+        "listen": {
+          "id": 10,
+          "target": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ]
+            },
+            "limitToLast": false
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "state": {
+                  "stringValue": "CA"
+                }
+              }
+            },
+            "targetIds": [
+              10
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              10
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:01Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 10,
+            "docs": [
+              "cities/LA"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/LA",
+                -1,
+                0
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "RESET",
+            "targetIds": [
+              10
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/NY",
+              "fields": {
+                "state": {
+                  "stringValue": "NY"
+                }
+              }
+            },
+            "targetIds": [
+              10
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:02Z"
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              10
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:03Z"
+          }
+        },
+        "raised": [
+          {
+            "id": 10,
+            "docs": [
+              "cities/NY"
+            ],
+            "changes": [
+              [
+                "removed",
+                "cities/LA",
+                0,
+                -1
+              ],
+              [
+                "added",
+                "cities/NY",
+                -1,
+                0
+              ]
+            ],
+            "fromCache": false,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a removed target reports its error",
+    "steps": [
+      {
+        "listen": {
+          "id": 12,
+          "target": {
+            "document": "cities/LA"
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "REMOVE",
+            "targetIds": [
+              12
+            ],
+            "cause": {
+              "code": 7,
+              "message": "denied"
+            }
+          }
+        },
+        "errors": [
+          {
+            "id": 12,
+            "code": "firestore/permission-denied"
+          }
+        ]
+      },
+      {
+        "sizes": {
+          "targets": 0,
+          "documents": 0,
+          "batches": 0
+        }
+      }
+    ]
+  },
+  {
+    "name": "a listen while offline raises from the cache",
+    "steps": [
+      {
+        "online": false
+      },
+      {
+        "listen": {
+          "id": 14,
+          "target": {
+            "parent": "",
+            "query": {
+              "from": [
+                {
+                  "collectionId": "cities"
+                }
+              ]
+            },
+            "limitToLast": false
+          }
+        },
+        "raised": [
+          {
+            "id": 14,
+            "docs": [],
+            "changes": [],
+            "fromCache": true,
+            "hasPendingWrites": false,
+            "pending": []
+          }
+        ]
+      },
+      {
+        "write": {
+          "batch": 9,
+          "writes": [
+            {
+              "update": {
+                "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+                "fields": {
+                  "pop": {
+                    "integerValue": "1"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "raised": [
+          {
+            "id": 14,
+            "docs": [
+              "cities/LA"
+            ],
+            "changes": [
+              [
+                "added",
+                "cities/LA",
+                -1,
+                0
+              ]
+            ],
+            "fromCache": true,
+            "hasPendingWrites": true,
+            "pending": [
+              "cities/LA"
+            ]
+          }
+        ]
+      },
+      {
+        "online": true
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "targetChangeType": "CURRENT",
+            "targetIds": [
+              14
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:01Z"
+          }
+        }
+      },
+      {
+        "ack": {
+          "batch": 9,
+          "commitTime": "2026-01-01T00:00:02Z"
+        }
+      },
+      {
+        "watch": {
+          "documentChange": {
+            "document": {
+              "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+              "fields": {
+                "pop": {
+                  "integerValue": "1"
+                }
+              },
+              "updateTime": "2026-01-01T00:00:02Z"
+            },
+            "targetIds": [
+              14
+            ]
+          }
+        }
+      },
+      {
+        "watch": {
+          "targetChange": {
+            "readTime": "2026-01-01T00:00:02Z"
+          }
+        }
+      },
+      {
+        "sizes": {
+          "targets": 1,
+          "documents": 1,
+          "batches": 0
+        }
+      }
+    ]
+  }
+]

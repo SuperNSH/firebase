@@ -164,6 +164,6 @@ impl WriteBatch {
     }
 
     pub async fn commit(self) -> Result<(), FirebaseError> {
-        self.firestore.commit(self.writes).await
+        self.firestore.write(self.writes).await
     }
 }

@@ -80,7 +80,7 @@ impl DocumentReference {
 
     pub async fn set_with(&self, data: &Fields, options: &SetOptions) -> Result<(), FirebaseError> {
         let write = set_write(self, data, options, None)?;
-        self.firestore.commit(vec![write]).await
+        self.firestore.write(vec![write]).await
     }
 
     pub async fn update(&self, data: &Fields) -> Result<(), FirebaseError> {
@@ -89,11 +89,11 @@ impl DocumentReference {
 
     pub async fn update_fields(&self, data: &[(FieldPath, Value)]) -> Result<(), FirebaseError> {
         let write = update_write(self, data, Precondition::Exists(true))?;
-        self.firestore.commit(vec![write]).await
+        self.firestore.write(vec![write]).await
     }
 
     pub async fn delete(&self) -> Result<(), FirebaseError> {
-        self.firestore.commit(vec![delete_write(self, None)]).await
+        self.firestore.write(vec![delete_write(self, None)]).await
     }
 }
 
@@ -155,7 +155,7 @@ impl CollectionReference {
             &SetOptions::Overwrite,
             Some(Precondition::Exists(false)),
         )?;
-        self.firestore().commit(vec![write]).await?;
+        self.firestore().write(vec![write]).await?;
         Ok(reference)
     }
 

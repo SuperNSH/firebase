@@ -1,11 +1,18 @@
 mod aggregate;
+mod channel;
 mod codec;
 mod converter;
+mod engine;
 #[cfg(test)]
 mod engine_vectors;
 mod field_path;
 pub mod firestore;
+mod listen;
+mod live;
+mod matcher;
 mod mock_token;
+mod mutation;
+mod order;
 mod query;
 mod reference;
 mod snapshot;
@@ -23,6 +30,8 @@ pub use crate::{
         DocSnapshot, Firestore, FirestoreQuery, FirestoreSettings, OrderBy, QueryDoc, WhereFilter,
         get_firestore, initialize_firestore,
     },
+    listen::SnapshotListenOptions,
+    live::ListenStats,
     mock_token::MockUserToken,
     query::{Direction, Filter, Query, WhereOp},
     reference::{CollectionReference, DocumentReference},

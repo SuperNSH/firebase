@@ -1,0 +1,518 @@
+[
+  {
+    "name": "a set replaces the document",
+    "doc": {
+      "a": {
+        "integerValue": "1"
+      },
+      "b": {
+        "integerValue": "2"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "c": {
+              "stringValue": "x"
+            }
+          }
+        }
+      }
+    ],
+    "fields": {
+      "c": {
+        "stringValue": "x"
+      }
+    }
+  },
+  {
+    "name": "a mask keeps the other fields",
+    "doc": {
+      "a": {
+        "integerValue": "1"
+      },
+      "m": {
+        "mapValue": {
+          "fields": {
+            "x": {
+              "integerValue": "1"
+            },
+            "y": {
+              "integerValue": "2"
+            }
+          }
+        }
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "m": {
+              "mapValue": {
+                "fields": {
+                  "x": {
+                    "integerValue": "5"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "m.x",
+            "b"
+          ]
+        }
+      }
+    ],
+    "fields": {
+      "a": {
+        "integerValue": "1"
+      },
+      "m": {
+        "mapValue": {
+          "fields": {
+            "x": {
+              "integerValue": "5"
+            },
+            "y": {
+              "integerValue": "2"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a masked field the update leaves out is deleted",
+    "doc": {
+      "a": {
+        "integerValue": "1"
+      },
+      "b": {
+        "integerValue": "2"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {}
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "b"
+          ]
+        }
+      }
+    ],
+    "fields": {
+      "a": {
+        "integerValue": "1"
+      }
+    }
+  },
+  {
+    "name": "a quoted field path is one segment",
+    "doc": {},
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "x.y": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "`x.y`"
+          ]
+        }
+      }
+    ],
+    "fields": {
+      "x.y": {
+        "integerValue": "1"
+      }
+    }
+  },
+  {
+    "name": "an update of a missing document does nothing",
+    "doc": null,
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "a"
+          ]
+        },
+        "currentDocument": {
+          "exists": true
+        }
+      }
+    ],
+    "fields": null
+  },
+  {
+    "name": "a create of an existing document does nothing",
+    "doc": {
+      "a": {
+        "integerValue": "1"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a": {
+              "integerValue": "2"
+            }
+          }
+        },
+        "currentDocument": {
+          "exists": false
+        }
+      }
+    ],
+    "fields": {
+      "a": {
+        "integerValue": "1"
+      }
+    }
+  },
+  {
+    "name": "a delete",
+    "doc": {
+      "a": {
+        "integerValue": "1"
+      }
+    },
+    "writes": [
+      {
+        "delete": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+      }
+    ],
+    "fields": null
+  },
+  {
+    "name": "transforms read the document before the write",
+    "doc": {
+      "n": {
+        "integerValue": "2"
+      },
+      "d": {
+        "doubleValue": 1.5
+      },
+      "tags": {
+        "arrayValue": {
+          "values": [
+            {
+              "stringValue": "a"
+            },
+            {
+              "stringValue": "b"
+            }
+          ]
+        }
+      },
+      "hi": {
+        "integerValue": "3"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {}
+        },
+        "updateMask": {
+          "fieldPaths": []
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "n",
+            "increment": {
+              "integerValue": "3"
+            }
+          },
+          {
+            "fieldPath": "d",
+            "increment": {
+              "integerValue": "1"
+            }
+          },
+          {
+            "fieldPath": "tags",
+            "appendMissingElements": {
+              "values": [
+                {
+                  "stringValue": "b"
+                },
+                {
+                  "stringValue": "c"
+                }
+              ]
+            }
+          },
+          {
+            "fieldPath": "gone",
+            "removeAllFromArray": {
+              "values": [
+                {
+                  "stringValue": "x"
+                }
+              ]
+            }
+          },
+          {
+            "fieldPath": "hi",
+            "maximum": {
+              "integerValue": "1"
+            }
+          },
+          {
+            "fieldPath": "lo",
+            "minimum": {
+              "integerValue": "7"
+            }
+          },
+          {
+            "fieldPath": "at",
+            "setToServerValue": "REQUEST_TIME"
+          }
+        ]
+      }
+    ],
+    "fields": {
+      "n": {
+        "integerValue": "5"
+      },
+      "d": {
+        "doubleValue": 2.5
+      },
+      "tags": {
+        "arrayValue": {
+          "values": [
+            {
+              "stringValue": "a"
+            },
+            {
+              "stringValue": "b"
+            },
+            {
+              "stringValue": "c"
+            }
+          ]
+        }
+      },
+      "hi": {
+        "integerValue": "3"
+      },
+      "gone": {
+        "arrayValue": {
+          "values": []
+        }
+      },
+      "lo": {
+        "integerValue": "7"
+      },
+      "at": {
+        "nullValue": null
+      }
+    }
+  },
+  {
+    "name": "an array remove drops every equal element",
+    "doc": {
+      "tags": {
+        "arrayValue": {
+          "values": [
+            {
+              "integerValue": "1"
+            },
+            {
+              "doubleValue": 1
+            },
+            {
+              "integerValue": "2"
+            }
+          ]
+        }
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {}
+        },
+        "updateMask": {
+          "fieldPaths": []
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "tags",
+            "removeAllFromArray": {
+              "values": [
+                {
+                  "integerValue": "1"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ],
+    "fields": {
+      "tags": {
+        "arrayValue": {
+          "values": [
+            {
+              "integerValue": "2"
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a create with a transform",
+    "doc": null,
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "n",
+            "increment": {
+              "integerValue": "2"
+            }
+          }
+        ],
+        "currentDocument": {
+          "exists": false
+        }
+      }
+    ],
+    "fields": {
+      "a": {
+        "integerValue": "1"
+      },
+      "n": {
+        "integerValue": "2"
+      }
+    }
+  },
+  {
+    "name": "writes apply in order",
+    "doc": {
+      "n": {
+        "integerValue": "1"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "n": {
+              "integerValue": "5"
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "n"
+          ]
+        }
+      },
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {}
+        },
+        "updateMask": {
+          "fieldPaths": []
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "n",
+            "increment": {
+              "integerValue": "1"
+            }
+          }
+        ]
+      }
+    ],
+    "fields": {
+      "n": {
+        "integerValue": "6"
+      }
+    }
+  },
+  {
+    "name": "a nested field under a value that is not a map",
+    "doc": {
+      "m": {
+        "integerValue": "1"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "m": {
+              "mapValue": {
+                "fields": {
+                  "x": {
+                    "integerValue": "2"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "m.x"
+          ]
+        }
+      }
+    ],
+    "fields": {
+      "m": {
+        "mapValue": {
+          "fields": {
+            "x": {
+              "integerValue": "2"
+            }
+          }
+        }
+      }
+    }
+  }
+]

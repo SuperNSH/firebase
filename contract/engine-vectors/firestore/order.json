@@ -1,0 +1,321 @@
+{
+  "ascending": [
+    [
+      {
+        "nullValue": null
+      },
+      {
+        "nullValue": "NULL_VALUE"
+      }
+    ],
+    [
+      {
+        "booleanValue": false
+      }
+    ],
+    [
+      {
+        "booleanValue": true
+      }
+    ],
+    [
+      {
+        "doubleValue": "NaN"
+      }
+    ],
+    [
+      {
+        "doubleValue": "-Infinity"
+      }
+    ],
+    [
+      {
+        "integerValue": "-5"
+      },
+      {
+        "doubleValue": -5
+      }
+    ],
+    [
+      {
+        "doubleValue": -0.5
+      }
+    ],
+    [
+      {
+        "integerValue": "0"
+      },
+      {
+        "doubleValue": "-0"
+      },
+      {
+        "doubleValue": 0
+      }
+    ],
+    [
+      {
+        "integerValue": "1"
+      },
+      {
+        "doubleValue": 1
+      }
+    ],
+    [
+      {
+        "integerValue": "9007199254740993"
+      }
+    ],
+    [
+      {
+        "integerValue": "9007199254740994"
+      }
+    ],
+    [
+      {
+        "doubleValue": "Infinity"
+      }
+    ],
+    [
+      {
+        "timestampValue": "1970-01-01T00:00:00Z"
+      },
+      {
+        "timestampValue": "1970-01-01T00:00:00.000000Z"
+      }
+    ],
+    [
+      {
+        "timestampValue": "1970-01-01T00:00:00.000001Z"
+      }
+    ],
+    [
+      {
+        "timestampValue": "2026-01-01T00:00:00Z"
+      },
+      {
+        "timestampValue": "2026-01-01T02:00:00+02:00"
+      }
+    ],
+    [
+      {
+        "stringValue": ""
+      }
+    ],
+    [
+      {
+        "stringValue": "a"
+      }
+    ],
+    [
+      {
+        "stringValue": "ab"
+      }
+    ],
+    [
+      {
+        "stringValue": "b"
+      }
+    ],
+    [
+      {
+        "stringValue": "�"
+      }
+    ],
+    [
+      {
+        "stringValue": "😀"
+      }
+    ],
+    [
+      {
+        "bytesValue": ""
+      }
+    ],
+    [
+      {
+        "bytesValue": "AA=="
+      }
+    ],
+    [
+      {
+        "bytesValue": "AAE="
+      }
+    ],
+    [
+      {
+        "bytesValue": "/w=="
+      }
+    ],
+    [
+      {
+        "referenceValue": "projects/demo-nsh/databases/(default)/documents/a/b"
+      }
+    ],
+    [
+      {
+        "referenceValue": "projects/demo-nsh/databases/(default)/documents/a/b/c/d"
+      }
+    ],
+    [
+      {
+        "referenceValue": "projects/demo-nsh/databases/(default)/documents/b/a"
+      }
+    ],
+    [
+      {
+        "geoPointValue": {
+          "latitude": -10,
+          "longitude": 5
+        }
+      }
+    ],
+    [
+      {
+        "geoPointValue": {
+          "latitude": 0,
+          "longitude": -5
+        }
+      }
+    ],
+    [
+      {
+        "geoPointValue": {
+          "latitude": 0,
+          "longitude": 5
+        }
+      }
+    ],
+    [
+      {
+        "arrayValue": {}
+      },
+      {
+        "arrayValue": {
+          "values": []
+        }
+      }
+    ],
+    [
+      {
+        "arrayValue": {
+          "values": [
+            {
+              "integerValue": "1"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "arrayValue": {
+          "values": [
+            {
+              "integerValue": "1"
+            },
+            {
+              "stringValue": "a"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "arrayValue": {
+          "values": [
+            {
+              "integerValue": "2"
+            }
+          ]
+        }
+      }
+    ],
+    [
+      {
+        "mapValue": {
+          "fields": {
+            "__type__": {
+              "stringValue": "__vector__"
+            },
+            "value": {
+              "arrayValue": {
+                "values": [
+                  {
+                    "doubleValue": 9
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "mapValue": {
+          "fields": {
+            "__type__": {
+              "stringValue": "__vector__"
+            },
+            "value": {
+              "arrayValue": {
+                "values": [
+                  {
+                    "doubleValue": 1
+                  },
+                  {
+                    "doubleValue": 2
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "mapValue": {}
+      },
+      {
+        "mapValue": {
+          "fields": {}
+        }
+      }
+    ],
+    [
+      {
+        "mapValue": {
+          "fields": {
+            "a": {
+              "integerValue": "1"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "mapValue": {
+          "fields": {
+            "a": {
+              "integerValue": "2"
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "mapValue": {
+          "fields": {
+            "b": {
+              "integerValue": "0"
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

@@ -231,7 +231,7 @@ async fn attempt<T>(
             Ok(value) => firestore
                 .commit(transaction.into_writes())
                 .await
-                .map(|()| value),
+                .map(|_| value),
             Err(error) => Err(error),
         };
         left -= 1;

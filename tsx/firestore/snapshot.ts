@@ -1,4 +1,5 @@
 import { decodeFields, decodeValue } from "./codec";
+import type { LiveChange, ViewDoc } from "./engine";
 import { FieldPath } from "./field-path";
 import { DocumentReference, type Query } from "./reference";
 import type { DocumentChangeType, DocumentData, SnapshotOptions } from "./types";
@@ -28,6 +29,15 @@ export function storedDocument(document: unknown): StoredDocument {
   };
 }
 
+export function liveStored(doc: ViewDoc): StoredDocument {
+  return {
+    segments: doc.path.split("/"),
+    fields: doc.fields,
+    createTime: time(doc.createTime ?? undefined),
+    updateTime: doc.updateTime,
+  };
+}
+
 export class SnapshotMetadata {
   constructor(
     readonly fromCache: boolean,
@@ -46,13 +56,13 @@ export class SnapshotMetadata {
 const FROM_SERVER = new SnapshotMetadata(false, false);
 
 export class DocumentSnapshot<AppModelType = DocumentData, DbModelType extends DocumentData = DocumentData> {
-  readonly metadata = FROM_SERVER;
   readonly createTime: Timestamp | null;
   readonly updateTime: Timestamp | null;
 
   constructor(
     readonly ref: DocumentReference<AppModelType, DbModelType>,
     private readonly stored: StoredDocument | null,
+    readonly metadata: SnapshotMetadata = FROM_SERVER,
   ) {
     decodeFields(stored?.fields, ref.firestore);
     this.createTime = stored?.createTime ?? null;
@@ -133,18 +143,40 @@ export interface DocumentChange<AppModelType = DocumentData, DbModelType extends
   readonly newIndex: number;
 }
 
+export interface LiveView {
+  docs: ViewDoc[];
+  changes: LiveChange[];
+  fromCache: boolean;
+}
+
 export class QuerySnapshot<AppModelType = DocumentData, DbModelType extends DocumentData = DocumentData> {
-  readonly metadata = FROM_SERVER;
   readonly docs: QueryDocumentSnapshot<AppModelType, DbModelType>[];
+  private readonly changes: DocumentChange<AppModelType, DbModelType>[] | null = null;
 
   constructor(
     readonly query: Query<AppModelType, DbModelType>,
     documents: StoredDocument[],
+    readonly metadata: SnapshotMetadata = FROM_SERVER,
+    live: LiveView | null = null,
   ) {
     const { firestore, converter } = query;
-    this.docs = documents.map(
-      (stored) => new QueryDocumentSnapshot(new DocumentReference(firestore, stored.segments, converter), stored),
-    );
+    const snapshot = (stored: StoredDocument, pending = false) =>
+      new QueryDocumentSnapshot<AppModelType, DbModelType>(
+        new DocumentReference(firestore, stored.segments, converter),
+        stored,
+        live ? new SnapshotMetadata(live.fromCache, pending) : FROM_SERVER,
+      );
+    this.docs = live
+      ? live.docs.map((doc) => snapshot(liveStored(doc), doc.pending))
+      : documents.map((stored) => snapshot(stored));
+    if (live) {
+      this.changes = live.changes.map(({ type, doc, oldIndex, newIndex }) => ({
+        type,
+        doc: newIndex >= 0 ? this.docs[newIndex] ?? snapshot(liveStored(doc), doc.pending) : snapshot(liveStored(doc), doc.pending),
+        oldIndex,
+        newIndex,
+      }));
+    }
   }
 
   get size(): number {
@@ -163,7 +195,7 @@ export class QuerySnapshot<AppModelType = DocumentData, DbModelType extends Docu
   }
 
   docChanges(): DocumentChange<AppModelType, DbModelType>[] {
-    return this.docs.map((doc, newIndex) => ({ type: "added", doc, oldIndex: -1, newIndex }));
+    return this.changes ?? this.docs.map((doc, newIndex) => ({ type: "added", doc, oldIndex: -1, newIndex }));
   }
 
   isEqual(other: QuerySnapshot<any, any>): boolean {

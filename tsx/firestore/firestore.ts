@@ -1,6 +1,8 @@
 import { getApp, type FirebaseApp } from "../core/app";
+import { FirebaseError } from "../core/error";
 import { requestText, type FirebaseResponse } from "../core/http";
 import { decodeFields } from "./codec";
+import { Live, type ListenStats } from "./live";
 import { mockUserToken } from "./mock-token";
 import { CollectionReference, DocumentReference, Query } from "./reference";
 import { storedDocument, type StoredDocument } from "./snapshot";
@@ -28,6 +30,7 @@ import {
   parseStream,
   splitCollectionPath,
   splitDocPath,
+  UNAVAILABLE,
   type WireObject,
 } from "./wire";
 import { WriteBatch } from "./write";
@@ -70,6 +73,7 @@ export class Firestore {
   private base: string | null;
   private authToken: string | null = null;
   private gone = false;
+  private liveState: Live | null = null;
 
   constructor(
     readonly app: FirebaseApp,
@@ -89,6 +93,31 @@ export class Firestore {
 
   get terminated(): boolean {
     return this.gone;
+  }
+
+  get live(): Live {
+    this.liveState ??= new Live(this);
+    return this.liveState;
+  }
+
+  enableNetwork(): Promise<void> {
+    return this.live.enableNetwork();
+  }
+
+  disableNetwork(): Promise<void> {
+    return this.live.disableNetwork();
+  }
+
+  waitForPendingWrites(): Promise<void> {
+    return this.live.waitForPendingWrites();
+  }
+
+  onSnapshotsInSync(callback: () => void): () => void {
+    return this.live.onSnapshotsInSync(callback);
+  }
+
+  listenStats(): ListenStats {
+    return this.live.stats();
   }
 
   doc(path: string): DocumentReference {
@@ -148,6 +177,7 @@ export class Firestore {
 
   async terminate(): Promise<void> {
     this.gone = true;
+    this.liveState?.terminate();
     const known = instances.get(this.app);
     if (known?.get(this.databaseId) === this) known.delete(this.databaseId);
   }
@@ -217,10 +247,28 @@ export class Firestore {
     throw invalidResponse("the aggregation answered without a result");
   }
 
-  async commit(writes: WireObject[]): Promise<void> {
+  write(writes: WireObject[]): Promise<void> {
+    return this.live.write(writes);
+  }
+
+  async commit(writes: WireObject[]): Promise<string | null> {
     this.assertRunning();
-    if (writes.length === 0) return;
-    ensureOk(await this.request("POST", ":commit", { writes }));
+    if (writes.length === 0) return null;
+    const response = ensureOk(await this.request("POST", ":commit", { writes }));
+    try {
+      const body: unknown = JSON.parse(response.text);
+      return isObject(body) && typeof body.commitTime === "string" ? body.commitTime : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async listenHeaders(forceRefresh: boolean): Promise<Record<string, string>> {
+    const headers = await this.app.requestHeaders({ auth: this.authToken ? undefined : "Bearer", forceRefresh });
+    if (this.authToken) headers.Authorization = `Bearer ${this.authToken}`;
+    headers["google-cloud-resource-prefix"] = this.databaseName;
+    headers["x-goog-request-params"] = `database=${encodeURIComponent(this.databaseName)}`;
+    return headers;
   }
 
   private async stream(verb: string, parent: string[], body: WireObject): Promise<WireObject[]> {
@@ -231,6 +279,7 @@ export class Firestore {
 
   private async request(method: string, path: string, body?: WireObject): Promise<FirebaseResponse> {
     this.assertRunning();
+    if (this.liveState && !this.liveState.networkEnabled) throw new FirebaseError(UNAVAILABLE, "the network is disabled");
     const { projectId } = this.app.options;
     const base = this.restBase.replace(/\/+$/, "");
     const documents = encodePath(["projects", projectId, "databases", this.databaseId, "documents"]);
@@ -250,7 +299,7 @@ export class Firestore {
     return response.status === 401 && renewable ? (await send(true))[0] : response;
   }
 
-  private assertRunning(): void {
+  assertRunning(): void {
     if (this.gone) throw failedPrecondition("the Firestore instance was terminated");
   }
 

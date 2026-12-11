@@ -7,6 +7,7 @@ use crate::{
     converter::WithConverter,
     field_path::{FieldPath, IntoFieldPath},
     firestore::Firestore,
+    matcher::LiveTarget,
     snapshot::{DocumentSnapshot, QuerySnapshot},
     value::Value,
     wire::{Object, invalid_argument},
@@ -399,6 +400,14 @@ impl Query {
 
     pub(crate) fn parent(&self) -> &[String] {
         &self.parent
+    }
+
+    pub(crate) fn live_target(&self) -> Result<LiveTarget, FirebaseError> {
+        Ok(LiveTarget::Query {
+            parent: self.parent.join("/"),
+            query: self.structured_query()?,
+            limit_to_last: self.limit_to_last,
+        })
     }
 
     pub fn structured_query(&self) -> Result<JsonValue, FirebaseError> {

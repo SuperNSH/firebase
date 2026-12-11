@@ -4,11 +4,16 @@ use nsh_firebase_core::{FirebaseApp, FirebaseError, FirebaseOptions, initialize_
 use serde_json::{Value as JsonValue, json};
 
 use crate::{
+    channel::{ChunkParser, forward_body},
     codec::{decode_fields, decode_value, encode_argument},
+    engine::{LiveEngine, Outcome, Raised},
     field_path::FieldPath,
     firestore::{Firestore, get_firestore},
+    matcher::{LiveDoc, LiveTarget},
+    mutation::apply_write,
+    order::compare_values,
     query::{Direction, Filter, Query, WhereOp},
-    snapshot::{DocumentSnapshot, StoredDocument},
+    snapshot::{DocumentChangeType, DocumentSnapshot, StoredDocument},
     transaction::Transaction,
     value::{FieldValue, Fields, Value},
     wire::error_for_response,
@@ -329,5 +334,258 @@ fn failures_keep_the_servers_code() {
         let error = error_for_response(status, text(&case["body"]));
         assert_eq!(error.code, text(&case["code"]), "{}", case["name"]);
         assert_eq!(error.message, text(&case["message"]), "{}", case["name"]);
+    }
+}
+
+const DATABASE: &str = "projects/demo-nsh/databases/(default)";
+
+fn live_target(spec: &JsonValue) -> LiveTarget {
+    match spec["document"].as_str() {
+        Some(path) => LiveTarget::Document(path.to_owned()),
+        None => LiveTarget::Query {
+            parent: text(&spec["parent"]).to_owned(),
+            query: spec["query"].clone(),
+            limit_to_last: spec["limitToLast"] == true,
+        },
+    }
+}
+
+#[test]
+fn values_sort_in_the_firestore_order() {
+    let vectors = vectors("order.json");
+    let groups = list(&vectors["ascending"]);
+    assert!(!groups.is_empty());
+    for (i, left) in groups.iter().enumerate() {
+        for (j, right) in groups.iter().enumerate() {
+            for a in list(left) {
+                for b in list(right) {
+                    assert_eq!(compare_values(a, b), i.cmp(&j), "{a} {b}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn queries_match_and_order_documents_the_way_the_server_does() {
+    let vectors = vectors("matching.json");
+    for case in list(&vectors["cases"]) {
+        let mut engine = LiveEngine::new(DATABASE);
+        engine.listen(1, live_target(&case["target"]), false);
+        for doc in list(&vectors["docs"]) {
+            let name = format!("{DATABASE}/documents/{}", text(&doc["path"]));
+            let document = json!({ "name": name, "fields": doc["fields"] });
+            engine.watch(&json!({ "documentChange": { "document": document, "targetIds": [1] } }));
+        }
+        engine
+            .watch(&json!({ "targetChange": { "targetChangeType": "CURRENT", "targetIds": [1] } }));
+        let outcome =
+            engine.watch(&json!({ "targetChange": { "readTime": "2026-01-01T00:00:00Z" } }));
+        let paths: Vec<&str> = outcome
+            .raised
+            .first()
+            .map(|raised| {
+                raised
+                    .docs
+                    .iter()
+                    .map(|doc| doc.doc.path.as_str())
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(json!(paths), case["paths"], "{}", case["name"]);
+    }
+}
+
+#[test]
+fn writes_apply_to_the_local_view() {
+    for case in list(&vectors("mutations.json")) {
+        let mut doc = case["doc"].as_object().map(|fields| LiveDoc {
+            path: "cities/LA".to_owned(),
+            fields: fields.clone(),
+            create_time: None,
+            update_time: None,
+        });
+        for write in list(&case["writes"]) {
+            doc = apply_write(doc, write, "cities/LA");
+        }
+        let fields = doc.map_or(JsonValue::Null, |doc| JsonValue::Object(doc.fields));
+        assert_eq!(
+            comparable(&fields),
+            comparable(&case["fields"]),
+            "{}",
+            case["name"]
+        );
+    }
+}
+
+fn index(position: Option<usize>) -> JsonValue {
+    position.map_or(json!(-1), |position| json!(position))
+}
+
+fn kind(change_type: DocumentChangeType) -> &'static str {
+    match change_type {
+        DocumentChangeType::Added => "added",
+        DocumentChangeType::Removed => "removed",
+        DocumentChangeType::Modified => "modified",
+    }
+}
+
+fn shape(raised: &Raised, expected: &JsonValue) -> JsonValue {
+    let docs: Vec<&str> = raised
+        .docs
+        .iter()
+        .map(|doc| doc.doc.path.as_str())
+        .collect();
+    let pending: Vec<&str> = raised
+        .docs
+        .iter()
+        .filter(|doc| doc.pending)
+        .map(|doc| doc.doc.path.as_str())
+        .collect();
+    let changes: Vec<JsonValue> = raised
+        .changes
+        .iter()
+        .map(|change| {
+            let path = &change.doc.doc.path;
+            let (old, new) = (index(change.old_index), index(change.new_index));
+            json!([kind(change.change_type), path, old, new])
+        })
+        .collect();
+    let mut shaped = json!({
+        "id": raised.id,
+        "docs": docs,
+        "changes": changes,
+        "fromCache": raised.from_cache,
+        "hasPendingWrites": raised.has_pending_writes,
+        "pending": pending,
+    });
+    if let Some(data) = expected["data"].as_object() {
+        let found: serde_json::Map<String, JsonValue> = data
+            .keys()
+            .map(|path| {
+                let doc = raised.docs.iter().find(|doc| doc.doc.path == *path);
+                let fields = doc.map_or(JsonValue::Null, |doc| {
+                    JsonValue::Object(doc.doc.fields.clone())
+                });
+                (path.clone(), fields)
+            })
+            .collect();
+        shaped["data"] = JsonValue::Object(found);
+    }
+    shaped
+}
+
+fn step_number(value: &JsonValue) -> u64 {
+    value.as_u64().unwrap()
+}
+
+fn run(engine: &mut LiveEngine, step: &JsonValue) -> Outcome {
+    if step["listen"].is_object() {
+        let listen = &step["listen"];
+        let target = live_target(&listen["target"]);
+        let include = listen["includeMetadataChanges"] == true;
+        return engine.listen(listen["id"].as_i64().unwrap(), target, include);
+    }
+    if let Some(id) = step["unlisten"].as_i64() {
+        return engine.unlisten(id);
+    }
+    if step["watch"].is_object() {
+        return engine.watch(&step["watch"]);
+    }
+    if step["write"].is_object() {
+        let batch = step_number(&step["write"]["batch"]);
+        return engine.write(batch, list(&step["write"]["writes"]));
+    }
+    if step["ack"].is_object() {
+        let batch = step_number(&step["ack"]["batch"]);
+        return engine.acknowledge(batch, step["ack"]["commitTime"].as_str());
+    }
+    if let Some(batch) = step["reject"].as_u64() {
+        return engine.reject(batch);
+    }
+    if let Some(online) = step["online"].as_bool() {
+        return engine.set_online(online);
+    }
+    if step["sizes"].is_object() {
+        let sizes = engine.sizes();
+        let found = json!({
+            "targets": sizes.targets,
+            "documents": sizes.documents,
+            "batches": sizes.batches,
+        });
+        assert_eq!(found, step["sizes"]);
+    }
+    if step["resumeToken"].is_object() {
+        let id = step["resumeToken"]["id"].as_i64().unwrap();
+        assert_eq!(json!(engine.resume_token(id)), step["resumeToken"]["token"]);
+    }
+    Outcome::default()
+}
+
+#[test]
+fn targets_raise_snapshots_as_the_scenarios_say() {
+    let empty = json!([]);
+    for scenario in list(&vectors("watch.json")) {
+        let mut engine = LiveEngine::new(DATABASE);
+        for (number, step) in list(&scenario["steps"]).iter().enumerate() {
+            let outcome = run(&mut engine, step);
+            let wanted = step.get("raised").unwrap_or(&empty);
+            let raised: Vec<JsonValue> = outcome
+                .raised
+                .iter()
+                .enumerate()
+                .map(|(position, raised)| shape(raised, &wanted[position]))
+                .collect();
+            let errors: Vec<JsonValue> = outcome
+                .errors
+                .iter()
+                .map(|error| json!({ "id": error.id, "code": error.code }))
+                .collect();
+            let found = json!({ "raised": raised, "errors": errors, "relisten": outcome.relisten });
+            let expected = json!({
+                "raised": wanted,
+                "errors": step.get("errors").unwrap_or(&empty),
+                "relisten": step.get("relisten").unwrap_or(&empty),
+            });
+            assert_eq!(found, expected, "{} #{number}", scenario["name"]);
+        }
+    }
+}
+
+#[test]
+fn channel_chunks_split_where_their_lengths_say() {
+    let vectors = vectors("channel.json");
+    for case in list(&vectors["chunks"]) {
+        let mut parser = ChunkParser::default();
+        let mut arrays = Vec::new();
+        let mut failure = None;
+        for input in list(&case["input"]) {
+            match parser.feed(text(input)) {
+                Ok(found) => arrays.extend(found),
+                Err(error) => {
+                    failure = Some(error.code);
+                    break;
+                }
+            }
+        }
+        match case["code"].as_str() {
+            Some(code) => assert_eq!(failure.as_deref(), Some(code), "{}", case["name"]),
+            None => {
+                let arrays: Vec<JsonValue> = arrays
+                    .into_iter()
+                    .map(|(id, payload)| json!([id, payload]))
+                    .collect();
+                assert_eq!(json!(arrays), case["arrays"], "{}", case["name"]);
+            }
+        }
+    }
+}
+
+#[test]
+fn forward_channel_bodies_carry_each_message_as_json() {
+    for case in list(&vectors("channel.json")["bodies"]) {
+        let offset = case["offset"].as_u64().unwrap() as usize;
+        let body = forward_body(list(&case["messages"]), offset);
+        assert_eq!(body, text(&case["body"]), "{}", case["name"]);
     }
 }
