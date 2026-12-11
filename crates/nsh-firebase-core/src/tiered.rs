@@ -63,6 +63,22 @@ pub fn set_default_host(host: Option<Arc<dyn FirebaseHost>>) {
         })
     });
     listen_again();
+    configure_installed();
+}
+
+pub(crate) fn configure_installed() {
+    if try_os().is_none() {
+        return;
+    }
+    let listed = |installed: &Arc<Installed>| {
+        installed
+            .host
+            .capabilities()
+            .is_some_and(|capabilities| !capabilities.products.is_empty())
+    };
+    if let Some(installed) = installed().filter(listed) {
+        spawn(async move { configure(&installed).await });
+    }
 }
 
 fn native_listen(event: &str, listener: &HostListener) -> Subscription {
@@ -197,17 +213,24 @@ impl FirebaseHost for TieredHost {
     }
 
     fn post(&self, name: &str, args: JsonValue) -> Result<(), FirebaseError> {
-        if let Some(installed) = installed_for(name) {
-            return installed.host.post(name, args);
-        }
+        let installed = installed_for(name);
         if try_os().is_none() {
-            return Err(unavailable(name));
+            return installed.map_or_else(
+                || Err(unavailable(name)),
+                |installed| installed.host.post(name, args),
+            );
         }
         let name = name.to_owned();
         spawn(async move {
-            match embedding_route(&name).await {
-                Ok(()) => host_post(name, args),
-                Err(error) => log(LogLevel::Debug, "firebase", &error.to_string()),
+            let posted = match installed {
+                Some(installed) => {
+                    configure(&installed).await;
+                    installed.host.post(&name, args)
+                }
+                None => embedding_route(&name).await.map(|()| host_post(name, args)),
+            };
+            if let Err(error) = posted {
+                log(LogLevel::Debug, "firebase", &error.to_string());
             }
         });
         Ok(())

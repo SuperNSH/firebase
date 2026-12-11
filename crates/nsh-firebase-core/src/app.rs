@@ -17,7 +17,7 @@ use crate::{
     },
     subscription::Subscription,
     sync::lock,
-    tiered::{known_capabilities, post_data_collection},
+    tiered::{configure_installed, known_capabilities, post_data_collection},
     tokens::{AppCheckTokenRequest, TokenFuture, TokenHub, TokenResult},
 };
 
@@ -260,6 +260,8 @@ pub fn initialize_app(
         deleted: AtomicBool::new(false),
     });
     apps.push(Arc::clone(&app));
+    drop(apps);
+    configure_installed();
     Ok(app)
 }
 

@@ -18,7 +18,7 @@ Core is `tsx/core` and `crates/nsh-firebase-core`. Both hold the same names, cod
 | Streams | NSH's `fetch` and `WebSocket` | `stream::PlatformTransport`, and `stream::ScriptedTransport` for tests |
 | Logging | `setLogLevel`, `onLog` | `set_log_level`, `on_log` |
 
-A call goes to the native module if the module lists its product, else to the embedding host, else it fails with `core/unavailable`. The host is asked once for `firebase.core.capabilities`, with a limit of one second. A host that rejects that name is a 0.2.0 host and still gets every call. A host that never answers gets none.
+A call goes to the native module if the module lists its product, else to the embedding host, else it fails with `core/unavailable`. The host is asked once for `firebase.core.capabilities`, with a limit of one second. A host that rejects that name is a 0.2.0 host and still gets every call. A host that never answers gets none. A native module is configured as soon as there is an app and a module, before its first call.
 
 Options accept `databaseURL` and `authURL`; a config that says `databaseUrl` or `authUrl` still loads in TSX and Rust. Production services need no URL in the options. On Android the emulators are reached at `10.0.2.2` unless `keepLoopback` is set.
 
