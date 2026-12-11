@@ -151,11 +151,17 @@ public final class MessagingCenter: NSObject {
         Messaging.messaging().appDidReceiveMessage(userInfo)
     }
 
+    private var presentsTwice: Bool {
+        guard #available(iOS 18.0, *) else { return false }
+        if #available(iOS 18.1, *) { return false }
+        return true
+    }
+
     private func presented(_ userInfo: [AnyHashable: Any]) {
         guard RemoteMessage.isFromFcm(userInfo) else { return }
         countReceipt(userInfo)
         guard !RemoteMessage.isContentAvailable(userInfo) else { return }
-        if #available(iOS 18.0, *), #unavailable(iOS 18.1) {
+        if presentsTwice {
             let id = userInfo["gcm.message_id"] as? String
             guard id != lastPresentedId else { return }
             lastPresentedId = id

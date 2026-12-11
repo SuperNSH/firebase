@@ -32,6 +32,13 @@ final class BridgeTests: XCTestCase {
         XCTAssertFalse(Bridge.products.contains("session"))
     }
 
+    func testACallFromTheNativeModuleGetsTheNewDefaults() {
+        Bridge.setCallbacks({ _, _, _ in }, { _, _ in })
+        XCTAssertFalse(Bridge.clientSpeaksProtocol2)
+        Bridge.call(1, "firebase.nothing.here", "{}")
+        XCTAssertTrue(Bridge.clientSpeaksProtocol2)
+    }
+
     func testArgumentsThatDoNotDecodeNameTheFieldAndNotItsValue() {
         Bridge.isConfigured = { true }
         var failure: BridgeError?

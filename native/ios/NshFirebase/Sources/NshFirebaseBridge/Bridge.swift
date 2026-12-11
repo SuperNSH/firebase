@@ -171,6 +171,7 @@ public enum Bridge {
     @MainActor
     static func call(_ id: UInt64, _ name: String, _ json: String) {
         guard let complete = lock.withLock({ self.complete }) else { return }
+        clientSpeaksProtocol2 = true
         call(name, Data(json.utf8)) { result in
             switch result {
             case .success(let value): complete(id, true, value)
