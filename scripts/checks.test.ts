@@ -18,7 +18,7 @@ function check(script: string, files: Record<string, string>) {
 }
 
 const parity = {
-  "contract/pending/other": "",
+  "contract/wire.json": "[]",
   "contract/parity/auth.rnfirebase.txt": "signIn\nsignOut\n",
 };
 
@@ -42,6 +42,20 @@ test("parity reports a pending product without failing", () => {
   const { exitCode, output } = check("check-parity.ts", { ...parity, "contract/pending/auth": "" });
   expect(exitCode).toBe(0);
   expect(output).toContain("pending auth.rnfirebase.txt");
+});
+
+test("parity waits for the contract", () => {
+  const { "contract/wire.json": _, ...rest } = parity;
+  const { exitCode, output } = check("check-parity.ts", rest);
+  expect(exitCode).toBe(0);
+  expect(output).toContain("pending auth.rnfirebase.txt");
+});
+
+test.each(["publish", "pages"])("the %s job runs only on master and after every product check", async (name) => {
+  const workflow = await Bun.file(join(import.meta.dir, "../.github/workflows/ci.yml")).text();
+  const { jobs } = Bun.YAML.parse(workflow) as { jobs: Record<string, { if?: string; needs?: string[] }> };
+  expect(jobs[name]!.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/master'");
+  expect(jobs[name]!.needs).toEqual(expect.arrayContaining(["contract", "parity", "launch", "emulator"]));
 });
 
 const contract = {

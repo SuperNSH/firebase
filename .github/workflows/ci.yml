@@ -67,9 +67,6 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
       - run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::disallowed_methods
-      - name: No new call that panics on wasm
-        if: runner.os == 'Linux'
-        run: scripts/check-clippy-portable.sh
       - run: cargo test --workspace --no-fail-fast
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
@@ -143,6 +140,9 @@ jobs:
           sysroot="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24 --sysroot=$sysroot" >> "$GITHUB_ENV"
       - run: cargo clippy --workspace --lib --target ${{ matrix.target }} -- -D warnings -A clippy::disallowed_methods
+      - name: No new call that panics on wasm
+        if: matrix.target == 'wasm32-unknown-unknown'
+        run: scripts/check-clippy-portable.sh
 
   typescript:
     runs-on: ubuntu-latest
@@ -300,7 +300,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, contract, parity, launch, emulator, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -328,7 +328,7 @@ jobs:
 
   pages:
     name: deploy the web demo to Pages
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, contract, parity, launch, emulator, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
