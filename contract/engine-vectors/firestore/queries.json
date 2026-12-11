@@ -1,0 +1,2001 @@
+[
+  {
+    "name": "a whole collection",
+    "collection": "cities",
+    "steps": [],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a subcollection",
+    "collection": "cities/SF/landmarks",
+    "steps": [
+      [
+        "limit",
+        3
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "landmarks"
+        }
+      ],
+      "limit": 3
+    }
+  },
+  {
+    "name": "a collection group",
+    "group": "landmarks",
+    "steps": [
+      [
+        "where",
+        "type",
+        "==",
+        {
+          "stringValue": "museum"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "landmarks",
+          "allDescendants": true
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "type"
+          },
+          "op": "EQUAL",
+          "value": {
+            "stringValue": "museum"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where <",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        "<",
+        {
+          "integerValue": "5"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "LESS_THAN",
+          "value": {
+            "integerValue": "5"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where <=",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        "<=",
+        {
+          "integerValue": "5"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "LESS_THAN_OR_EQUAL",
+          "value": {
+            "integerValue": "5"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where >",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        ">",
+        {
+          "integerValue": "5"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "GREATER_THAN",
+          "value": {
+            "integerValue": "5"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where >=",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        ">=",
+        {
+          "integerValue": "5"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "GREATER_THAN_OR_EQUAL",
+          "value": {
+            "integerValue": "5"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where !=",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        "!=",
+        {
+          "integerValue": "5"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "NOT_EQUAL",
+          "value": {
+            "integerValue": "5"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where array-contains",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        "array-contains",
+        {
+          "integerValue": "5"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "ARRAY_CONTAINS",
+          "value": {
+            "integerValue": "5"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where in",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        "in",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "integerValue": "5"
+              },
+              {
+                "integerValue": "6"
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "IN",
+          "value": {
+            "arrayValue": {
+              "values": [
+                {
+                  "integerValue": "5"
+                },
+                {
+                  "integerValue": "6"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where not-in",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        "not-in",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "integerValue": "5"
+              },
+              {
+                "integerValue": "6"
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "NOT_IN",
+          "value": {
+            "arrayValue": {
+              "values": [
+                {
+                  "integerValue": "5"
+                },
+                {
+                  "integerValue": "6"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "where array-contains-any",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        "array-contains-any",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "integerValue": "5"
+              },
+              {
+                "integerValue": "6"
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "op": "ARRAY_CONTAINS_ANY",
+          "value": {
+            "arrayValue": {
+              "values": [
+                {
+                  "integerValue": "5"
+                },
+                {
+                  "integerValue": "6"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "in with arrays",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "tags",
+        "in",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "arrayValue": {
+                  "values": [
+                    {
+                      "stringValue": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "arrayValue": {
+                  "values": [
+                    {
+                      "stringValue": "y"
+                    },
+                    {
+                      "stringValue": "z"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "tags"
+          },
+          "op": "IN",
+          "value": {
+            "arrayValue": {
+              "values": [
+                {
+                  "arrayValue": {
+                    "values": [
+                      {
+                        "stringValue": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "arrayValue": {
+                    "values": [
+                      {
+                        "stringValue": "y"
+                      },
+                      {
+                        "stringValue": "z"
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "is null",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "==",
+        {
+          "nullValue": "NULL_VALUE"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "unaryFilter": {
+          "field": {
+            "fieldPath": "a"
+          },
+          "op": "IS_NULL"
+        }
+      }
+    }
+  },
+  {
+    "name": "is not null",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "!=",
+        {
+          "nullValue": "NULL_VALUE"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "unaryFilter": {
+          "field": {
+            "fieldPath": "a"
+          },
+          "op": "IS_NOT_NULL"
+        }
+      }
+    }
+  },
+  {
+    "name": "is not a number",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "==",
+        {
+          "doubleValue": "NaN"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "unaryFilter": {
+          "field": {
+            "fieldPath": "a"
+          },
+          "op": "IS_NAN"
+        }
+      }
+    }
+  },
+  {
+    "name": "is a number",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "!=",
+        {
+          "doubleValue": "NaN"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "unaryFilter": {
+          "field": {
+            "fieldPath": "a"
+          },
+          "op": "IS_NOT_NAN"
+        }
+      }
+    }
+  },
+  {
+    "name": "a quoted field",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "zip-code.x",
+        "==",
+        {
+          "integerValue": "1"
+        }
+      ],
+      [
+        "orderBy",
+        [
+          "a.b",
+          "c"
+        ],
+        "desc"
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "`zip-code`.x"
+          },
+          "op": "EQUAL",
+          "value": {
+            "integerValue": "1"
+          }
+        }
+      },
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "`a.b`.c"
+          },
+          "direction": "DESCENDING"
+        }
+      ]
+    }
+  },
+  {
+    "name": "two wheres are an and",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "==",
+        {
+          "integerValue": "1"
+        }
+      ],
+      [
+        "where",
+        "b",
+        ">",
+        {
+          "integerValue": "2"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "compositeFilter": {
+          "op": "AND",
+          "filters": [
+            {
+              "fieldFilter": {
+                "field": {
+                  "fieldPath": "a"
+                },
+                "op": "EQUAL",
+                "value": {
+                  "integerValue": "1"
+                }
+              }
+            },
+            {
+              "fieldFilter": {
+                "field": {
+                  "fieldPath": "b"
+                },
+                "op": "GREATER_THAN",
+                "value": {
+                  "integerValue": "2"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "or",
+    "collection": "cities",
+    "steps": [
+      [
+        "or",
+        [
+          [
+            "where",
+            "a",
+            "==",
+            {
+              "integerValue": "1"
+            }
+          ],
+          [
+            "where",
+            "b",
+            "==",
+            {
+              "integerValue": "2"
+            }
+          ]
+        ]
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "compositeFilter": {
+          "op": "OR",
+          "filters": [
+            {
+              "fieldFilter": {
+                "field": {
+                  "fieldPath": "a"
+                },
+                "op": "EQUAL",
+                "value": {
+                  "integerValue": "1"
+                }
+              }
+            },
+            {
+              "fieldFilter": {
+                "field": {
+                  "fieldPath": "b"
+                },
+                "op": "EQUAL",
+                "value": {
+                  "integerValue": "2"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a where beside an or of ands",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "z",
+        "==",
+        {
+          "integerValue": "0"
+        }
+      ],
+      [
+        "or",
+        [
+          [
+            "where",
+            "a",
+            "==",
+            {
+              "integerValue": "1"
+            }
+          ],
+          [
+            "and",
+            [
+              [
+                "where",
+                "b",
+                "==",
+                {
+                  "integerValue": "2"
+                }
+              ],
+              [
+                "where",
+                "c",
+                "==",
+                {
+                  "integerValue": "3"
+                }
+              ]
+            ]
+          ]
+        ]
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "compositeFilter": {
+          "op": "AND",
+          "filters": [
+            {
+              "fieldFilter": {
+                "field": {
+                  "fieldPath": "z"
+                },
+                "op": "EQUAL",
+                "value": {
+                  "integerValue": "0"
+                }
+              }
+            },
+            {
+              "compositeFilter": {
+                "op": "OR",
+                "filters": [
+                  {
+                    "fieldFilter": {
+                      "field": {
+                        "fieldPath": "a"
+                      },
+                      "op": "EQUAL",
+                      "value": {
+                        "integerValue": "1"
+                      }
+                    }
+                  },
+                  {
+                    "compositeFilter": {
+                      "op": "AND",
+                      "filters": [
+                        {
+                          "fieldFilter": {
+                            "field": {
+                              "fieldPath": "b"
+                            },
+                            "op": "EQUAL",
+                            "value": {
+                              "integerValue": "2"
+                            }
+                          }
+                        },
+                        {
+                          "fieldFilter": {
+                            "field": {
+                              "fieldPath": "c"
+                            },
+                            "op": "EQUAL",
+                            "value": {
+                              "integerValue": "3"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "an or of one",
+    "collection": "cities",
+    "steps": [
+      [
+        "or",
+        [
+          [
+            "where",
+            "a",
+            "==",
+            {
+              "integerValue": "1"
+            }
+          ]
+        ]
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "a"
+          },
+          "op": "EQUAL",
+          "value": {
+            "integerValue": "1"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "an or of none",
+    "collection": "cities",
+    "steps": [
+      [
+        "or",
+        []
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ]
+    }
+  },
+  {
+    "name": "the document id",
+    "collection": "cities/SF/landmarks",
+    "steps": [
+      [
+        "where",
+        "__name__",
+        "==",
+        {
+          "stringValue": "GG"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "landmarks"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "op": "EQUAL",
+          "value": {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/SF/landmarks/GG"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "document ids in a list",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "__name__",
+        "in",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "stringValue": "LA"
+              },
+              {
+                "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/SF"
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "op": "IN",
+          "value": {
+            "arrayValue": {
+              "values": [
+                {
+                  "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+                },
+                {
+                  "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/SF"
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a document path in a group",
+    "group": "landmarks",
+    "steps": [
+      [
+        "where",
+        "__name__",
+        ">=",
+        {
+          "stringValue": "cities/SF/landmarks/GG"
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "landmarks",
+          "allDescendants": true
+        }
+      ],
+      "where": {
+        "fieldFilter": {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "op": "GREATER_THAN_OR_EQUAL",
+          "value": {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/SF/landmarks/GG"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "orders and a limit",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "state",
+        "asc"
+      ],
+      [
+        "orderBy",
+        "pop",
+        "desc"
+      ],
+      [
+        "limit",
+        2
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "state"
+          },
+          "direction": "ASCENDING"
+        },
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "DESCENDING"
+        }
+      ],
+      "limit": 2
+    }
+  },
+  {
+    "name": "startAt and endBefore",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "startAt",
+        [
+          {
+            "integerValue": "100"
+          }
+        ]
+      ],
+      [
+        "endBefore",
+        [
+          {
+            "integerValue": "200"
+          }
+        ]
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "startAt": {
+        "values": [
+          {
+            "integerValue": "100"
+          }
+        ],
+        "before": true
+      },
+      "endAt": {
+        "values": [
+          {
+            "integerValue": "200"
+          }
+        ],
+        "before": true
+      }
+    }
+  },
+  {
+    "name": "startAfter and endAt",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "startAfter",
+        [
+          {
+            "integerValue": "100"
+          }
+        ]
+      ],
+      [
+        "endAt",
+        [
+          {
+            "integerValue": "200"
+          }
+        ]
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "startAt": {
+        "values": [
+          {
+            "integerValue": "100"
+          }
+        ],
+        "before": false
+      },
+      "endAt": {
+        "values": [
+          {
+            "integerValue": "200"
+          }
+        ],
+        "before": false
+      }
+    }
+  },
+  {
+    "name": "a cursor on the document id",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "__name__",
+        "asc"
+      ],
+      [
+        "startAfter",
+        [
+          {
+            "stringValue": "LA"
+          }
+        ]
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "startAt": {
+        "values": [
+          {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+          }
+        ],
+        "before": false
+      }
+    }
+  },
+  {
+    "name": "limitToLast turns the order and the cursors around",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "orderBy",
+        "name",
+        "desc"
+      ],
+      [
+        "startAt",
+        [
+          {
+            "integerValue": "1"
+          }
+        ]
+      ],
+      [
+        "endBefore",
+        [
+          {
+            "integerValue": "9"
+          }
+        ]
+      ],
+      [
+        "limitToLast",
+        2
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "DESCENDING"
+        },
+        {
+          "field": {
+            "fieldPath": "name"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "startAt": {
+        "values": [
+          {
+            "integerValue": "9"
+          }
+        ],
+        "before": false
+      },
+      "endAt": {
+        "values": [
+          {
+            "integerValue": "1"
+          }
+        ],
+        "before": false
+      },
+      "limit": 2
+    }
+  },
+  {
+    "name": "limit after limitToLast",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "limitToLast",
+        2
+      ],
+      [
+        "limit",
+        3
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "limit": 3
+    }
+  },
+  {
+    "name": "a document cursor without an order",
+    "collection": "cities",
+    "steps": [
+      [
+        "startAtDocument",
+        {
+          "path": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            },
+            "name": {
+              "stringValue": "Los Angeles"
+            }
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "startAt": {
+        "values": [
+          {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+          }
+        ],
+        "before": true
+      }
+    }
+  },
+  {
+    "name": "a document cursor keeps the last direction",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "desc"
+      ],
+      [
+        "startAfterDocument",
+        {
+          "path": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            },
+            "name": {
+              "stringValue": "Los Angeles"
+            }
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "DESCENDING"
+        },
+        {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "direction": "DESCENDING"
+        }
+      ],
+      "startAt": {
+        "values": [
+          {
+            "integerValue": "400"
+          },
+          {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+          }
+        ],
+        "before": false
+      }
+    }
+  },
+  {
+    "name": "a document cursor orders by the inequalities",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "pop",
+        ">",
+        {
+          "integerValue": "1"
+        }
+      ],
+      [
+        "where",
+        "name",
+        "!=",
+        {
+          "stringValue": "x"
+        }
+      ],
+      [
+        "endAtDocument",
+        {
+          "path": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            },
+            "name": {
+              "stringValue": "Los Angeles"
+            }
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "where": {
+        "compositeFilter": {
+          "op": "AND",
+          "filters": [
+            {
+              "fieldFilter": {
+                "field": {
+                  "fieldPath": "pop"
+                },
+                "op": "GREATER_THAN",
+                "value": {
+                  "integerValue": "1"
+                }
+              }
+            },
+            {
+              "fieldFilter": {
+                "field": {
+                  "fieldPath": "name"
+                },
+                "op": "NOT_EQUAL",
+                "value": {
+                  "stringValue": "x"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "name"
+          },
+          "direction": "ASCENDING"
+        },
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "ASCENDING"
+        },
+        {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "endAt": {
+        "values": [
+          {
+            "stringValue": "Los Angeles"
+          },
+          {
+            "integerValue": "400"
+          },
+          {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+          }
+        ],
+        "before": false
+      }
+    }
+  },
+  {
+    "name": "two document cursors",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "startAtDocument",
+        {
+          "path": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            },
+            "name": {
+              "stringValue": "Los Angeles"
+            }
+          }
+        }
+      ],
+      [
+        "endBeforeDocument",
+        {
+          "path": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            },
+            "name": {
+              "stringValue": "Los Angeles"
+            }
+          }
+        }
+      ]
+    ],
+    "query": {
+      "from": [
+        {
+          "collectionId": "cities"
+        }
+      ],
+      "orderBy": [
+        {
+          "field": {
+            "fieldPath": "pop"
+          },
+          "direction": "ASCENDING"
+        },
+        {
+          "field": {
+            "fieldPath": "__name__"
+          },
+          "direction": "ASCENDING"
+        }
+      ],
+      "startAt": {
+        "values": [
+          {
+            "integerValue": "400"
+          },
+          {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+          }
+        ],
+        "before": true
+      },
+      "endAt": {
+        "values": [
+          {
+            "integerValue": "400"
+          },
+          {
+            "referenceValue": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+          }
+        ],
+        "before": true
+      }
+    }
+  },
+  {
+    "name": "a document cursor without the field",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "area",
+        "asc"
+      ],
+      [
+        "startAtDocument",
+        {
+          "path": "cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "400"
+            },
+            "name": {
+              "stringValue": "Los Angeles"
+            }
+          }
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "an in that is no list",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "in",
+        {
+          "integerValue": "1"
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "an empty in",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "in",
+        {
+          "arrayValue": {
+            "values": []
+          }
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "two not-equals",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "!=",
+        {
+          "integerValue": "1"
+        }
+      ],
+      [
+        "where",
+        "b",
+        "!=",
+        {
+          "integerValue": "2"
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "in with not-in",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "in",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "integerValue": "1"
+              }
+            ]
+          }
+        }
+      ],
+      [
+        "where",
+        "b",
+        "not-in",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "integerValue": "2"
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "array-contains-any with not-in",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "a",
+        "not-in",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "integerValue": "1"
+              }
+            ]
+          }
+        }
+      ],
+      [
+        "where",
+        "b",
+        "array-contains-any",
+        {
+          "arrayValue": {
+            "values": [
+              {
+                "integerValue": "2"
+              }
+            ]
+          }
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a conflict inside one or",
+    "collection": "cities",
+    "steps": [
+      [
+        "or",
+        [
+          [
+            "where",
+            "a",
+            "!=",
+            {
+              "integerValue": "1"
+            }
+          ],
+          [
+            "where",
+            "a",
+            "not-in",
+            {
+              "arrayValue": {
+                "values": [
+                  {
+                    "integerValue": "2"
+                  }
+                ]
+              }
+            }
+          ]
+        ]
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a limit of none",
+    "collection": "cities",
+    "steps": [
+      [
+        "limit",
+        0
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "limitToLast without an order",
+    "collection": "cities",
+    "steps": [
+      [
+        "limitToLast",
+        2
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a cursor with too many values",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "startAt",
+        [
+          {
+            "integerValue": "1"
+          },
+          {
+            "integerValue": "2"
+          }
+        ]
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a cursor with no value",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "startAt",
+        []
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "an order after a cursor",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "pop",
+        "asc"
+      ],
+      [
+        "startAt",
+        [
+          {
+            "integerValue": "1"
+          }
+        ]
+      ],
+      [
+        "orderBy",
+        "name",
+        "asc"
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "an empty field",
+    "collection": "cities",
+    "steps": [
+      [
+        "orderBy",
+        "",
+        "asc"
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a document id with a slash",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "__name__",
+        "==",
+        {
+          "stringValue": "a/b"
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a document id that is a number",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "__name__",
+        "==",
+        {
+          "integerValue": "1"
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "array-contains on the document id",
+    "collection": "cities",
+    "steps": [
+      [
+        "where",
+        "__name__",
+        "array-contains",
+        {
+          "stringValue": "a"
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a path to a collection in a group",
+    "group": "landmarks",
+    "steps": [
+      [
+        "where",
+        "__name__",
+        "==",
+        {
+          "stringValue": "cities/SF/landmarks"
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  }
+]

@@ -1,0 +1,740 @@
+[
+  {
+    "path": "cities/LA",
+    "name": "set",
+    "op": "set",
+    "data": {
+      "pop": {
+        "integerValue": "1"
+      },
+      "at": {
+        "timestampValue": "2026-01-02T03:04:05.000000Z"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "pop": {
+              "integerValue": "1"
+            },
+            "at": {
+              "timestampValue": "2026-01-02T03:04:05.000000Z"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "set nothing",
+    "op": "set",
+    "data": {},
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {}
+        }
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "set with transforms",
+    "op": "set",
+    "data": {
+      "a": {
+        "sentinel": "serverTimestamp"
+      },
+      "b": {
+        "sentinel": "increment",
+        "operand": {
+          "integerValue": "2"
+        }
+      },
+      "c": {
+        "mapValue": {
+          "fields": {
+            "d": {
+              "sentinel": "arrayUnion",
+              "elements": [
+                {
+                  "integerValue": "1"
+                },
+                {
+                  "mapValue": {
+                    "fields": {
+                      "x": {
+                        "stringValue": "y"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "e": {
+              "sentinel": "arrayRemove",
+              "elements": [
+                {
+                  "stringValue": "z"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "f": {
+        "sentinel": "maximum",
+        "operand": {
+          "doubleValue": 1.5
+        }
+      },
+      "g": {
+        "sentinel": "minimum",
+        "operand": {
+          "integerValue": "3"
+        }
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "c": {
+              "mapValue": {
+                "fields": {}
+              }
+            }
+          }
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "a",
+            "setToServerValue": "REQUEST_TIME"
+          },
+          {
+            "fieldPath": "b",
+            "increment": {
+              "integerValue": "2"
+            }
+          },
+          {
+            "fieldPath": "c.d",
+            "appendMissingElements": {
+              "values": [
+                {
+                  "integerValue": "1"
+                },
+                {
+                  "mapValue": {
+                    "fields": {
+                      "x": {
+                        "stringValue": "y"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "fieldPath": "c.e",
+            "removeAllFromArray": {
+              "values": [
+                {
+                  "stringValue": "z"
+                }
+              ]
+            }
+          },
+          {
+            "fieldPath": "f",
+            "maximum": {
+              "doubleValue": 1.5
+            }
+          },
+          {
+            "fieldPath": "g",
+            "minimum": {
+              "integerValue": "3"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "merge masks the leaves",
+    "op": "set",
+    "options": {
+      "merge": true
+    },
+    "data": {
+      "a-b": {
+        "mapValue": {
+          "fields": {
+            "c": {
+              "integerValue": "1"
+            },
+            "d.e": {
+              "stringValue": "x"
+            }
+          }
+        }
+      },
+      "list": {
+        "arrayValue": {
+          "values": [
+            {
+              "integerValue": "1"
+            }
+          ]
+        }
+      },
+      "none": {
+        "mapValue": {
+          "fields": {}
+        }
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a-b": {
+              "mapValue": {
+                "fields": {
+                  "c": {
+                    "integerValue": "1"
+                  },
+                  "d.e": {
+                    "stringValue": "x"
+                  }
+                }
+              }
+            },
+            "list": {
+              "arrayValue": {
+                "values": [
+                  {
+                    "integerValue": "1"
+                  }
+                ]
+              }
+            },
+            "none": {
+              "mapValue": {
+                "fields": {}
+              }
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "`a-b`.c",
+            "`a-b`.`d.e`",
+            "list",
+            "none"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "merge nothing",
+    "op": "set",
+    "options": {
+      "merge": true
+    },
+    "data": {},
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {}
+        },
+        "updateMask": {
+          "fieldPaths": []
+        }
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "merge with a delete and a transform",
+    "op": "set",
+    "options": {
+      "merge": true
+    },
+    "data": {
+      "gone": {
+        "sentinel": "deleteField"
+      },
+      "in": {
+        "mapValue": {
+          "fields": {
+            "gone": {
+              "sentinel": "deleteField"
+            }
+          }
+        }
+      },
+      "n": {
+        "sentinel": "serverTimestamp"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "in": {
+              "mapValue": {
+                "fields": {}
+              }
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "gone",
+            "in.gone"
+          ]
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "n",
+            "setToServerValue": "REQUEST_TIME"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "mergeFields",
+    "op": "set",
+    "options": {
+      "mergeFields": [
+        "a",
+        "b.c",
+        [
+          "d.e"
+        ]
+      ]
+    },
+    "data": {
+      "a": {
+        "integerValue": "1"
+      },
+      "b": {
+        "mapValue": {
+          "fields": {
+            "c": {
+              "integerValue": "2"
+            },
+            "x": {
+              "integerValue": "3"
+            }
+          }
+        }
+      },
+      "d.e": {
+        "sentinel": "serverTimestamp"
+      },
+      "out": {
+        "sentinel": "serverTimestamp"
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a": {
+              "integerValue": "1"
+            },
+            "b": {
+              "mapValue": {
+                "fields": {
+                  "c": {
+                    "integerValue": "2"
+                  },
+                  "x": {
+                    "integerValue": "3"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "a",
+            "b.c",
+            "`d.e`"
+          ]
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "`d.e`",
+            "setToServerValue": "REQUEST_TIME"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "mergeFields names a field that is missing",
+    "op": "set",
+    "options": {
+      "mergeFields": [
+        "b"
+      ]
+    },
+    "data": {
+      "a": {
+        "integerValue": "1"
+      }
+    },
+    "code": "core/invalid-argument"
+  },
+  {
+    "path": "cities/LA",
+    "name": "update",
+    "op": "update",
+    "data": {
+      "a.b": {
+        "integerValue": "1"
+      },
+      "a.c": {
+        "integerValue": "2"
+      },
+      "x": {
+        "mapValue": {
+          "fields": {
+            "y": {
+              "stringValue": "z"
+            }
+          }
+        }
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a": {
+              "mapValue": {
+                "fields": {
+                  "b": {
+                    "integerValue": "1"
+                  },
+                  "c": {
+                    "integerValue": "2"
+                  }
+                }
+              }
+            },
+            "x": {
+              "mapValue": {
+                "fields": {
+                  "y": {
+                    "stringValue": "z"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "a.b",
+            "a.c",
+            "x"
+          ]
+        },
+        "currentDocument": {
+          "exists": true
+        }
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "update by field paths",
+    "op": "update",
+    "pairs": [
+      [
+        [
+          "a.b"
+        ],
+        {
+          "integerValue": "1"
+        }
+      ],
+      [
+        "c.d",
+        {
+          "sentinel": "deleteField"
+        }
+      ],
+      [
+        [
+          "my key",
+          "x"
+        ],
+        {
+          "sentinel": "serverTimestamp"
+        }
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a.b": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "`a.b`",
+            "c.d"
+          ]
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "`my key`.x",
+            "setToServerValue": "REQUEST_TIME"
+          }
+        ],
+        "currentDocument": {
+          "exists": true
+        }
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "update a map with a transform inside",
+    "op": "update",
+    "data": {
+      "a": {
+        "mapValue": {
+          "fields": {
+            "b": {
+              "sentinel": "serverTimestamp"
+            },
+            "c": {
+              "integerValue": "1"
+            }
+          }
+        }
+      }
+    },
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/cities/LA",
+          "fields": {
+            "a": {
+              "mapValue": {
+                "fields": {
+                  "c": {
+                    "integerValue": "1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "a"
+          ]
+        },
+        "updateTransforms": [
+          {
+            "fieldPath": "a.b",
+            "setToServerValue": "REQUEST_TIME"
+          }
+        ],
+        "currentDocument": {
+          "exists": true
+        }
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "delete",
+    "op": "delete",
+    "writes": [
+      {
+        "delete": "projects/demo-nsh/databases/(default)/documents/cities/LA"
+      }
+    ]
+  },
+  {
+    "path": "cities/LA",
+    "name": "deleteField in a set",
+    "op": "set",
+    "data": {
+      "a": {
+        "sentinel": "deleteField"
+      }
+    },
+    "code": "core/invalid-argument"
+  },
+  {
+    "path": "cities/LA",
+    "name": "deleteField inside an update",
+    "op": "update",
+    "data": {
+      "a": {
+        "mapValue": {
+          "fields": {
+            "b": {
+              "sentinel": "deleteField"
+            }
+          }
+        }
+      }
+    },
+    "code": "core/invalid-argument"
+  },
+  {
+    "path": "cities/LA",
+    "name": "a transform in an array",
+    "op": "set",
+    "data": {
+      "a": {
+        "arrayValue": {
+          "values": [
+            {
+              "sentinel": "serverTimestamp"
+            }
+          ]
+        }
+      }
+    },
+    "code": "core/invalid-argument"
+  },
+  {
+    "path": "cities/LA",
+    "name": "a transform in a transform",
+    "op": "set",
+    "data": {
+      "a": {
+        "sentinel": "arrayUnion",
+        "elements": [
+          {
+            "sentinel": "serverTimestamp"
+          }
+        ]
+      }
+    },
+    "code": "core/invalid-argument"
+  },
+  {
+    "path": "cities/LA",
+    "name": "an array in an array",
+    "op": "set",
+    "data": {
+      "a": {
+        "arrayValue": {
+          "values": [
+            {
+              "arrayValue": {
+                "values": [
+                  {
+                    "integerValue": "1"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "code": "firestore/invalid-data"
+  },
+  {
+    "path": "cities/LA",
+    "name": "an array in an arrayUnion",
+    "op": "set",
+    "data": {
+      "a": {
+        "sentinel": "arrayUnion",
+        "elements": [
+          {
+            "arrayValue": {
+              "values": [
+                {
+                  "integerValue": "1"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "code": "firestore/invalid-data"
+  },
+  {
+    "path": "cities/LA",
+    "name": "a reserved field",
+    "op": "set",
+    "data": {
+      "__x__": {
+        "integerValue": "1"
+      }
+    },
+    "code": "firestore/invalid-data"
+  },
+  {
+    "path": "cities/LA",
+    "name": "an empty field",
+    "op": "set",
+    "data": {
+      "": {
+        "integerValue": "1"
+      }
+    },
+    "code": "firestore/invalid-data"
+  },
+  {
+    "path": "cities/LA",
+    "name": "a reserved field in an update",
+    "op": "update",
+    "data": {
+      "a.__x__": {
+        "integerValue": "1"
+      }
+    },
+    "code": "firestore/invalid-data"
+  },
+  {
+    "path": "cities/LA",
+    "name": "a bad path in an update",
+    "op": "update",
+    "data": {
+      "a..b": {
+        "integerValue": "1"
+      }
+    },
+    "code": "core/invalid-argument"
+  }
+]

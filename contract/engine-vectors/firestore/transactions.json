@@ -1,0 +1,369 @@
+[
+  {
+    "name": "a write without a read",
+    "reads": [],
+    "ops": [
+      [
+        "set",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "1"
+          }
+        }
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/a",
+          "fields": {
+            "n": {
+              "integerValue": "1"
+            }
+          }
+        }
+      }
+    ]
+  },
+  {
+    "name": "a set of a document that was read",
+    "reads": [
+      [
+        "c/a",
+        "2026-01-01T00:00:00.000001Z"
+      ]
+    ],
+    "ops": [
+      [
+        "set",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "1"
+          }
+        }
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/a",
+          "fields": {
+            "n": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "currentDocument": {
+          "updateTime": "2026-01-01T00:00:00.000001Z"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a set of a document that was missing",
+    "reads": [
+      [
+        "c/a",
+        null
+      ]
+    ],
+    "ops": [
+      [
+        "set",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "1"
+          }
+        }
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/a",
+          "fields": {
+            "n": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "currentDocument": {
+          "exists": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "an update of a document that was read",
+    "reads": [
+      [
+        "c/a",
+        "2026-01-01T00:00:00.000001Z"
+      ]
+    ],
+    "ops": [
+      [
+        "update",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "1"
+          }
+        }
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/a",
+          "fields": {
+            "n": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "n"
+          ]
+        },
+        "currentDocument": {
+          "updateTime": "2026-01-01T00:00:00.000001Z"
+        }
+      }
+    ]
+  },
+  {
+    "name": "an update without a read",
+    "reads": [],
+    "ops": [
+      [
+        "update",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "1"
+          }
+        }
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/a",
+          "fields": {
+            "n": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "n"
+          ]
+        },
+        "currentDocument": {
+          "exists": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "an update of a document that was missing",
+    "reads": [
+      [
+        "c/a",
+        null
+      ]
+    ],
+    "ops": [
+      [
+        "update",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "1"
+          }
+        }
+      ]
+    ],
+    "code": "core/invalid-argument"
+  },
+  {
+    "name": "a second write has no precondition of the read",
+    "reads": [
+      [
+        "c/a",
+        null
+      ]
+    ],
+    "ops": [
+      [
+        "set",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "1"
+          }
+        }
+      ],
+      [
+        "update",
+        "c/a",
+        {
+          "n": {
+            "integerValue": "2"
+          }
+        }
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/a",
+          "fields": {
+            "n": {
+              "integerValue": "1"
+            }
+          }
+        },
+        "currentDocument": {
+          "exists": false
+        }
+      },
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/a",
+          "fields": {
+            "n": {
+              "integerValue": "2"
+            }
+          }
+        },
+        "updateMask": {
+          "fieldPaths": [
+            "n"
+          ]
+        },
+        "currentDocument": {
+          "exists": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "a delete",
+    "reads": [
+      [
+        "c/a",
+        "2026-01-01T00:00:00.000001Z"
+      ]
+    ],
+    "ops": [
+      [
+        "delete",
+        "c/a"
+      ],
+      [
+        "delete",
+        "c/b"
+      ]
+    ],
+    "writes": [
+      {
+        "delete": "projects/demo-nsh/databases/(default)/documents/c/a",
+        "currentDocument": {
+          "updateTime": "2026-01-01T00:00:00.000001Z"
+        }
+      },
+      {
+        "delete": "projects/demo-nsh/databases/(default)/documents/c/b"
+      }
+    ]
+  },
+  {
+    "name": "a read that is not written is verified",
+    "reads": [
+      [
+        "c/a",
+        "2026-01-01T00:00:00.000001Z"
+      ],
+      [
+        "c/b",
+        null
+      ]
+    ],
+    "ops": [
+      [
+        "set",
+        "c/c",
+        {}
+      ]
+    ],
+    "writes": [
+      {
+        "update": {
+          "name": "projects/demo-nsh/databases/(default)/documents/c/c",
+          "fields": {}
+        }
+      },
+      {
+        "verify": "projects/demo-nsh/databases/(default)/documents/c/a",
+        "currentDocument": {
+          "updateTime": "2026-01-01T00:00:00.000001Z"
+        }
+      },
+      {
+        "verify": "projects/demo-nsh/databases/(default)/documents/c/b",
+        "currentDocument": {
+          "exists": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "the same read twice",
+    "reads": [
+      [
+        "c/a",
+        "2026-01-01T00:00:00.000001Z"
+      ],
+      [
+        "c/a",
+        "2026-01-01T00:00:00.000001Z"
+      ]
+    ],
+    "ops": [
+      [
+        "delete",
+        "c/a"
+      ]
+    ],
+    "writes": [
+      {
+        "delete": "projects/demo-nsh/databases/(default)/documents/c/a",
+        "currentDocument": {
+          "updateTime": "2026-01-01T00:00:00.000001Z"
+        }
+      }
+    ]
+  },
+  {
+    "name": "a document that changed between two reads",
+    "reads": [
+      [
+        "c/a",
+        "2026-01-01T00:00:00.000001Z"
+      ],
+      [
+        "c/a",
+        null
+      ]
+    ],
+    "ops": [],
+    "code": "firestore/aborted"
+  }
+]
