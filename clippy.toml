@@ -1,0 +1,5 @@
+disallowed-methods = [
+  { path = "std::time::SystemTime::now", reason = "panics on wasm; use nsh_core::time::unix_ms" },
+  { path = "std::time::Instant::now", reason = "panics on wasm; use nsh_core::time::now" },
+  { path = "std::thread::spawn", reason = "panics on wasm; use the engine's tasks" },
+]

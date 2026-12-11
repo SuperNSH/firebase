@@ -1,0 +1,6 @@
+PnvErrorCode
+enableTestSession
+exchangeCredentialResponseForPhoneNumber
+getDigitalCredentialPayload
+getVerificationSupportInfo
+getVerifiedPhoneNumber

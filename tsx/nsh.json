@@ -17,6 +17,12 @@
     "nsh-firebase/crashlytics": "crashlytics/index.ts",
     "nsh-firebase/installations": "installations/index.ts",
     "nsh-firebase/app-check": "app-check/index.ts",
-    "nsh-firebase/functions": "functions/index.ts"
+    "nsh-firebase/functions": "functions/index.ts",
+    "nsh-firebase/ai": "ai/index.ts",
+    "nsh-firebase/vertexai": "vertexai/index.ts",
+    "nsh-firebase/data-connect": "data-connect/index.ts",
+    "nsh-firebase/in-app-messaging": "in-app-messaging/index.ts",
+    "nsh-firebase/app-distribution": "app-distribution/index.ts",
+    "nsh-firebase/phone-number-verification": "phone-number-verification/index.ts"
   }
 }

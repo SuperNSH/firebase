@@ -13,6 +13,8 @@ app=$(mktemp -d)
 trap 'rm -rf "$app"' EXIT
 cd "$app"
 echo '{ "name": "consumer", "id": "dev.supernsh.consumer", "entry": "App.tsx" }' > nsh.json
+entries=()
+while read -r entry; do entries+=("$entry"); done < <(jq -r '.exports | keys[]' "$ROOT/tsx/nsh.json")
 cat > App.tsx <<'TSX'
 import { mount, Text } from "nsh";
 import { demoOptions, initializeApp } from "nsh-firebase";
@@ -52,11 +54,19 @@ const label = [
 
 mount(() => <Text>{label}</Text>);
 TSX
+{
+  for i in "${!entries[@]}"; do echo "import * as entry$i from \"${entries[$i]}\";"; done
+  printf 'console.log('
+  for i in "${!entries[@]}"; do printf 'typeof entry%s, ' "$i"; done
+  echo ');'
+} >> App.tsx
 nsh init .
 nsh add --path "$ROOT/tsx"
 nsh check
 grep -q 'export \* from ".*/tsx/index"' .nsh/types/nsh-firebase.d.ts
-grep -q 'export \* from ".*/tsx/core/index"' .nsh/types/nsh-firebase/core.d.ts
+while IFS=$'\t' read -r entry module; do
+  [ "$entry" = nsh-firebase ] || grep -q "export \* from \".*/tsx/${module%.ts}\"" ".nsh/types/$entry.d.ts"
+done < <(jq -r '.exports | to_entries[] | [.key, .value] | @tsv' "$ROOT/tsx/nsh.json")
 nsh build
 sed -i.bak 's/FirebaseStorage/FirebaseStoragee/g' App.tsx
 if nsh check > check.log 2>&1; then echo "nsh check accepted a misspelled import" >&2; exit 1; fi

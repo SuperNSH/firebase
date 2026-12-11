@@ -1,0 +1,30 @@
+[package]
+name = "smoke"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+log = "0.4"
+nsh-core = "0.9.0"
+serde_json = "1"
+nsh-firebase-core = { path = "../../../crates/nsh-firebase-core" }
+nsh-firebase-ai = { path = "../../../crates/nsh-firebase-ai" }
+nsh-firebase-analytics = { path = "../../../crates/nsh-firebase-analytics" }
+nsh-firebase-app-check = { path = "../../../crates/nsh-firebase-app-check" }
+nsh-firebase-app-distribution = { path = "../../../crates/nsh-firebase-app-distribution" }
+nsh-firebase-auth = { path = "../../../crates/nsh-firebase-auth" }
+nsh-firebase-crashlytics = { path = "../../../crates/nsh-firebase-crashlytics" }
+nsh-firebase-data-connect = { path = "../../../crates/nsh-firebase-data-connect" }
+nsh-firebase-database = { path = "../../../crates/nsh-firebase-database" }
+nsh-firebase-firestore = { path = "../../../crates/nsh-firebase-firestore" }
+nsh-firebase-functions = { path = "../../../crates/nsh-firebase-functions" }
+nsh-firebase-in-app-messaging = { path = "../../../crates/nsh-firebase-in-app-messaging" }
+nsh-firebase-installations = { path = "../../../crates/nsh-firebase-installations" }
+nsh-firebase-messaging = { path = "../../../crates/nsh-firebase-messaging" }
+nsh-firebase-perf = { path = "../../../crates/nsh-firebase-perf" }
+nsh-firebase-phone-number-verification = { path = "../../../crates/nsh-firebase-phone-number-verification" }
+nsh-firebase-remote-config = { path = "../../../crates/nsh-firebase-remote-config" }
+nsh-firebase-storage = { path = "../../../crates/nsh-firebase-storage" }

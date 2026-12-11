@@ -1,0 +1,39 @@
+{
+  "name": "Smoke",
+  "id": "dev.nsh.firebase.smoke",
+  "version": "0.1.0",
+  "build": 1,
+  "entry": "App.tsx",
+  "capabilities": {
+    "network": {
+      "hosts": [
+        "127.0.0.1"
+      ]
+    },
+    "host": [
+      "firebase.*"
+    ]
+  },
+  "android": {
+    "usesCleartextTraffic": true
+  },
+  "ios": {
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      }
+    }
+  },
+  "macos": {
+    "infoPlist": {
+      "NSAppTransportSecurity": {
+        "NSAllowsLocalNetworking": true
+      }
+    }
+  },
+  "dependencies": {
+    "nsh-firebase": {
+      "path": "../../../../tsx"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+SDK_VERSION
+deleteInstallations
+getId
+getInstallations
+getToken
+onIdChange

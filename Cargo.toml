@@ -14,8 +14,14 @@ members = [
     "crates/nsh-firebase-app-check",
     "crates/nsh-firebase-functions",
     "crates/nsh-firebase-native",
+    "crates/nsh-firebase-ai",
+    "crates/nsh-firebase-app-distribution",
+    "crates/nsh-firebase-data-connect",
+    "crates/nsh-firebase-in-app-messaging",
+    "crates/nsh-firebase-phone-number-verification",
+    "crates/nsh-firebase-cli",
 ]
-exclude = ["examples"]
+exclude = ["examples", "scripts"]
 resolver = "3"
 
 [workspace.package]
@@ -43,6 +49,11 @@ nsh-firebase-crashlytics = { path = "crates/nsh-firebase-crashlytics", version =
 nsh-firebase-installations = { path = "crates/nsh-firebase-installations", version = "0.2.0" }
 nsh-firebase-app-check = { path = "crates/nsh-firebase-app-check", version = "0.2.0" }
 nsh-firebase-functions = { path = "crates/nsh-firebase-functions", version = "0.2.0" }
+nsh-firebase-ai = { path = "crates/nsh-firebase-ai" }
+nsh-firebase-app-distribution = { path = "crates/nsh-firebase-app-distribution" }
+nsh-firebase-data-connect = { path = "crates/nsh-firebase-data-connect" }
+nsh-firebase-in-app-messaging = { path = "crates/nsh-firebase-in-app-messaging" }
+nsh-firebase-phone-number-verification = { path = "crates/nsh-firebase-phone-number-verification" }
 
 [profile.release]
 lto = "thin"

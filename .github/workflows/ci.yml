@@ -38,6 +38,8 @@ jobs:
       - run: cargo fmt --all -- --check
       - working-directory: examples/rust-app
         run: cargo fmt --check
+      - working-directory: scripts/smoke/rust
+        run: cargo fmt --check
 
   rust:
     name: rust (${{ matrix.os }})
@@ -64,12 +66,12 @@ jobs:
       - name: Install Linux packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::disallowed_methods
       - run: cargo test --workspace --no-fail-fast
       - name: The Rust example, checked and tested
         working-directory: examples/rust-app
         run: |
-          cargo clippy --all-targets -- -D warnings
+          cargo clippy --all-targets -- -D warnings -A clippy::disallowed_methods
           cargo test
 
   package:
@@ -90,6 +92,8 @@ jobs:
           pr-comment: false
       - name: Install Linux packages
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      - run: scripts/check-publish-list.sh
+      - run: scripts/check-desktop-deps.sh
       - run: scripts/publish-crates.sh verify
       - name: Install NSH
         run: |
@@ -132,10 +136,13 @@ jobs:
           echo "CC_aarch64_linux_android=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
           echo "AR_aarch64_linux_android=$bin/llvm-ar" >> "$GITHUB_ENV"
           echo "CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$bin/aarch64-linux-android24-clang" >> "$GITHUB_ENV"
-          # bindgen in quickjs-jit-sys otherwise parses the host's libc headers.
+          # why: without a sysroot, quickjs-jit-sys's bindgen parses the host's libc headers.
           sysroot="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
           echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android24 --sysroot=$sysroot" >> "$GITHUB_ENV"
-      - run: cargo clippy --workspace --lib --target ${{ matrix.target }} -- -D warnings
+      - run: cargo clippy --workspace --lib --target ${{ matrix.target }} -- -D warnings -A clippy::disallowed_methods
+      - name: No new call that panics on wasm
+        if: matrix.target == 'wasm32-unknown-unknown'
+        run: scripts/check-clippy-portable.sh
 
   typescript:
     runs-on: ubuntu-latest
@@ -178,6 +185,32 @@ jobs:
       - name: Check the demo
         working-directory: examples/demo
         run: nsh check
+
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun test scripts
+      - run: bun scripts/check-contract.ts
+
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - run: bun scripts/check-parity.ts
+
+  launch:
+    uses: ./.github/workflows/launch.yml
+    with:
+      all-targets: ${{ github.event_name != 'pull_request' }}
 
   demo:
     name: demo (${{ matrix.name }})
@@ -267,7 +300,7 @@ jobs:
 
   publish:
     name: publish the latest build
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, contract, parity, launch, emulator, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -295,7 +328,7 @@ jobs:
 
   pages:
     name: deploy the web demo to Pages
-    needs: [format, rust, package, cross-check, typescript, demo]
+    needs: [format, rust, package, cross-check, typescript, contract, parity, launch, emulator, demo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -315,7 +348,7 @@ jobs:
           path: dist
       - name: Unpack the web build
         run: |
-          # NSH packages the web build inside a directory named after the app; the site root is its contents.
+          # why: nsh package puts the web build in a directory named after the app, so the site root is inside it.
           mkdir -p "$RUNNER_TEMP/site"
           tar -xzf dist/firebase-demo-web.tar.gz -C "$RUNNER_TEMP/site" --strip-components=1
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d
@@ -434,8 +467,6 @@ jobs:
         run: |
           rm -rf /tmp/nsh-firebase-clean
           git clone -q --no-hardlinks "$GITHUB_WORKSPACE" /tmp/nsh-firebase-clean
-          # Siblings beside the clean clone at the pinned commits (see
-          # .github/actions/setup-siblings).
           git clone -q https://github.com/SuperNSH/nsh-query.git /tmp/nsh-query
           git clone -q https://github.com/SuperNSH/nsh-form.git /tmp/nsh-form
           git -C /tmp/nsh-query checkout -q 6afe01fccbb15ddd76a5523e338ea4b0582c435c

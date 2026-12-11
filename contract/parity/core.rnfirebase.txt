@@ -1,0 +1,17 @@
+FilePath
+SDK_VERSION
+deleteApp
+getApp
+getApps
+getUtils
+initializeApp
+jsonGetAll
+metaGetAll
+onLog
+preferencesClearAll
+preferencesGetAll
+preferencesSetBool
+preferencesSetString
+registerVersion
+setLogLevel
+setReactNativeAsyncStorage

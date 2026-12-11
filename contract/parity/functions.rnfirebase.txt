@@ -1,0 +1,8 @@
+FunctionsError
+HttpsError
+HttpsErrorCode
+SDK_VERSION
+connectFunctionsEmulator
+getFunctions
+httpsCallable
+httpsCallableFromUrl
