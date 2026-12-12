@@ -42,6 +42,64 @@ const app = initializeApp(options);
 
 Leave out `nsh-firebase-native` if the app uses only the pure products. Then run `nsh-firebase setup` in the app's directory to write the Firebase options and fetch the native libraries. [docs/setup.md](docs/setup.md) covers the features, the command and the network grant each product needs; [docs/setup-ios.md](docs/setup-ios.md) covers building the Apple archives from source, [docs/setup-android.md](docs/setup-android.md) the Android library, and [docs/web.md](docs/web.md) the page host.
 
+## Native SDK versions and optional products
+
+Every native SDK version is pinned in one place per platform:
+
+| Platform / layer | Upstream SDK | Version | Where it is pinned |
+|---|---|---|---|
+| iOS 15+ and macOS 14+ | `firebase-ios-sdk` (SwiftPM) | `13.1.1` (archive `13.1.1-6739d6885dc1`) | `native/ios/NshFirebase/Package.swift`, `crates/nsh-firebase-native/apple.version` |
+| Android (minSdk 26, compileSdk 35) | `com.google.firebase:firebase-bom` | `35.1.0` | `native/android/bridge/build.gradle`, `crates/nsh-firebase-cli/src/features.rs` |
+| Web page host | `firebase-js-sdk` | `13.5.0` | `web/nsh-firebase-host.js` |
+| Android Maven vendoring | `nsh-native-deps` (`maven` feature) | `0.2` | `crates/nsh-firebase-cli/Cargo.toml` |
+| Native platform helpers | `nsh-extra` (`push`), `nsh-oauth2`, `nsh-secure-storage` | `0.9.0`, `0.3`, `0.2` | `crates/nsh-firebase-native/Cargo.toml` |
+
+`nsh-firebase-native` enables `analytics`, `app-check`, `crashlytics`, `messaging` and `remote-config` by default (`installations` and `play-services-base:18.10.1` are always included). All other native products are optional features so apps only link and vendor what they use:
+
+| Feature | Default | Platforms | Android Maven artifacts vendored via `nsh-native-deps` |
+|---|---|---|---|
+| *(always)* | yes | iOS, Android, macOS | `com.google.firebase:firebase-installations:20.0.0`, `com.google.android.gms:play-services-base:18.10.1` |
+| `analytics` | yes | iOS, Android, macOS | `com.google.firebase:firebase-analytics:24.0.0` |
+| `app-check` | yes | iOS, Android, macOS | `firebase-appcheck:20.0.0`, `-debug:20.0.0`, `-playintegrity:20.0.0`, `-recaptcha:20.0.0` |
+| `crashlytics` | yes | iOS, Android, macOS | `firebase-crashlytics:21.0.1`, `firebase-crashlytics-ndk:21.0.1` |
+| `messaging` | yes | iOS, Android, macOS | `com.google.firebase:firebase-messaging:26.0.1` |
+| `remote-config` | yes | iOS, Android | `com.google.firebase:firebase-config:24.0.1` |
+| `perf` | no | iOS, Android | `com.google.firebase:firebase-perf:23.0.1` |
+| `in-app-messaging` | no | iOS, Android | `com.google.firebase:firebase-inappmessaging:23.0.0` |
+| `app-distribution` | no | iOS | *(iOS only: `FirebaseAppDistribution-Beta`)* |
+| `phone-number-verification` | no | Android | `com.google.firebase:firebase-pnv:17.0.0` |
+| `phone-auth` | no | iOS, Android | `com.google.firebase:firebase-auth:25.0.0` |
+| `auth-ui` | no | iOS, Android | `androidx.credentials:credentials:1.5.0`, `-play-services-auth:1.5.0`, `play-services-games-v2:22.1.0`, `googleid:1.1.1` |
+| `auth-session` | no | iOS, Android, macOS, Linux, Windows | *(Rust `nsh-oauth2`)* |
+| `secure-store` | no | iOS, Android, macOS, Linux, Windows | *(Rust `nsh-secure-storage`)* |
+
+Enable optional features on `nsh-firebase-native` in `nsh.json` (TSX) or `Cargo.toml` (Rust), or turn off defaults to keep only what you need:
+
+```json
+{
+  "dependencies": {
+    "nsh-firebase-native": {
+      "path": "../nsh-firebase/crates/nsh-firebase-native",
+      "defaultFeatures": false,
+      "features": ["analytics", "crashlytics", "perf", "phone-auth", "auth-ui"]
+    }
+  }
+}
+```
+
+```toml
+[dependencies]
+nsh-firebase-native = { path = "../nsh-firebase/crates/nsh-firebase-native", default-features = false, features = ["analytics", "crashlytics", "perf"] }
+```
+
+On Android, `nsh-firebase setup` uses `nsh-native-deps` (`maven`) to resolve, verify and vendor only the AARs and JARs for your enabled features into `android/maven/` (preserving any non-Firebase coordinates already in `android/maven/maven.json`). By default it queries Google Maven and Maven Central; pass `--repository <url>` (repeatable) to use custom or mirror Maven repositories, and `--feature <name>` to include extra features:
+
+```sh
+nsh-firebase setup --feature perf --repository https://maven.example.com/releases
+```
+
+On macOS and iOS, `nsh-firebase setup --build-apple` builds the `firebase-ios-sdk` `13.1.1` archives from source, or set `NSH_FIREBASE_APPLE_DIR` to a prebuilt archive directory.
+
 The TSX imports are `nsh-firebase` and the subpaths `nsh-firebase/core`, `/auth`, `/firestore`, `/database`, `/storage`, `/functions`, `/data-connect`, `/ai`, `/vertexai`, `/installations`, `/remote-config`, `/app-check`, `/analytics`, `/perf`, `/monitor`, `/messaging`, `/crashlytics`, `/in-app-messaging`, `/app-distribution` and `/phone-number-verification`.
 
 Coming from 0.2.0: [docs/migration-0.2.md](docs/migration-0.2.md). From React Native Firebase: [docs/migration-rnfirebase.md](docs/migration-rnfirebase.md).

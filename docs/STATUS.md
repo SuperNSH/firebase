@@ -2,7 +2,7 @@
 
 What CI runs, the last runs that passed, and what nobody has seen working. Per-product detail is in [status/](status); which code answers where is in [parity.md](parity.md).
 
-Recorded 2026-12-12 for branch `fb/suite`. A claim here with no passing run is labelled unverified. The ledger for 0.1.0 and 0.2.0 is in `git show v0.2.0:docs/STATUS.md`.
+Recorded 2026-12-12 for `master`. A claim here with no passing run is labelled unverified. The ledger for 0.1.0 and 0.2.0 is in `git show v0.2.0:docs/STATUS.md`.
 
 ## What CI runs
 
@@ -18,15 +18,13 @@ Recorded 2026-12-12 for branch `fb/suite`. A claim here with no passing run is l
 
 | Workflow | Run | Commit | Note |
 |---|---|---|---|
-| Fast | [48864590510](https://github.com/SuperNSH/firebase/actions/runs/48864590510) | `04999db` | Every job passed, including the emulator suite with Firestore listeners, the demo's `nsh check` and `examples/rust-app` |
-| Native unit tests | [48848879712](https://github.com/SuperNSH/firebase/actions/runs/48848879712) | `ebf3a82` | Swift and Java |
-| native | [48748831922](https://github.com/SuperNSH/firebase/actions/runs/48748831922) | `42877e9` | iOS simulator, Android emulator, macOS, Linux, Windows and web launches |
-| CI | [48756295179](https://github.com/SuperNSH/firebase/actions/runs/48756295179) | `021b2a7` | Every job but the `master`-only demo release |
+| Fast | [48895845190](https://github.com/SuperNSH/firebase/actions/runs/48895845190) | `364a7fe` | Every job passed (7/7), including Firestore disk persistence/bundles/pipelines, emulator suite, contract/parity checks, demo `nsh check` and `examples/rust-app` |
+| Native unit tests | [48871557493](https://github.com/SuperNSH/firebase/actions/runs/48871557493) | `b7b4734` | Swift XCTest and Android JUnit |
+| native | [48895845085](https://github.com/SuperNSH/firebase/actions/runs/48895845085) | `364a7fe` | All 8 jobs passed: unit, iOS simulator (with/without archives, single-product and device link), Android emulator (151 vendored AARs + bare + device), macOS 14 native SDK, macOS stub, Linux, Windows and web |
+| CI | [48895846432](https://github.com/SuperNSH/firebase/actions/runs/48895846432) | `364a7fe` | All 22 jobs passed, including all 5 launch targets (with headless Chrome `web-host.sh`), Rust on Linux/macOS/Windows, embedding hosts, `demo-tests` and `clean-proof` |
 
 Not yet covered by a passing run:
 
-- Firestore disk persistence, bundles, named queries, index calls and pipelines (`e391416`, `90ee9e8`). Fast failed on `e391416`; the run for `90ee9e8` had not finished when this was written.
-- Everything that `native.yml` launches since `42877e9`: real push delivery wiring on iOS and Android, the native sign-in helpers (phone, Apple, Google, Game Center, Play Games, browser sessions, secure store), In-App Messaging custom display, App Distribution, Phone Number Verification, `storage.copyUri`, and the macOS slices with their entitlement checks. Their unit tests ran in the Fast and Native unit runs above; no packaged app has passed with them.
 - A macOS app with native products under a signing identity. CI has none.
 - `docs/setup-ios.md` followed from a fresh clone. CI builds the archives with `scripts/native/build-apple.sh` directly, not through `nsh-firebase setup --build-apple`.
 
