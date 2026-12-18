@@ -14,7 +14,7 @@ A product a platform cannot run fails with `core/unavailable`. Nothing is faked.
 
 ## Install
 
-Needs NSH 0.10.0 or later. This version is not published: seven of its crates have no crates.io release and the 0.2.0 crates lack most of it. Clone the repository and depend on it by path:
+Needs NSH 0.10.1 or later. This version is not published: seven of its crates have no crates.io release and the 0.2.0 crates lack most of it. Clone the repository and depend on it by path:
 
 ```sh
 git clone https://github.com/SuperNSH/firebase nsh-firebase
@@ -52,7 +52,7 @@ Every native SDK version is pinned in one place per platform:
 | Android (minSdk 26, compileSdk 35) | `com.google.firebase:firebase-bom` | `35.1.0` | `native/android/bridge/build.gradle`, `crates/nsh-firebase-cli/src/features.rs` |
 | Web page host | `firebase-js-sdk` | `13.5.0` | `web/nsh-firebase-host.js` |
 | Android Maven vendoring | `nsh-native-deps` (`maven` feature) | `0.2` | `crates/nsh-firebase-cli/Cargo.toml` |
-| Native platform helpers | `nsh-extra` (`push`), `nsh-oauth2`, `nsh-secure-storage` | `0.10.0`, `0.3`, `0.2` | `crates/nsh-firebase-native/Cargo.toml` |
+| Native platform helpers | `nsh-extra` (`push`), `nsh-oauth2`, `nsh-secure-storage` | `0.10.1`, `0.3`, `0.2` | `crates/nsh-firebase-native/Cargo.toml` |
 
 `nsh-firebase-native` enables `analytics`, `app-check`, `crashlytics`, `messaging` and `remote-config` by default (`installations` and `play-services-base:18.10.1` are always included). All other native products are optional features so apps only link and vendor what they use:
 

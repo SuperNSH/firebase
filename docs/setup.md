@@ -1,6 +1,6 @@
 # Setup
 
-How to add Firebase to a Native Shell app from a clone of this repository. Needs NSH 0.10.0 or later.
+How to add Firebase to a Native Shell app from a clone of this repository. Needs NSH 0.10.1 or later.
 
 Nothing from this version is on crates.io or in an nshm registry yet: the seven new crates (`nsh-firebase-ai`, `-data-connect`, `-in-app-messaging`, `-app-distribution`, `-phone-number-verification`, `-native`, `-cli`) have no published name, and the 0.2.0 crates on crates.io lack everything added since. Until a release, every install below is a local `path`. A Git dependency in `nsh.json` does not work: NSH installs the root of a Git repository, and the crates here live in subdirectories.
 
