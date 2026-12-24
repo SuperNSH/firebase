@@ -4,13 +4,15 @@ use nsh_firebase_core::{
     WireCall,
     wire_gen::{AuthOpenSession, AuthOpenSessionArgs},
 };
-use nsh_oauth2::{
-    AuthSessionError, AuthSessionOutcome, AuthSessionRequest, UNAVAILABLE, close_auth_session,
-    open_auth_session,
-};
 use serde_json::json;
 
-use crate::bridge::{NativeError, Reply, arguments};
+use crate::{
+    bridge::{NativeError, Reply, arguments},
+    oauth::{
+        AuthSessionError, AuthSessionOutcome, AuthSessionRequest, UNAVAILABLE, close_auth_session,
+        open_auth_session,
+    },
+};
 
 #[cfg(target_os = "android")]
 use android::claimed;
@@ -46,7 +48,7 @@ pub(crate) async fn open(json: String) -> Reply {
     let _session = CloseOnDrop::begin();
     match open_auth_session(request).await {
         Ok(AuthSessionOutcome::Completed(url)) => Ok(json!({ "url": url }).to_string()),
-        Ok(_) => Err(NativeError::new(
+        Ok(AuthSessionOutcome::Cancelled) => Err(NativeError::new(
             "core/cancelled",
             "the sign-in session was closed",
         )),

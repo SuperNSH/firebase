@@ -52,7 +52,7 @@ Every native SDK version is pinned in one place per platform:
 | Android (minSdk 26, compileSdk 35) | `com.google.firebase:firebase-bom` | `35.1.0` | `native/android/bridge/build.gradle`, `crates/nsh-firebase-cli/src/features.rs` |
 | Web page host | `firebase-js-sdk` | `13.5.0` | `web/nsh-firebase-host.js` |
 | Android Maven vendoring | `nsh-native-deps` (`maven` feature) | `0.2` | `crates/nsh-firebase-cli/Cargo.toml` |
-| Native platform helpers | `nsh-extra` (`push`), `nsh-oauth2`, `nsh-secure-storage` | `0.11.0`, `0.3`, `0.2` | `crates/nsh-firebase-native/Cargo.toml` |
+| Native platform helpers | `nsh-extra` (`push`), `nsh-secure-storage` | `0.11.0`, `0.4` | `crates/nsh-firebase-native/Cargo.toml` |
 
 `nsh-firebase-native` enables `analytics`, `app-check`, `crashlytics`, `messaging` and `remote-config` by default (`installations` and `play-services-base:18.10.1` are always included). All other native products are optional features so apps only link and vendor what they use:
 
@@ -70,7 +70,7 @@ Every native SDK version is pinned in one place per platform:
 | `phone-number-verification` | no | Android | `com.google.firebase:firebase-pnv:17.0.0` |
 | `phone-auth` | no | iOS, Android | `com.google.firebase:firebase-auth:25.0.0` |
 | `auth-ui` | no | iOS, Android | `androidx.credentials:credentials:1.5.0`, `-play-services-auth:1.5.0`, `play-services-games-v2:22.1.0`, `googleid:1.1.1` |
-| `auth-session` | no | iOS, Android, macOS, Linux, Windows | *(Rust `nsh-oauth2`)* |
+| `auth-session` | no | iOS, Android, macOS, Linux, Windows | *(built in)* |
 | `secure-store` | no | iOS, Android, macOS, Linux, Windows | *(Rust `nsh-secure-storage`)* |
 
 Enable optional features on `nsh-firebase-native` in `nsh.json` (TSX) or `Cargo.toml` (Rust), or turn off defaults to keep only what you need:
