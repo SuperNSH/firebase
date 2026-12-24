@@ -1,4 +1,4 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use block2::RcBlock;
 use nsh_core::prelude::*;
@@ -11,10 +11,13 @@ use objc2_authentication_services::{
     ASWebAuthenticationSessionErrorCode, ASWebAuthenticationSessionErrorDomain,
 };
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSString, NSURL};
-use objc2_ui_kit::UIWindow;
+use objc2_ui_kit::{UIViewController, UIWindow};
 use tokio::sync::oneshot;
 
 use super::{AuthSessionError, AuthSessionOutcome, AuthSessionRequest};
+
+const SETTLE_STEP: Duration = Duration::from_millis(50);
+const SETTLE_STEPS: usize = 60;
 
 type Answer = oneshot::Sender<Result<AuthSessionOutcome, AuthSessionError>>;
 
@@ -42,19 +45,27 @@ define_class!(
 struct Running {
     id: u64,
     session: Retained<ASWebAuthenticationSession>,
+    presenter: Retained<UIViewController>,
     // why: ASWebAuthenticationSession holds its presentation provider weakly.
     _provider: Retained<Provider>,
 }
 
 thread_local! {
     static CURRENT: RefCell<Option<Running>> = const { RefCell::new(None) };
+    static LEAVING: RefCell<Vec<Running>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) async fn run(
     id: u64,
     request: &AuthSessionRequest,
-    cancelled: oneshot::Receiver<()>,
+    mut cancelled: oneshot::Receiver<()>,
 ) -> Result<AuthSessionOutcome, AuthSessionError> {
+    settle().await;
+    let _ = run_on_main_thread(cancel_running).await;
+    settle().await;
+    if cancelled.try_recv().is_ok() {
+        return Ok(AuthSessionOutcome::Cancelled);
+    }
     let (answer, answered) = oneshot::channel();
     let (url, scheme, ephemeral) = (request.url.clone(), request.scheme(), request.ephemeral);
     if let Err(error) = run_on_main_thread(move || start(id, url, scheme, ephemeral, answer)).await
@@ -65,29 +76,54 @@ pub(super) async fn run(
     }
     tokio::select! {
         answer = answered => answer.unwrap_or(Ok(AuthSessionOutcome::Cancelled)),
-        _ = cancelled => {
+        _ = &mut cancelled => {
+            settle().await;
             let _ = run_on_main_thread(move || cancel(id)).await;
+            settle().await;
             Ok(AuthSessionOutcome::Cancelled)
         }
     }
 }
 
+async fn settle() {
+    for _ in 0..SETTLE_STEPS {
+        if !matches!(run_on_main_thread(in_transition).await, Ok(true)) {
+            return;
+        }
+        timer(SETTLE_STEP).await;
+    }
+    let _ = run_on_main_thread(|| LEAVING.with_borrow_mut(Vec::clear)).await;
+}
+
+// why: UIKit does not present over a controller that is still being presented or dismissed.
+fn in_transition() -> bool {
+    let leaving = LEAVING.with_borrow_mut(|leaving| {
+        leaving.retain(|running| running.presenter.presentedViewController().is_some());
+        !leaving.is_empty()
+    });
+    let mtm = MainThreadMarker::new().expect("run_on_main_thread runs on the main thread");
+    leaving
+        || nsh_platform_ios::presenting_controller(mtm)
+            .is_some_and(|top| top.isBeingPresented() || top.presentedViewController().is_some())
+}
+
 fn start(id: u64, url: String, scheme: String, ephemeral: bool, answer: Answer) {
-    let fail = |answer: Answer, message: String| {
+    let fail = |answer: Answer, message: &'static str| {
+        log::warn!("nsh-firebase-native: {message}");
         let _ = answer.send(Err(AuthSessionError::failed(message)));
     };
     let mtm = MainThreadMarker::new().expect("run_on_main_thread runs on the main thread");
-    let Some(window) = nsh_platform_ios::presenting_controller(mtm)
-        .and_then(|top| top.viewIfLoaded())
-        .and_then(|view| view.window())
-    else {
+    let Some((presenter, window)) = nsh_platform_ios::presenting_controller(mtm).and_then(|top| {
+        let window = top.viewIfLoaded()?.window()?;
+        Some((top, window))
+    }) else {
         return fail(
             answer,
-            "openAuthSession: there is no window to show the page over".into(),
+            "openAuthSession: there is no window to show the page over",
         );
     };
     let Some(page) = NSURL::URLWithString(&NSString::from_str(&url)) else {
-        return fail(answer, format!("openAuthSession: not a URL ({url})"));
+        return fail(answer, "openAuthSession: not a URL");
     };
     cancel_running();
     let answer = Rc::new(RefCell::new(Some(answer)));
@@ -102,10 +138,17 @@ fn start(id: u64, url: String, scheme: String, ephemeral: bool, answer: Answer) 
                 None => AuthSessionOutcome::Cancelled,
             }),
             (None, Some(error)) if user_cancelled(error) => Ok(AuthSessionOutcome::Cancelled),
-            (None, Some(error)) => Err(AuthSessionError::failed(format!(
-                "openAuthSession: {}",
-                error.localizedDescription()
-            ))),
+            (None, Some(error)) => {
+                log::warn!(
+                    "nsh-firebase-native: the sign-in page failed: {} {}",
+                    error.domain(),
+                    error.code()
+                );
+                Err(AuthSessionError::failed(format!(
+                    "openAuthSession: {}",
+                    error.localizedDescription()
+                )))
+            }
             (None, None) => Ok(AuthSessionOutcome::Cancelled),
         };
         CURRENT.with_borrow_mut(|current| {
@@ -144,7 +187,7 @@ fn start(id: u64, url: String, scheme: String, ephemeral: bool, answer: Answer) 
         if let Some(answer) = pending.borrow_mut().take() {
             fail(
                 answer,
-                "openAuthSession: the sign-in page could not be shown".into(),
+                "openAuthSession: the sign-in page could not be shown",
             );
         }
         return;
@@ -153,6 +196,7 @@ fn start(id: u64, url: String, scheme: String, ephemeral: bool, answer: Answer) 
         *current = Some(Running {
             id,
             session,
+            presenter,
             _provider: provider,
         })
     });
@@ -167,16 +211,20 @@ fn cancel(id: u64) {
         }
     });
     if let Some(running) = running {
-        // SAFETY: a session this crate started, on the main thread.
-        unsafe { running.session.cancel() };
+        leave(running);
     }
 }
 
 fn cancel_running() {
     if let Some(running) = CURRENT.with_borrow_mut(Option::take) {
-        // SAFETY: a session this crate started, on the main thread.
-        unsafe { running.session.cancel() };
+        leave(running);
     }
+}
+
+fn leave(running: Running) {
+    // SAFETY: a session this crate started, on the main thread.
+    unsafe { running.session.cancel() };
+    LEAVING.with_borrow_mut(|leaving| leaving.push(running));
 }
 
 fn user_cancelled(error: &NSError) -> bool {
