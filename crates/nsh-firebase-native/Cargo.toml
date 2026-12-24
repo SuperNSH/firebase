@@ -24,7 +24,13 @@ default = ["analytics", "app-check", "crashlytics", "messaging", "remote-config"
 analytics = []
 app-check = []
 app-distribution = []
-auth-session = ["dep:nsh-oauth2"]
+auth-session = [
+    "dep:block2",
+    "dep:objc2-authentication-services",
+    "dep:objc2-ui-kit",
+    "dep:url",
+    "tokio/macros",
+]
 auth-ui = []
 crashlytics = []
 in-app-messaging = []
@@ -45,8 +51,8 @@ serde_json = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-nsh-oauth2 = { version = "0.3", optional = true }
 nsh-secure-storage = { version = "0.4", optional = true }
+url = { version = "2", optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
 nsh-extra = { version = "0.11.0", default-features = false, features = ["push"], optional = true }
@@ -65,7 +71,20 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
+block2 = { version = "0.6.2", optional = true }
 nsh-platform-ios = { version = "0.11.0", default-features = false }
+objc2-authentication-services = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "block2",
+    "ASWebAuthenticationSession",
+], optional = true }
+objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "UIResponder",
+    "UIView",
+    "UIViewController",
+    "UIWindow",
+], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "0.11.0", default-features = false }
@@ -89,3 +108,7 @@ FirebaseAppDelegateProxyEnabled = false
 
 [package.metadata.nsh.android]
 libraries = ["android/nsh-firebase-bridge.aar"]
+# why: Android 11 hides browsers from an app that does not query for them, and then no Custom Tab opens.
+queries = [
+    '<intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>',
+]

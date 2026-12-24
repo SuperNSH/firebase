@@ -5,6 +5,8 @@ mod host;
 mod identity;
 mod local;
 mod module;
+#[cfg(nshfb_session)]
+mod oauth;
 mod push;
 #[cfg(nshfb_secure)]
 mod secure;

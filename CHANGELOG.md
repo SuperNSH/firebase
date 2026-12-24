@@ -19,6 +19,10 @@
 - Pure products now need network grants for Google's hosts. [docs/migration-0.2.md](docs/migration-0.2.md) lists them and every other behavior change from 0.2.0.
 - Functions uses the local emulator only for `demo-` projects.
 
+### Fixed
+
+- Browser sign-in (`auth-session`) works on NSH 0.11. `nsh-oauth2` brought a second `nsh-core` 0.9 into the app, so opening a session panicked and `nsh package` refused the app.
+
 ### Not verified
 
 Real phones, FCM and APNs delivery, App Check attestation, and Analytics, Performance and Crashlytics uploads need a real Firebase project, which CI does not have. See [docs/STATUS.md](docs/STATUS.md).

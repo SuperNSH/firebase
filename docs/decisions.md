@@ -16,6 +16,10 @@ A facade would add a 14th package that only re-exports others, with its own vers
 
 `nsh.json`, the crates, the Rust example and CI all pin 0.11.0. The TSX example and demo use it through the path dependency until the package is published. The pin moved from 0.9.0 to 0.10.0 on 2026-12-18, and to 0.10.1 on 2026-12-18.
 
+### The browser sign-in session lives in `nsh-firebase-native`
+
+`nsh-oauth2` 0.3.0 requires `nsh-core ^0.9`, and there is no release for NSH 0.10 or 0.11. An app that linked it got two copies of `nsh-core`, and the older one's runtime never starts, so opening a sign-in session panicked and `nsh package` refused the app. `crates/nsh-firebase-native/src/oauth` is a modified copy of its session code on this repository's NSH version. Go back to the crate once it has a release that follows NSH.
+
 ### Native hosts stay in the repository
 
 The iOS and Android hosts are the only place the native tier is wired. They are kept as examples rather than moved out because the SwiftPM and Gradle modules, the fixture configs, and the hosts' handlers are one unit.
