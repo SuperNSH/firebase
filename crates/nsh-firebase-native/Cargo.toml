@@ -81,9 +81,12 @@ objc2-authentication-services = { version = "0.3.2", default-features = false, f
 objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "UIResponder",
+    "UIScene",
+    "UISceneDefinitions",
     "UIView",
     "UIViewController",
     "UIWindow",
+    "UIWindowScene",
 ], optional = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
