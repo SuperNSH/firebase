@@ -14,6 +14,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # why: debug info fills the runner's disk and bloats the build caches.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  # why: kache stores test programs unless this is 0, and its action ignores `cache-executables: false`.
+  KACHE_CACHE_EXECUTABLES: "0"
   NSH_VERSION: v0.11.0
   BUN_VERSION: 1.4.4
   LINUX_PACKAGES: dbus dbus-user-session gnome-keyring libgtk-4-dev libwebkitgtk-6.0-dev clang llvm xvfb xauth at-spi2-core
@@ -30,14 +34,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: launch-linux
-          cache-key-prefix: kache-launch-linux
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - name: Install Linux packages
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
       - name: Install NSH
@@ -45,6 +41,17 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # why: kache saves even when a job fails, and GitHub never replaces a saved cache, so it starts after installs.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: launch-linux
+          cache-key-prefix: kache-launch-linux
+          # why: GitHub keeps 10 GB of caches per repository and drops the ones used least recently.
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: The smoke test in a window
         working-directory: examples/tsx-app/tests/smoke
         run: dbus-run-session -- xvfb-run -a nsh test smoke.test.tsx --target linux
@@ -74,19 +81,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: launch-windows
-          cache-key-prefix: kache-launch-windows
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - name: Install NSH
         shell: pwsh
         run: |
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: launch-windows
+          cache-key-prefix: kache-launch-windows
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: The smoke test in a window
         shell: bash
         working-directory: examples/tsx-app/tests/smoke
@@ -122,14 +130,6 @@ jobs:
         with:
           toolchain: stable
           targets: wasm32-unknown-unknown
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: launch-web
-          cache-key-prefix: kache-launch-web
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
         with:
           tool: wasm-bindgen@0.2.129
@@ -140,6 +140,15 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: launch-web
+          cache-key-prefix: kache-launch-web
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: The smoke test in Chrome
         working-directory: examples/tsx-app/tests/smoke
         run: nsh test smoke.test.tsx --target web
@@ -187,19 +196,20 @@ jobs:
         with:
           toolchain: stable
           targets: aarch64-apple-ios-sim
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: launch-apple
-          cache-key-prefix: kache-launch-apple
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - name: Install NSH
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: launch-apple
+          cache-key-prefix: kache-launch-apple
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: The smoke test in a window
         working-directory: examples/tsx-app/tests/smoke
         run: nsh test smoke.test.tsx --target macos
@@ -231,19 +241,20 @@ jobs:
         with:
           toolchain: stable
           targets: x86_64-linux-android
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: launch-android
-          cache-key-prefix: kache-launch-android
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - name: Install NSH
         run: |
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: launch-android
+          cache-key-prefix: kache-launch-android
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: Package the app
         working-directory: examples/tsx-app/tests/smoke
         run: ../../../../scripts/smoke/package.sh App.tsx --target android --abi x86_64 --out "$RUNNER_TEMP/android"

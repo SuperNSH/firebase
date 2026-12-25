@@ -22,6 +22,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # why: debug info fills the runner's disk and bloats the build caches.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  # why: kache stores test programs unless this is 0, and its action ignores `cache-executables: false`.
+  KACHE_CACHE_EXECUTABLES: "0"
   NSH_VERSION: v0.11.0
   APP_ID: dev.supernsh.firebase.native
   RUST_MIN_STACK: "268435456"
@@ -36,13 +40,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: native-unit
-          cache-key-prefix: kache-native-unit
-          pr-comment: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
@@ -61,6 +58,18 @@ jobs:
       - name: Install Linux packages
         if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      # why: kache saves even when a job fails, and GitHub never replaces a saved cache, so it starts after installs.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        if: ${{ !cancelled() }}
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-unit
+          cache-key-prefix: kache-native-unit
+          # why: GitHub keeps 10 GB of caches per repository and drops the ones used least recently.
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: Test the crate
         if: ${{ !cancelled() }}
         run: cargo test -p nsh-firebase-native --no-fail-fast
@@ -75,13 +84,6 @@ jobs:
         with:
           toolchain: stable
           targets: aarch64-apple-ios-sim,aarch64-apple-ios
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: native-ios-simulator
-          cache-key-prefix: kache-native-ios-simulator
-          pr-comment: false
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: native/ios/NshFirebase/.build/apple/packages
@@ -91,6 +93,15 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-ios-simulator
+          cache-key-prefix: kache-native-ios-simulator
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: Build the Firebase archives
         run: |
           export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple"
@@ -157,13 +168,6 @@ jobs:
         with:
           toolchain: stable
           targets: x86_64-linux-android,aarch64-linux-android
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: native-android
-          cache-key-prefix: kache-native-android
-          pr-comment: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
@@ -178,6 +182,15 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-android
+          cache-key-prefix: kache-native-android
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: Build the bridge library
         run: |
           scripts/native/build-aar.sh
@@ -247,13 +260,6 @@ jobs:
         with:
           toolchain: stable
           targets: aarch64-apple-darwin
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: native-macos-sdk
-          cache-key-prefix: kache-native-macos-sdk
-          pr-comment: false
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: native/ios/NshFirebase/.build/apple/packages
@@ -263,6 +269,15 @@ jobs:
           curl -fsSL https://nsh.dev/install.sh | sh
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-macos-sdk
+          cache-key-prefix: kache-native-macos-sdk
+          max-size: 2GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: Build the Firebase archives
         run: |
           export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/apple"
@@ -306,13 +321,6 @@ jobs:
         with:
           toolchain: stable
           targets: ${{ matrix.target == 'web' && 'wasm32-unknown-unknown' || '' }}
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: native-${{ matrix.target }}
-          cache-key-prefix: kache-native-${{ matrix.target }}
-          pr-comment: false
       - name: Install the wasm-bindgen CLI that NSH's web runtime needs
         if: matrix.target == 'web'
         uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2
@@ -333,6 +341,15 @@ jobs:
         run: |
           irm https://nsh.dev/install.ps1 | iex
           "$env:LOCALAPPDATA\nsh\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: native-${{ matrix.target }}
+          cache-key-prefix: kache-native-${{ matrix.target }}
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - name: Check and test
         if: matrix.target != 'web'
         working-directory: examples/native-app
