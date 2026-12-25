@@ -11,13 +11,14 @@ use objc2_authentication_services::{
     ASWebAuthenticationSessionErrorCode, ASWebAuthenticationSessionErrorDomain,
 };
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSString, NSURL};
-use objc2_ui_kit::{UIViewController, UIWindow};
+use objc2_ui_kit::{UISceneActivationState, UIViewController, UIWindow};
 use tokio::sync::oneshot;
 
 use super::{AuthSessionError, AuthSessionOutcome, AuthSessionRequest};
 
-const SETTLE_STEP: Duration = Duration::from_millis(50);
+const WAIT_STEP: Duration = Duration::from_millis(50);
 const SETTLE_STEPS: usize = 60;
+const ACTIVE_STEPS: usize = 200;
 
 type Answer = oneshot::Sender<Result<AuthSessionOutcome, AuthSessionError>>;
 
@@ -63,6 +64,11 @@ pub(super) async fn run(
     settle().await;
     let _ = run_on_main_thread(cancel_running).await;
     settle().await;
+    if !wait_while(scene_inactive, ACTIVE_STEPS).await {
+        log::warn!(
+            "nsh-firebase-native: the app is not active, so iOS may refuse the sign-in page"
+        );
+    }
     if cancelled.try_recv().is_ok() {
         return Ok(AuthSessionOutcome::Cancelled);
     }
@@ -85,14 +91,20 @@ pub(super) async fn run(
     }
 }
 
-async fn settle() {
-    for _ in 0..SETTLE_STEPS {
-        if !matches!(run_on_main_thread(in_transition).await, Ok(true)) {
-            return;
+async fn wait_while(busy: fn() -> bool, steps: usize) -> bool {
+    for _ in 0..steps {
+        if !matches!(run_on_main_thread(busy).await, Ok(true)) {
+            return true;
         }
-        timer(SETTLE_STEP).await;
+        timer(WAIT_STEP).await;
     }
-    let _ = run_on_main_thread(|| LEAVING.with_borrow_mut(Vec::clear)).await;
+    false
+}
+
+async fn settle() {
+    if !wait_while(in_transition, SETTLE_STEPS).await {
+        let _ = run_on_main_thread(|| LEAVING.with_borrow_mut(Vec::clear)).await;
+    }
 }
 
 // why: UIKit does not present over a controller that is still being presented or dismissed.
@@ -105,6 +117,14 @@ fn in_transition() -> bool {
     leaving
         || nsh_platform_ios::presenting_controller(mtm)
             .is_some_and(|top| top.isBeingPresented() || top.presentedViewController().is_some())
+}
+
+// why: iOS fails a session with error 3 while the scene is not foreground active, as it is until the last session's prompt is gone.
+fn scene_inactive() -> bool {
+    let mtm = MainThreadMarker::new().expect("run_on_main_thread runs on the main thread");
+    nsh_platform_ios::presenting_controller(mtm)
+        .and_then(|top| top.viewIfLoaded()?.window()?.windowScene())
+        .is_some_and(|scene| scene.activationState() != UISceneActivationState::ForegroundActive)
 }
 
 fn start(id: u64, url: String, scheme: String, ephemeral: bool, answer: Answer) {

@@ -70,9 +70,15 @@ stub=$(jq '.os = "linux" | .available = false | .configured = false | .capabilit
   | .authNative.persistence.memoryOnly = true' <<< "$native")
 macos=$(jq '.os = "macos" | .capabilities.products = ["analytics", "crashlytics"] | .native.value.products = .capabilities.products
   | .calls.messaging[] = {code: "core/unavailable"} | (.fid, .permission, .secure[]) = {code: "core/unavailable"}' <<< "$native")
+ios=$(jq '.os = "ios" | .authNative.unclaimed = {code: "core/cancelled"}
+  | .calls.auth["firebase.auth.verifyPhone"] = {code: "auth/missing-url-scheme"}' <<< "$native")
 verify() {
   jq "$1" <<< "$native" > "$work/native.json"
   "$here/verify.sh" "$work/native.json" native
+}
+verify_ios() {
+  jq "$1" <<< "$ios" > "$work/ios.json"
+  "$here/verify.sh" "$work/ios.json" native
 }
 verify_macos() {
   jq "$1" <<< "$macos" > "$work/macos.json"
@@ -83,6 +89,7 @@ verify_stub() {
   "$here/verify.sh" "$work/stub.json" stub
 }
 expect pass "a complete native result" verify .
+expect pass "a complete iOS result" verify_ios .
 expect pass "a complete stub result" verify_stub .
 expect pass "a complete macOS result" verify_macos .
 expect fail "a macOS app that lists a product with no macOS SDK" verify_macos '.capabilities.products += ["perf"] | .native.value.products += ["perf"]'
@@ -93,6 +100,7 @@ expect fail "an auth session that hangs" verify '.authNative.cancelled = {code: 
 expect pass "a macOS session that a headless runner cannot open" verify_macos \
   '.authNative.cancelled = {code: "core/host-error"} | .authNative.replaced = {first: {code: "core/host-error"}, second: {code: "core/host-error"}}'
 expect fail "an Android session that cannot open" verify '.authNative.cancelled = {code: "core/host-error"}'
+expect fail "an iOS session that cannot open after another" verify_ios '.authNative.replaced.second = {code: "core/host-error"}'
 expect fail "an auth call that answers no code" verify '.authNative.replaced.second = {code: "TypeError: x"}'
 expect fail "a scheme the app does not claim that opens" verify '.authNative.unclaimed = {value: {}}'
 expect fail "a keyring that loses the session" verify '.authNative.persistence.get = {value: null}'
