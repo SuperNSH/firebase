@@ -16,6 +16,10 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  # why: debug info fills the runner's disk and bloats the build caches.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  # why: kache stores test programs unless this is 0, and its action ignores `cache-executables: false`.
+  KACHE_CACHE_EXECUTABLES: "0"
   NSH_VERSION: v0.11.0
   BUN_VERSION: 1.4.4
   LINUX_PACKAGES: dbus dbus-user-session gnome-keyring libgtk-4-dev libwebkitgtk-6.0-dev clang llvm
@@ -45,16 +49,19 @@ jobs:
         with:
           toolchain: stable
           components: clippy
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: rust-ubuntu-latest
-          cache-key-prefix: kache-rust-ubuntu-latest
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - name: Install Linux packages
         run: sudo apt-get update && sudo apt-get install -y $LINUX_PACKAGES
+      # why: kache saves even when a job fails, and GitHub never replaces a saved cache, so it starts after installs.
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: test-ubuntu-latest
+          cache-key-prefix: kache-test-ubuntu-latest
+          # why: GitHub keeps 10 GB of caches per repository and drops the ones used least recently.
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - run: cargo clippy --workspace --all-targets -- -D warnings -A clippy::disallowed_methods
       - run: cargo test --workspace --no-fail-fast
       - name: The Rust example, checked and tested
@@ -75,12 +82,13 @@ jobs:
           toolchain: stable
           components: clippy
           targets: wasm32-unknown-unknown
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
         with:
-          version: v2.1.1
+          version: v2.5.1
           cache-dir: ${{ runner.temp }}/kache
           manifest-key: check-wasm32-unknown-unknown
           cache-key-prefix: kache-check-wasm32-unknown-unknown
+          max-size: 4GiB
           save-cache: ${{ github.ref == 'refs/heads/master' }}
           pr-comment: false
       - run: cargo clippy --workspace --lib --target wasm32-unknown-unknown -- -D warnings -A clippy::disallowed_methods
@@ -110,14 +118,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: typescript
-          cache-key-prefix: kache-typescript
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -176,14 +176,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: stable
-      - uses: kunobi-ninja/kache-action@ad7317540dcdd71c904f7a60a87b620a0c0e67ed
-        with:
-          version: v2.1.1
-          cache-dir: ${{ runner.temp }}/kache
-          manifest-key: emulator
-          cache-key-prefix: kache-emulator
-          save-cache: ${{ github.ref == 'refs/heads/master' }}
-          pr-comment: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
         with:
           distribution: temurin
@@ -194,5 +186,14 @@ jobs:
           echo "$HOME/.nsh/bin" >> "$GITHUB_PATH"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: bun install
+      - uses: kunobi-ninja/kache-action@061011817fd04b0e460f79d6bb3c115b1fc8f029
+        with:
+          version: v2.5.1
+          cache-dir: ${{ runner.temp }}/kache
+          manifest-key: emulator
+          cache-key-prefix: kache-emulator
+          max-size: 4GiB
+          save-cache: ${{ github.ref == 'refs/heads/master' }}
+          pr-comment: false
       - run: bun tools/collector/server.ts --out docs/evidence/perfmon/collector.jsonl &
       - run: bun run test:emulator
