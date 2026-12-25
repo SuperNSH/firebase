@@ -33,27 +33,29 @@ pub(super) async fn run(
     })??;
     tokio::select! {
         outcome = wait_for_callback(&mut callback, &mut cancelled) => outcome,
-        _ = &mut tab => {
-            tokio::select! {
+        answer = &mut tab => match answer {
+            Err(ActivityError::NotFound) => Err(AuthSessionError::unavailable(
+                "openAuthSession: no browser shows the sign-in page",
+            )),
+            Err(error @ (ActivityError::Failed(_) | ActivityError::NotStarted)) => {
+                Err(not_started(&error))
+            }
+            _ => tokio::select! {
                 outcome = wait_for_callback(&mut callback, &mut cancelled) => outcome,
                 _ = timer(LATE_CALLBACK) => Ok(AuthSessionOutcome::Cancelled),
-            }
-        }
+            },
+        },
     }
 }
 
+fn not_started(error: &dyn std::error::Error) -> AuthSessionError {
+    AuthSessionError::failed(format!(
+        "openAuthSession: the browser cannot be started: {error}"
+    ))
+}
+
 fn start(env: &mut JNIEnv<'_>, url: &str, ephemeral: bool) -> Result<Started, AuthSessionError> {
-    let failed = |error: nsh::jni::errors::Error| {
-        AuthSessionError::failed(format!(
-            "openAuthSession: the browser cannot be started: {error}"
-        ))
-    };
-    let intent = tab_intent(env, url, ephemeral).map_err(failed)?;
-    if !activity::can_start(env, &intent) {
-        return Err(AuthSessionError::unavailable(
-            "openAuthSession: no browser shows the sign-in page",
-        ));
-    }
+    let intent = tab_intent(env, url, ephemeral).map_err(|error| not_started(&error))?;
     Ok(Box::pin(activity::start_for_result(env, &intent)))
 }
 

@@ -111,7 +111,3 @@ FirebaseAppDelegateProxyEnabled = false
 
 [package.metadata.nsh.android]
 libraries = ["android/nsh-firebase-bridge.aar"]
-# why: Android 11 hides browsers from an app that does not query for them, and then no Custom Tab opens.
-queries = [
-    '<intent><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="https"/></intent>',
-]
