@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-27
 
 ### Added
 
@@ -15,6 +15,7 @@
 
 ### Changed
 
+- Require NSH 0.11.1.
 - Firestore and Functions always run over HTTP and no longer go to a native host. Installations and Remote Config use the SDK where the native module has it and REST elsewhere.
 - Pure products now need network grants for Google's hosts. [docs/migration-0.2.md](docs/migration-0.2.md) lists them and every other behavior change from 0.2.0.
 - Functions uses the local emulator only for `demo-` projects.
