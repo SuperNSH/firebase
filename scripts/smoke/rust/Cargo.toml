@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 log = "0.4"
-nsh-core = "0.11.0"
+nsh-core = "0.11.1"
 serde_json = "1"
 nsh-firebase-core = { path = "../../../crates/nsh-firebase-core" }
 nsh-firebase-ai = { path = "../../../crates/nsh-firebase-ai" }
