@@ -95,6 +95,7 @@ pub(crate) fn forward_body(messages: &[JsonValue], offset: usize) -> String {
 pub(crate) trait ChannelHandler {
     fn message(&self, message: &JsonValue);
     fn restarted(&self);
+    fn failed(&self);
     fn resume_token(&self, id: i64) -> Option<String>;
 }
 
@@ -373,6 +374,7 @@ impl ListenChannel {
             }
             *self.session.borrow_mut() = None;
             self.handler.restarted();
+            self.handler.failed();
             if error.code == UNAUTHENTICATED && !self.force_refresh.get() {
                 self.force_refresh.set(true);
                 continue;

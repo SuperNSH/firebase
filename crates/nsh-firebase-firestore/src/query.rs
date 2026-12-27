@@ -413,7 +413,16 @@ impl Query {
         if self.firestore.offline() {
             return self.get_from_cache().await;
         }
-        self.get_from_server().await
+        match self.get_from_server().await {
+            Err(error) if crate::queue::offline(&error) => {
+                let cached = self.get_from_cache().await?;
+                if cached.docs().is_empty() {
+                    return Err(error);
+                }
+                Ok(cached)
+            }
+            result => result,
+        }
     }
 
     pub async fn get_from_cache(&self) -> Result<QuerySnapshot, FirebaseError> {
