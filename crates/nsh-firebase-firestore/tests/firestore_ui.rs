@@ -452,25 +452,20 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
         }
         "listen-offline" => {
             seed_legacy();
-            let seen = Arc::new(Mutex::new(None));
-            let heard = Arc::clone(&seen);
+            let (heard, seen) = tokio::sync::oneshot::channel();
+            let heard = Mutex::new(Some(heard));
             let listener = fs.doc("ui-old/a")?.on_snapshot(
                 SnapshotListenOptions::default(),
                 move |snapshot| {
                     if let Ok(snapshot) = snapshot
                         && snapshot.exists()
+                        && let Some(heard) = heard.lock().unwrap().take()
                     {
-                        *heard.lock().unwrap() = Some(snapshot.metadata().from_cache);
+                        let _ = heard.send(snapshot.metadata().from_cache);
                     }
                 },
             )?;
-            let from_cache = loop {
-                timer(Duration::from_millis(10)).await;
-                let found = *seen.lock().unwrap();
-                if let Some(from_cache) = found {
-                    break from_cache;
-                }
-            };
+            let from_cache = seen.await.unwrap();
             drop(listener);
             Ok(from_cache.to_string())
         }
