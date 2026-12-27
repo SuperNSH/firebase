@@ -134,11 +134,23 @@ fn write_entitlements(app: &mut App, features: &[String], flags: &Flags) -> Resu
         return Ok(());
     }
     for platform in ["ios", "macos"] {
+        let apple_sign_in = platform == "ios" || flags.macos_apple_sign_in;
+        if !apple_sign_in && !flags.game_center {
+            continue;
+        }
         let entitlements = app.object(&[platform, "entitlements"])?;
-        entitlements.insert(config::APPLE_SIGN_IN.to_owned(), json!(["Default"]));
+        if apple_sign_in {
+            entitlements.insert(config::APPLE_SIGN_IN.to_owned(), json!(["Default"]));
+        }
         if flags.game_center {
             entitlements.insert(config::GAME_CENTER.to_owned(), Value::Bool(true));
         }
+    }
+    if flags.macos_apple_sign_in {
+        println!(
+            "macOS: added {}; the app launches only when signed with a provisioning profile that allows Sign in with Apple",
+            config::APPLE_SIGN_IN
+        );
     }
     Ok(())
 }

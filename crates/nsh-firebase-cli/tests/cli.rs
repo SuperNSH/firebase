@@ -393,22 +393,33 @@ fn setup_copies_the_page_host() {
 #[test]
 fn setup_adds_the_entitlements_of_the_apple_sheets() {
     let project = Project::new(&app(&["auth-ui"]));
-    succeeded(&project.setup(&["--offline"]));
+    let output = project.setup(&["--offline"]);
+    succeeded(&output);
+    assert!(!said(&output).contains("provisioning profile"));
     let config = project.config();
-    for platform in ["ios", "macos"] {
-        let entitlements = &config[platform]["entitlements"];
-        assert_eq!(
-            entitlements["com.apple.developer.applesignin"],
-            json!(["Default"]),
-            "{config}"
-        );
-        assert!(
-            entitlements
-                .get("com.apple.developer.game-center")
-                .is_none(),
-            "{config}"
-        );
-    }
+    assert_eq!(
+        config["ios"]["entitlements"]["com.apple.developer.applesignin"],
+        json!(["Default"]),
+        "{config}"
+    );
+    assert!(
+        config["ios"]["entitlements"]
+            .get("com.apple.developer.game-center")
+            .is_none(),
+        "{config}"
+    );
+    assert!(
+        config["macos"]["entitlements"]
+            .get("com.apple.developer.applesignin")
+            .is_none(),
+        "{config}"
+    );
+    let check = project.run(&["check", "--platform", "macos"]);
+    assert!(
+        !said(&check).contains("com.apple.developer.applesignin"),
+        "{}",
+        said(&check)
+    );
     project.write(
         "app/firebase.json",
         r#"{"nsh-firebase":{"game_center_enabled":true}}"#,
@@ -423,6 +434,37 @@ fn setup_adds_the_entitlements_of_the_apple_sheets() {
     project.write("app/nsh.json", &config.to_string());
     failed(
         &project.run(&["check", "--platform", "ios"]),
+        "com.apple.developer.applesignin",
+    );
+}
+
+#[test]
+fn setup_adds_apple_sign_in_to_macos_only_when_asked() {
+    let project = Project::new(&app(&["auth-ui"]));
+    project.write(
+        "app/firebase.json",
+        r#"{"nsh-firebase":{"macos_apple_sign_in":true}}"#,
+    );
+    let output = project.setup(&["--offline"]);
+    succeeded(&output);
+    let text = said(&output);
+    let needs: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("provisioning profile"))
+        .collect();
+    assert_eq!(needs.len(), 1, "{text}");
+    let mut config = project.config();
+    for platform in ["ios", "macos"] {
+        assert_eq!(
+            config[platform]["entitlements"]["com.apple.developer.applesignin"],
+            json!(["Default"]),
+            "{config}"
+        );
+    }
+    config["macos"]["entitlements"] = json!({});
+    project.write("app/nsh.json", &config.to_string());
+    failed(
+        &project.run(&["check", "--platform", "macos"]),
         "com.apple.developer.applesignin",
     );
 }

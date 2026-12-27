@@ -174,8 +174,10 @@ fn check_entitlements(
     if !features.iter().any(|name| name == "auth-ui") {
         return;
     }
+    let apple_sign_in =
+        (platform == "ios" || flags.macos_apple_sign_in).then_some(config::APPLE_SIGN_IN);
     let game_center = flags.game_center.then_some(config::GAME_CENTER);
-    for entitlement in [config::APPLE_SIGN_IN].into_iter().chain(game_center) {
+    for entitlement in apple_sign_in.into_iter().chain(game_center) {
         if app.config[platform]["entitlements"]
             .get(entitlement)
             .is_none()
