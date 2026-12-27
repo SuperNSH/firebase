@@ -510,7 +510,22 @@ function swift(): string {
   for (const event of wire.events) {
     if (typeof event.payload !== "string" && !isEmpty(event.payload)) out.push(...swiftStruct(pascal(event.name) + "Event", event.payload));
   }
+  out.push(...swiftProducts());
   return out.join("\n");
+}
+
+function swiftProducts(): string[] {
+  const calls = new Map<string, string[]>();
+  for (const call of wire.calls.filter(onApple)) {
+    const product = camel(call.feature ?? productOf(call.name));
+    calls.set(product, [...(calls.get(product) ?? []), "." + camel(call.name)]);
+  }
+  const out = ["extension WireCall {", "    public var product: FirebaseProduct {", "        switch self {"];
+  for (const [product, names] of calls) {
+    out.push("        case " + names.join(",\n            ") + ":", "            return ." + product);
+  }
+  out.push("        }", "    }", "}", "");
+  return out;
 }
 
 function javaType(type: WireType): string {
