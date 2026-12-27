@@ -299,15 +299,22 @@ jobs:
       - name: Remote Config is built for macOS
         if: ${{ !cancelled() }}
         run: test -f "$RUNNER_TEMP/apple/aarch64-apple-darwin/libNshFirebaseRemoteConfig.a"
-      - name: A release package without the archives fails
+      - name: A release package without the archives builds while none are published
         if: ${{ !cancelled() }}
         working-directory: examples/native-app
         run: |
-          if NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none" nsh package App.tsx --target macos --out "$RUNNER_TEMP/none-out" >"$RUNNER_TEMP/none.log" 2>&1; then
+          jq -e '.archives == {}' ../../crates/nsh-firebase-native/apple.lock.json
+          NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none" nsh package App.tsx --target macos --out "$RUNNER_TEMP/stub-out"
+      - name: A missing archive stops a macOS build that requires it
+        if: ${{ !cancelled() }}
+        working-directory: examples/native-app
+        run: |
+          if NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none" NSH_FIREBASE_REQUIRE_NATIVE=1 \
+            nsh package App.tsx --target macos --out "$RUNNER_TEMP/none-out" >"$RUNNER_TEMP/none.log" 2>&1; then
             echo "packaged without the Firebase SDKs" >&2
             exit 1
           fi
-          grep NSH_FIREBASE_REQUIRE_NATIVE "$RUNNER_TEMP/none.log"
+          grep 'no Firebase archives for aarch64-apple-darwin' "$RUNNER_TEMP/none.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:

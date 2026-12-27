@@ -191,6 +191,7 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=apple.version");
+    println!("cargo:rerun-if-changed=apple.lock.json");
     println!("cargo:rerun-if-env-changed=NSH_FIREBASE_APPLE_DIR");
     println!("cargo:rerun-if-env-changed=NSH_FIREBASE_REQUIRE_NATIVE");
     if variable("CARGO_CFG_TARGET_ARCH") != "wasm32" {
@@ -238,15 +239,31 @@ fn archives_dir() -> Option<PathBuf> {
     )
 }
 
+fn is_published(target: &str) -> bool {
+    let lock = Path::new(&variable("CARGO_MANIFEST_DIR")).join("apple.lock.json");
+    fs::read_to_string(lock)
+        .expect("read apple.lock.json")
+        .contains(&format!("\"{target}\":"))
+}
+
 fn missing(target: &str, platform: Platform) {
+    let published = is_published(target);
+    let fetch = if published {
+        format!("run nsh-firebase setup --target {target}")
+    } else {
+        format!(
+            "none are published, so run nsh-firebase setup --target {target} --build-apple in a checkout of nsh-firebase"
+        )
+    };
     let message = format!(
-        "no Firebase archives for {target}: run nsh-firebase setup --target {target}, set NSH_FIREBASE_APPLE_DIR, or set NSH_FIREBASE_REQUIRE_NATIVE=0 to build without them"
+        "no Firebase archives for {target}: {fetch}, or set NSH_FIREBASE_APPLE_DIR (NSH_FIREBASE_REQUIRE_NATIVE=0 builds without them, 1 refuses to)"
     );
     let required = match variable("NSH_FIREBASE_REQUIRE_NATIVE").as_str() {
         "1" => true,
         "0" => false,
         _ => {
-            variable("PROFILE") == "release"
+            published
+                && variable("PROFILE") == "release"
                 && PRODUCTS.iter().any(|product| product.is_wanted(platform))
         }
     };
