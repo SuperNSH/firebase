@@ -17,6 +17,7 @@ use crate::database::{Database, DatabaseReference};
 use crate::endpoint::decode_component;
 use crate::engine::{DisconnectAction, EngineListener, EventType, Update};
 use crate::link::{Registration, offline};
+use crate::long_poll;
 use crate::node::{Node, PRIORITY, Path};
 use crate::push::push_id;
 use crate::query::QueryParams;
