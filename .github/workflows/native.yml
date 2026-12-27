@@ -133,7 +133,7 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: examples/native-app
         run: |
-          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none"
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none" NSH_FIREBASE_REQUIRE_NATIVE=0
           time nsh package App.tsx --target ios-simulator --out "$RUNNER_TEMP/stub"
       - name: Launch the app without archives
         if: ${{ !cancelled() }}
@@ -373,6 +373,8 @@ jobs:
           nsh test
       - name: Package
         working-directory: examples/native-app
+        env:
+          NSH_FIREBASE_REQUIRE_NATIVE: "0"
         run: |
           time nsh package App.tsx --target ${{ matrix.target }} --out "$RUNNER_TEMP/out"
           find "$RUNNER_TEMP/out" -maxdepth 3

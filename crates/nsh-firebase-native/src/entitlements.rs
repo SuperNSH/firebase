@@ -45,7 +45,10 @@ impl Signing {
 
 #[cfg_attr(not(nshfb_apple), allow(dead_code))]
 fn uses_keychain(product: &str) -> bool {
-    matches!(product, "appCheck" | "installations" | "messaging")
+    matches!(
+        product,
+        "appCheck" | "installations" | "messaging" | "remote-config"
+    )
 }
 
 #[cfg_attr(not(nshfb_apple), allow(dead_code))]
@@ -99,12 +102,13 @@ fn entitled(name: &str) -> bool {
 mod tests {
     use super::*;
 
-    const PRODUCTS: [&str; 5] = [
+    const PRODUCTS: [&str; 6] = [
         "analytics",
         "appCheck",
         "crashlytics",
         "installations",
         "messaging",
+        "remote-config",
     ];
 
     fn listed(names: &[&str]) -> Vec<String> {

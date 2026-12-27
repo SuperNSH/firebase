@@ -32,7 +32,10 @@ mod linked {
         sync::Once,
     };
 
-    use nsh_firebase_core::{WireCall, wire_gen::CoreConfigure};
+    use nsh_firebase_core::{
+        WireCall,
+        wire_gen::{AuthAppleSignIn, AuthGameCenter, CoreConfigure},
+    };
     use objc2::{MainThreadMarker, class, msg_send, rc::Retained, runtime::AnyObject};
     use objc2_foundation::{NSBundle, NSData, NSString};
 
@@ -44,12 +47,13 @@ mod linked {
 
     const OPTIONS_KEY: &str = "NSHFirebaseOptions";
     const NO_REPLY: u64 = 0;
-    const PRODUCTS: [(bool, &str); 5] = [
+    const PRODUCTS: [(bool, &str); 6] = [
         (true, "installations"),
         (cfg!(nshfb_analytics), "analytics"),
         (cfg!(nshfb_app_check), "appCheck"),
         (cfg!(nshfb_crashlytics), "crashlytics"),
         (cfg!(nshfb_messaging), "messaging"),
+        (cfg!(nshfb_remote_config), "remote-config"),
     ];
 
     unsafe extern "C" {
@@ -63,6 +67,10 @@ mod linked {
         fn nshfb_register_crashlytics();
         #[cfg(nshfb_messaging)]
         fn nshfb_register_messaging();
+        #[cfg(nshfb_auth_ui)]
+        fn nshfb_register_auth_ui();
+        #[cfg(nshfb_remote_config)]
+        fn nshfb_register_remote_config();
     }
 
     pub(crate) fn register() {
@@ -93,11 +101,21 @@ mod linked {
     }
 
     pub(crate) fn features() -> Vec<String> {
-        Vec::new()
+        if cfg!(nshfb_auth_ui) && Signing::current().bundled {
+            vec!["auth-ui".to_owned()]
+        } else {
+            Vec::new()
+        }
     }
 
     pub(crate) fn call(id: u64, name: &str, json: &str) -> Result<(), NativeError> {
-        if !admits(name, &products()) {
+        let sheet = [AuthAppleSignIn::NAME, AuthGameCenter::NAME].contains(&name);
+        let admitted = if sheet {
+            !features().is_empty()
+        } else {
+            admits(name, &products())
+        };
+        if !admitted {
             return Err(NativeError::unavailable());
         }
         let (Ok(name), Ok(json)) = (CString::new(name), CString::new(json)) else {
@@ -131,6 +149,14 @@ mod linked {
             #[cfg(nshfb_messaging)]
             if Signing::current().allows("messaging") {
                 unsafe { nshfb_register_messaging() };
+            }
+            #[cfg(nshfb_auth_ui)]
+            if Signing::current().bundled {
+                unsafe { nshfb_register_auth_ui() };
+            }
+            #[cfg(nshfb_remote_config)]
+            if Signing::current().allows("remote-config") {
+                unsafe { nshfb_register_remote_config() };
             }
         });
     }
