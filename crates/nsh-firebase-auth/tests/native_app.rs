@@ -184,7 +184,7 @@ fn apple_without_a_sheet_and_facebook_are_refused_before_a_browser_opens() {
             Ok(json!([apple, facebook]))
         })
     };
-    let network = Arc::new(StubNetwork::new(Vec::new()));
+    let network = Arc::new(StubNetwork::new(Vec::<(String, StubRoute)>::new()));
     let outcome = support::start(scenario, network, true).outcome();
     set_default_host(None);
     assert_eq!(
