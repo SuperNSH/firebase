@@ -115,6 +115,11 @@ async fn every_call_emits_its_vector_and_maps_its_error() {
         native::open_session(&args("firebase.auth.openSession", 0))
     );
     proves!(
+        "firebase.auth.providerSignIn",
+        0,
+        native::provider_sign_in(&args("firebase.auth.providerSignIn", 0))
+    );
+    proves!(
         "firebase.auth.recaptcha",
         0,
         web::recaptcha(&args("firebase.auth.recaptcha", 0))

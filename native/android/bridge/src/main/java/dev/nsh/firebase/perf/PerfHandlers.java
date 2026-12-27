@@ -49,11 +49,13 @@ public final class PerfHandlers {
     public static void stopTrace(Context context, JSONObject json, NshFirebaseReply reply) throws JSONException {
         Wire.PerfStopTraceArgs args = new Wire.PerfStopTraceArgs(json);
         Trace trace = traces.remove(args.id);
-        if (trace != null) {
-            for (String name : keys(args.metrics)) trace.putMetric(name, args.metrics.getLong(name));
-            for (String name : keys(args.attributes)) trace.putAttribute(name, args.attributes.getString(name));
-            trace.stop();
+        if (trace == null) {
+            unknown(reply);
+            return;
         }
+        for (String name : keys(args.metrics)) trace.putMetric(name, args.metrics.getLong(name));
+        for (String name : keys(args.attributes)) trace.putAttribute(name, args.attributes.getString(name));
+        trace.stop();
         reply.resolve();
     }
 
@@ -69,14 +71,16 @@ public final class PerfHandlers {
             throws JSONException {
         Wire.PerfStopHttpMetricArgs args = new Wire.PerfStopHttpMetricArgs(json);
         HttpMetric metric = metrics.remove(args.id);
-        if (metric != null) {
-            if (args.responseCode != null) metric.setHttpResponseCode(args.responseCode.intValue());
-            if (args.requestBytes != null) metric.setRequestPayloadSize(args.requestBytes);
-            if (args.responseBytes != null) metric.setResponsePayloadSize(args.responseBytes);
-            if (args.contentType != null) metric.setResponseContentType(args.contentType);
-            for (String name : keys(args.attributes)) metric.putAttribute(name, args.attributes.getString(name));
-            metric.stop();
+        if (metric == null) {
+            unknown(reply);
+            return;
         }
+        if (args.responseCode != null) metric.setHttpResponseCode(args.responseCode.intValue());
+        if (args.requestBytes != null) metric.setRequestPayloadSize(args.requestBytes);
+        if (args.responseBytes != null) metric.setResponsePayloadSize(args.responseBytes);
+        if (args.contentType != null) metric.setResponseContentType(args.contentType);
+        for (String name : keys(args.attributes)) metric.putAttribute(name, args.attributes.getString(name));
+        metric.stop();
         reply.resolve();
     }
 
@@ -109,8 +113,16 @@ public final class PerfHandlers {
     public static void stopScreenTrace(Context context, JSONObject json, NshFirebaseReply reply)
             throws JSONException {
         ScreenTrace trace = screens.remove(new Wire.PerfStopScreenTraceArgs(json).id);
-        if (trace != null) trace.stop();
+        if (trace == null) {
+            unknown(reply);
+            return;
+        }
+        trace.stop();
         reply.resolve();
+    }
+
+    private static void unknown(NshFirebaseReply reply) {
+        reply.fail("perf/sdk-error", "no open trace or metric has that id");
     }
 
     public static void recordHttpMetric(Context context, JSONObject json, NshFirebaseReply reply)

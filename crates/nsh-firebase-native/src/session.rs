@@ -41,13 +41,18 @@ pub(crate) async fn open(json: String) -> Reply {
     let args: AuthOpenSessionArgs = arguments(AuthOpenSession::NAME, &json)?;
     let request = AuthSessionRequest::new(args.url, args.callback_scheme)
         .ephemeral(args.ephemeral.unwrap_or(false));
+    let url = authorize(request).await?;
+    Ok(json!({ "url": url }).to_string())
+}
+
+pub(crate) async fn authorize(request: AuthSessionRequest) -> Result<String, NativeError> {
     request
         .check()
         .map_err(|error| NativeError::invalid(&error.message))?;
     claim(claimed(&request.callback_scheme))?;
     let _session = CloseOnDrop::begin();
     match open_auth_session(request).await {
-        Ok(AuthSessionOutcome::Completed(url)) => Ok(json!({ "url": url }).to_string()),
+        Ok(AuthSessionOutcome::Completed(url)) => Ok(url),
         Ok(AuthSessionOutcome::Cancelled) => Err(NativeError::new(
             "core/cancelled",
             "the sign-in session was closed",

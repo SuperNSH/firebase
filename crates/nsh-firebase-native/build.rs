@@ -63,7 +63,7 @@ const PRODUCTS: &[Product] = &[
         feature: "AUTH_UI",
         cfg: "nshfb_auth_ui",
         archive: "NshFirebaseAuthUi",
-        on_macos: false,
+        on_macos: true,
         modules: &[],
         frameworks: &["AuthenticationServices", "GameKit"],
     },
@@ -136,7 +136,7 @@ const PRODUCTS: &[Product] = &[
         feature: "REMOTE_CONFIG",
         cfg: "nshfb_remote_config",
         archive: "NshFirebaseRemoteConfig",
-        on_macos: false,
+        on_macos: true,
         modules: &[
             "FirebaseABTesting",
             "FirebaseRemoteConfig",
@@ -240,9 +240,17 @@ fn archives_dir() -> Option<PathBuf> {
 
 fn missing(target: &str, platform: Platform) {
     let message = format!(
-        "no Firebase archives for {target}: run nsh-firebase setup --target {target}, or set NSH_FIREBASE_APPLE_DIR"
+        "no Firebase archives for {target}: run nsh-firebase setup --target {target}, set NSH_FIREBASE_APPLE_DIR, or set NSH_FIREBASE_REQUIRE_NATIVE=0 to build without them"
     );
-    if platform == Platform::Ios && variable("NSH_FIREBASE_REQUIRE_NATIVE") == "1" {
+    let required = match variable("NSH_FIREBASE_REQUIRE_NATIVE").as_str() {
+        "1" => true,
+        "0" => false,
+        _ => {
+            variable("PROFILE") == "release"
+                && PRODUCTS.iter().any(|product| product.is_wanted(platform))
+        }
+    };
+    if required {
         println!("cargo::error={message}");
     } else {
         println!("cargo:warning={message}");

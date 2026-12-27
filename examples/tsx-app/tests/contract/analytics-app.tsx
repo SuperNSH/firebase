@@ -1,6 +1,7 @@
 import {
   getAnalytics,
   getAppInstanceId,
+  getGoogleAnalyticsClientId,
   getSessionId,
   initiateOnDeviceConversionMeasurementWithEmailAddress,
   logEvent,
@@ -60,6 +61,7 @@ mountContract([
   },
   { name: "firebase.analytics.appInstanceId", run: () => getAppInstanceId(analytics) },
   { name: "firebase.analytics.sessionId", run: () => getSessionId(analytics) },
+  { name: "firebase.analytics.getGoogleAnalyticsClientId", run: () => getGoogleAnalyticsClientId(analytics) },
   { name: "firebase.analytics.logTransaction", run: () => logTransaction(analytics, "transactionId") },
   {
     name: "firebase.analytics.initiateOnDeviceConversion",

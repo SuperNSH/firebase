@@ -11,22 +11,26 @@ use std::{
 use futures_util::future::{Either, LocalBoxFuture, select};
 use nsh_core::prelude::{spawn, timer, try_os};
 use nsh_firebase_core::{
-    FirebaseError, WireCall, call, default_host,
+    FirebaseError, WireCall, call, call_within, default_host,
     error::{CANCELLED, TIMEOUT, UNAVAILABLE},
     is_native_supported, lock,
     logging::{LogLevel, log},
+    random_bytes,
     wire_gen::{
         AuthAppleSignIn, AuthAppleSignInArgs, AuthAppleSignInReply, AuthGameCenter,
         AuthGameCenterReply, AuthGoogleSignIn, AuthGoogleSignInArgs, AuthGoogleSignInReply,
         AuthOpenSession, AuthOpenSessionArgs, AuthOpenSessionReply, AuthPlayGames,
-        AuthPlayGamesArgs, AuthPlayGamesReply, AuthSecureDelete, AuthSecureDeleteArgs,
-        AuthSecureGet, AuthSecureGetArgs, AuthSecureSet, AuthSecureSetArgs, AuthVerifyPhone,
-        AuthVerifyPhoneArgs, AuthVerifyPhoneReply, Empty,
+        AuthPlayGamesArgs, AuthPlayGamesReply, AuthProviderSignIn, AuthProviderSignInArgs,
+        AuthProviderSignInReply, AuthSecureDelete, AuthSecureDeleteArgs, AuthSecureGet,
+        AuthSecureGetArgs, AuthSecureSet, AuthSecureSetArgs, AuthVerifyPhone, AuthVerifyPhoneArgs,
+        AuthVerifyPhoneReply, Empty,
     },
 };
+use serde_json::json;
 use tokio::sync::oneshot;
 
 use crate::{
+    auth::Auth,
     credentials::{AppleFullPersonName, AuthCredential},
     error::INVALID_ARGUMENT,
     providers::{
@@ -34,6 +38,7 @@ use crate::{
         PlayGamesAuthProvider,
     },
     store::{KeyValueStore, MemoryStore, store_key},
+    web::IdpResponse,
 };
 
 pub const SESSION_DEADLINE: Duration = Duration::from_millis(AuthOpenSession::TIMEOUT_MS);
@@ -44,7 +49,9 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 pub async fn verify_phone(
     args: &AuthVerifyPhoneArgs,
 ) -> Result<AuthVerifyPhoneReply, FirebaseError> {
-    call::<AuthVerifyPhone>(&*default_host(), args).await
+    let asked = args.timeout_ms.and_then(|ms| u64::try_from(ms).ok());
+    let timeout = Duration::from_millis(asked.unwrap_or(0).max(AuthVerifyPhone::TIMEOUT_MS));
+    call_within::<AuthVerifyPhone>(&*default_host(), args, timeout).await
 }
 
 pub async fn apple_sign_in(
@@ -87,6 +94,15 @@ pub async fn open_session_within(
     let (_turn, replaced) = begin_session();
     let host = default_host();
     session_outcome(call::<AuthOpenSession>(&*host, args), replaced, deadline).await
+}
+
+pub async fn provider_sign_in(
+    args: &AuthProviderSignInArgs,
+) -> Result<AuthProviderSignInReply, FirebaseError> {
+    let (_turn, replaced) = begin_session();
+    let host = default_host();
+    let session = call::<AuthProviderSignIn>(&*host, args);
+    session_outcome(session, replaced, SESSION_DEADLINE).await
 }
 
 struct SessionTurn(u64);
@@ -292,22 +308,93 @@ async fn server_client_id(
         })
 }
 
+pub(crate) async fn signs_in_through_browser(provider: &FederatedAuthProvider) -> bool {
+    let sheet = match provider.provider_id() {
+        GameCenterAuthProvider::PROVIDER_ID | PlayGamesAuthProvider::PROVIDER_ID => return false,
+        AppleAuthProvider::PROVIDER_ID => Some(AuthAppleSignIn::NAME),
+        GoogleAuthProvider::PROVIDER_ID => Some(AuthGoogleSignIn::NAME),
+        _ => None,
+    };
+    if let Some(sheet) = sheet
+        && is_native_supported(sheet).await
+    {
+        return false;
+    }
+    is_native_supported(AuthProviderSignIn::NAME).await
+}
+
+pub(crate) async fn browser_credential(
+    auth: &Auth,
+    provider: &FederatedAuthProvider,
+) -> Result<AuthCredential, FirebaseError> {
+    let options = &auth.app().options;
+    let scopes = provider.scopes();
+    let parameters = provider.custom_parameters();
+    let host = default_host();
+    let args = AuthProviderSignInArgs {
+        provider_id: provider.provider_id().to_owned(),
+        api_key: options.api_key.clone(),
+        auth_domain: auth.get_custom_auth_domain(),
+        app_id: options.app_id.clone(),
+        bundle_id: host
+            .capabilities()
+            .and_then(|capabilities| capabilities.application_id),
+        scopes: (!scopes.is_empty()).then(|| scopes.to_vec()),
+        custom_parameters: (!parameters.is_empty()).then(|| json!(parameters)),
+        tenant_id: auth.tenant_id(),
+        language_code: auth.language_code(),
+        emulator: auth
+            .emulator_config()
+            .map(|emulator| format!("{}:{}", emulator.host, emulator.port)),
+    };
+    let reply = provider_sign_in(&args).await?;
+    Ok(AuthCredential::Idp(IdpResponse {
+        provider_id: args.provider_id,
+        request_uri: reply.request_uri,
+        session_id: reply.session_id,
+    }))
+}
+
+fn apple_nonce() -> String {
+    let mut bytes = [0_u8; 32];
+    random_bytes(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn apple_name(reply: &AuthAppleSignInReply) -> Option<AppleFullPersonName> {
+    let name = AppleFullPersonName {
+        name_prefix: reply.name_prefix.clone(),
+        given_name: reply.given_name.clone(),
+        middle_name: reply.middle_name.clone(),
+        family_name: reply.family_name.clone(),
+        name_suffix: reply.name_suffix.clone(),
+        nickname: reply.nickname.clone(),
+    };
+    if name != AppleFullPersonName::default() {
+        return Some(name);
+    }
+    reply.full_name.clone().map(|full| AppleFullPersonName {
+        given_name: Some(full),
+        ..AppleFullPersonName::default()
+    })
+}
+
 pub(crate) async fn provider_credential(
     provider: &FederatedAuthProvider,
 ) -> Result<AuthCredential, FirebaseError> {
     match provider.provider_id() {
         AppleAuthProvider::PROVIDER_ID => {
             let scopes = provider.scopes();
+            let nonce = apple_nonce();
             let args = AuthAppleSignInArgs {
-                nonce: None,
+                nonce: Some(nonce.clone()),
                 scopes: (!scopes.is_empty()).then(|| scopes.to_vec()),
             };
             let reply = apple_sign_in(&args).await?;
-            let full_name = reply.full_name.map(|name| AppleFullPersonName {
-                given_name: Some(name),
-                ..AppleFullPersonName::default()
-            });
-            let credential = AppleAuthProvider::credential(&reply.id_token, None, full_name);
+            let full_name = apple_name(&reply);
+            let mut credential =
+                AppleAuthProvider::credential(&reply.id_token, Some(&nonce), full_name);
+            credential.authorization_code = reply.authorization_code;
             Ok(AuthCredential::OAuth(credential))
         }
         GameCenterAuthProvider::PROVIDER_ID => {
@@ -355,13 +442,21 @@ mod tests {
 
     struct Sheets;
 
+    static APPLE_ARGS: std::sync::Mutex<Option<JsonValue>> = std::sync::Mutex::new(None);
+
     impl FirebaseHost for Sheets {
-        fn call(&self, name: &str, _args: JsonValue) -> HostCallFuture {
+        fn call(&self, name: &str, args: JsonValue) -> HostCallFuture {
             let reply: Result<JsonValue, FirebaseError> = match name {
-                "firebase.auth.appleSignIn" => Ok(json!({
-                    "idToken": "apple-id-token",
-                    "fullName": "Ada Lovelace",
-                })),
+                "firebase.auth.appleSignIn" => {
+                    *APPLE_ARGS.lock().unwrap() = Some(args);
+                    Ok(json!({
+                        "idToken": "apple-id-token",
+                        "authorizationCode": "apple-code",
+                        "fullName": "Ada Lovelace",
+                        "givenName": "Ada",
+                        "familyName": "Lovelace",
+                    }))
+                }
                 "firebase.auth.googleSignIn" => Ok(json!({ "idToken": "google-id-token" })),
                 "firebase.auth.playGames" => Ok(json!({ "serverAuthCode": "fake-code" })),
                 _ => Err(FirebaseError::new(UNAVAILABLE, "no sheet")),
@@ -406,8 +501,14 @@ mod tests {
         set_default_host(Some(Arc::new(Sheets) as Arc<dyn FirebaseHost>));
         let apple = oauth(&AppleAuthProvider::provider()).await;
         assert_eq!(apple.id_token.as_deref(), Some("apple-id-token"));
-        let name = apple.full_name.and_then(|name| name.given_name);
-        assert_eq!(name.as_deref(), Some("Ada Lovelace"));
+        let nonce = apple.raw_nonce.clone().unwrap_or_default();
+        assert_eq!(nonce.len(), 64, "the Apple sign-in carries no nonce");
+        let asked = APPLE_ARGS.lock().unwrap().take().unwrap();
+        assert_eq!(asked["nonce"], json!(nonce));
+        assert_eq!(apple.to_json()["authorizationCode"], "apple-code");
+        let name = apple.full_name.unwrap_or_default();
+        assert_eq!(name.given_name.as_deref(), Some("Ada"));
+        assert_eq!(name.family_name.as_deref(), Some("Lovelace"));
         let client = BTreeMap::from([("client_id".to_owned(), "fake-web-client".to_owned())]);
         let google = GoogleAuthProvider::provider().set_custom_parameters(client.clone());
         let google = oauth(&google).await;

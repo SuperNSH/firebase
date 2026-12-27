@@ -3,15 +3,15 @@ use std::sync::Arc;
 use nsh_firebase_core::{
     FirebaseError, FirebaseHost, call,
     wire_gen::{
-        AnalyticsAppInstanceId, AnalyticsInitiateOnDeviceConversion,
-        AnalyticsInitiateOnDeviceConversionArgs, AnalyticsLogEvent, AnalyticsLogEventArgs,
-        AnalyticsLogScreenView, AnalyticsLogScreenViewArgs, AnalyticsLogTransaction,
-        AnalyticsLogTransactionArgs, AnalyticsResetData, AnalyticsSessionId,
-        AnalyticsSetCollectionEnabled, AnalyticsSetCollectionEnabledArgs, AnalyticsSetConsent,
-        AnalyticsSetConsentArgs, AnalyticsSetDefaultEventParameters,
-        AnalyticsSetDefaultEventParametersArgs, AnalyticsSetSessionTimeout,
-        AnalyticsSetSessionTimeoutArgs, AnalyticsSetUserId, AnalyticsSetUserIdArgs,
-        AnalyticsSetUserProperty, AnalyticsSetUserPropertyArgs, Empty,
+        AnalyticsAppInstanceId, AnalyticsGetGoogleAnalyticsClientId,
+        AnalyticsInitiateOnDeviceConversion, AnalyticsInitiateOnDeviceConversionArgs,
+        AnalyticsLogEvent, AnalyticsLogEventArgs, AnalyticsLogScreenView,
+        AnalyticsLogScreenViewArgs, AnalyticsLogTransaction, AnalyticsLogTransactionArgs,
+        AnalyticsResetData, AnalyticsSessionId, AnalyticsSetCollectionEnabled,
+        AnalyticsSetCollectionEnabledArgs, AnalyticsSetConsent, AnalyticsSetConsentArgs,
+        AnalyticsSetDefaultEventParameters, AnalyticsSetDefaultEventParametersArgs,
+        AnalyticsSetSessionTimeout, AnalyticsSetSessionTimeoutArgs, AnalyticsSetUserId,
+        AnalyticsSetUserIdArgs, AnalyticsSetUserProperty, AnalyticsSetUserPropertyArgs, Empty,
     },
 };
 use serde_json::{Map, Value as JsonValue};
@@ -157,6 +157,11 @@ impl NativeAnalytics {
     pub async fn get_session_id(&self) -> Result<Option<i64>, FirebaseError> {
         let reply = call::<AnalyticsSessionId>(&*self.host, &Empty {}).await?;
         Ok(reply.id.and_then(|id| id.parse().ok()))
+    }
+
+    pub async fn get_google_analytics_client_id(&self) -> Result<String, FirebaseError> {
+        let reply = call::<AnalyticsGetGoogleAnalyticsClientId>(&*self.host, &Empty {}).await?;
+        Ok(reply.client_id)
     }
 
     pub async fn log_transaction(&self, transaction_id: &str) -> Result<(), FirebaseError> {

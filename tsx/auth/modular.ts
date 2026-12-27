@@ -144,7 +144,7 @@ export function reauthenticateWithPhoneNumber(
 }
 
 function providerCredential(auth: Auth, provider: AuthProvider): Promise<AuthCredential> {
-  return platform.os === "web" ? webProviderCredential(provider, auth) : nativeProviderCredential(provider);
+  return platform.os === "web" ? webProviderCredential(provider, auth) : nativeProviderCredential(auth, provider);
 }
 
 export async function signInWithProvider(auth: Auth, provider: AuthProvider): Promise<UserCredential> {

@@ -12,9 +12,17 @@ use crate::{features, flags::Resource, kotlin};
 
 const CONFIG: &str = "android/res/values/nsh_firebase.xml";
 const FLAGS: &str = "android/res/values/nsh_firebase_flags.xml";
+pub(crate) const BRIDGE: &str = "android/nsh-firebase-bridge.aar";
 
 pub(crate) fn config_file(app: &Path) -> PathBuf {
     app.join(CONFIG)
+}
+
+pub(crate) fn app_id(app: &Path) -> Option<String> {
+    let text = fs::read_to_string(config_file(app)).ok()?;
+    let value = text.split(r#"name="google_app_id""#).nth(1)?;
+    let value = value.split_once('>')?.1.split_once('<')?.0;
+    Some(value.to_owned())
 }
 
 pub(crate) fn write_config(app: &Path, values: &BTreeMap<String, String>) -> Result<()> {

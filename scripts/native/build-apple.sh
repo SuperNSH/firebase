@@ -16,7 +16,7 @@ esac
 
 binaries=(FirebaseAnalytics GoogleAppMeasurement GoogleAppMeasurementIdentitySupport)
 case $sdk in
-  macosx) products_wanted=(NshFirebaseBridge NshFirebaseAnalytics NshFirebaseAppCheck NshFirebaseCrashlytics NshFirebaseMessaging) ;;
+  macosx) products_wanted=(NshFirebaseBridge NshFirebaseAnalytics NshFirebaseAppCheck NshFirebaseAuthUi NshFirebaseCrashlytics NshFirebaseMessaging NshFirebaseRemoteConfig) ;;
   *) binaries+=(GoogleAdsOnDeviceConversion); products_wanted=() ;;
 esac
 

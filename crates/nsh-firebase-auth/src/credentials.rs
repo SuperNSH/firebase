@@ -71,6 +71,7 @@ pub struct OAuthCredential {
     pub server_auth_code: Option<String>,
     pub pending_token: Option<String>,
     pub full_name: Option<AppleFullPersonName>,
+    pub authorization_code: Option<String>,
 }
 
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -344,6 +345,13 @@ impl OAuthCredential {
         Ok(pairs.join("&"))
     }
 
+    pub(crate) fn keeping(mut self, sent: Option<&AuthCredential>) -> Self {
+        if let Some(AuthCredential::OAuth(sent)) = sent {
+            self.authorization_code.clone_from(&sent.authorization_code);
+        }
+        self
+    }
+
     pub(crate) fn of_reply(reply: &JsonValue) -> Option<Self> {
         let credential = Self {
             provider_id: text_of(reply, "providerId")?,
@@ -370,6 +378,7 @@ impl OAuthCredential {
             "secret": self.secret,
             "serverAuthCode": self.server_auth_code,
             "pendingToken": self.pending_token,
+            "authorizationCode": self.authorization_code,
         })
     }
 
@@ -383,6 +392,7 @@ impl OAuthCredential {
             server_auth_code: text_of(json, "serverAuthCode"),
             pending_token: text_of(json, "pendingToken"),
             full_name: None,
+            authorization_code: text_of(json, "authorizationCode"),
         })
     }
 }

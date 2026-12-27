@@ -31,6 +31,9 @@ import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
 import com.google.firebase.analytics.FirebaseAnalytics;
 import com.google.firebase.appcheck.AppCheckToken;
+import com.google.firebase.appdistribution.AppDistributionRelease;
+import com.google.firebase.appdistribution.FirebaseAppDistribution;
+import com.google.firebase.appdistribution.FirebaseAppDistributionException;
 import com.google.firebase.appcheck.FirebaseAppCheck;
 import com.google.firebase.appcheck.debug.internal.DebugAppCheckProvider;
 import com.google.firebase.appcheck.internal.DefaultFirebaseAppCheck;
@@ -38,6 +41,7 @@ import com.google.firebase.appcheck.internal.NetworkClient;
 import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory;
 import com.google.firebase.crashlytics.FirebaseCrashlytics;
 import com.google.firebase.crashlytics.NshFirebaseFatalError;
+import com.google.firebase.inappmessaging.FirebaseInAppMessaging;
 import com.google.firebase.installations.FirebaseInstallations;
 import com.google.firebase.installations.InstallationTokenResult;
 import com.google.firebase.messaging.FirebaseMessaging;
@@ -131,7 +135,7 @@ public class ProductHandlersTest {
     public void theCapabilitiesListEveryLinkedProduct() throws JSONException {
         JSONObject reply = call(Wire.CORE_CAPABILITIES, "{}").reply();
         assertEquals("[\"installations\",\"analytics\",\"crashlytics\",\"messaging\",\"perf\","
-                + "\"remote-config\",\"appCheck\"]",
+                + "\"remote-config\",\"appCheck\",\"inAppMessaging\",\"appDistribution\"]",
                 reply.getJSONArray("products").toString());
         assertEquals("[\"auth-ui\",\"phone-auth\",\"files\"]", reply.getJSONArray("features").toString());
         assertEquals(2, reply.getInt("protocol"));
@@ -252,7 +256,6 @@ public class ProductHandlersTest {
                     "{\"url\":\"https://demo-nsh.test/\",\"method\":\"GET\"}").reply().getString("id");
             call(Wire.PERF_STOP_HTTP_METRIC, "{\"id\":\"" + http
                     + "\",\"responseCode\":204,\"contentType\":\"text/plain\"}").reply();
-            call(Wire.PERF_STOP_TRACE, "{\"id\":\"absent\"}").reply();
         }
         verify(trace).start();
         verify(trace).putMetric("rows", 4L);
@@ -261,6 +264,62 @@ public class ProductHandlersTest {
         verify(metric).setHttpResponseCode(204);
         verify(metric).setResponseContentType("text/plain");
         verify(metric).stop();
+    }
+
+    @Test
+    public void stoppingAnUnknownTraceOrMetricFails() throws JSONException {
+        assertEquals("perf/sdk-error", call(Wire.PERF_STOP_TRACE, "{\"id\":\"absent\"}").code());
+        assertEquals("perf/sdk-error", call(Wire.PERF_STOP_HTTP_METRIC, "{\"id\":\"absent\"}").code());
+        assertEquals("perf/sdk-error", call(Wire.PERF_STOP_SCREEN_TRACE, "{\"id\":\"absent\"}").code());
+    }
+
+    @Test
+    public void theMessageDisplayIsInstalledWhenTheAppIsConfigured() throws JSONException {
+        FirebaseInAppMessaging messaging = mock(FirebaseInAppMessaging.class);
+        try (MockedStatic<FirebaseInAppMessaging> sdk = mockStatic(FirebaseInAppMessaging.class)) {
+            sdk.when(FirebaseInAppMessaging::getInstance).thenReturn(messaging);
+            call(Wire.CORE_CONFIGURE, "{\"options\":{\"appId\":\"1:123456789012:android:abc123def456\","
+                    + "\"apiKey\":\"AIzaSyFAKE-nsh-firebase-demo-0000000000\",\"projectId\":\"demo-nsh\"}}")
+                    .reply();
+        }
+        verify(messaging).setMessageDisplayComponent(any());
+    }
+
+    @Test
+    public void aTesterChecksForANewRelease() throws JSONException {
+        FirebaseAppDistribution distribution = mock(FirebaseAppDistribution.class);
+        AppDistributionRelease release = mock(AppDistributionRelease.class);
+        when(release.getDisplayVersion()).thenReturn("1.2");
+        when(release.getVersionCode()).thenReturn(7L);
+        when(release.getReleaseNotes()).thenReturn("notes");
+        when(distribution.isTesterSignedIn()).thenReturn(true);
+        when(distribution.signInTester()).thenReturn(Tasks.forResult(null));
+        when(distribution.checkForNewRelease()).thenReturn(Tasks.forResult(release));
+        try (MockedStatic<FirebaseAppDistribution> sdk = mockStatic(FirebaseAppDistribution.class)) {
+            sdk.when(FirebaseAppDistribution::getInstance).thenReturn(distribution);
+            assertTrue(call("firebase.appDistribution.isTesterSignedIn", "{}").reply().getBoolean("signedIn"));
+            call("firebase.appDistribution.signInTester", "{}").reply();
+            call("firebase.appDistribution.signOutTester", "{}").reply();
+            JSONObject found = call("firebase.appDistribution.checkForUpdate", "{}").reply().getJSONObject("release");
+            assertEquals("1.2", found.getString("displayVersion"));
+            assertEquals("7", found.getString("buildVersion"));
+            assertEquals("notes", found.getString("releaseNotes"));
+            when(distribution.checkForNewRelease()).thenReturn(Tasks.forResult(null));
+            assertTrue(call("firebase.appDistribution.checkForUpdate", "{}").reply().isNull("release"));
+        }
+        verify(distribution).signOutTester();
+    }
+
+    @Test
+    public void appDistributionWithoutTheTesterSdkIsUnavailable() throws JSONException {
+        FirebaseAppDistribution distribution = mock(FirebaseAppDistribution.class);
+        FirebaseAppDistributionException missing = mock(FirebaseAppDistributionException.class);
+        when(missing.getErrorCode()).thenReturn(FirebaseAppDistributionException.Status.NOT_IMPLEMENTED);
+        when(distribution.signInTester()).thenReturn(Tasks.forException(missing));
+        try (MockedStatic<FirebaseAppDistribution> sdk = mockStatic(FirebaseAppDistribution.class)) {
+            sdk.when(FirebaseAppDistribution::getInstance).thenReturn(distribution);
+            assertEquals("core/unavailable", call("firebase.appDistribution.signInTester", "{}").code());
+        }
     }
 
     @Test

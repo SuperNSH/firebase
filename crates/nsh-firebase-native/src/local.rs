@@ -15,6 +15,9 @@ pub(crate) fn call(name: &str, json: &str) -> Option<Work> {
             return Some(in_engine(crate::session::open(json.to_owned())));
         }
         "firebase.auth.closeSession" => return Some(in_engine(crate::session::close())),
+        "firebase.auth.providerSignIn" => {
+            return Some(in_engine(crate::provider::sign_in(json.to_owned())));
+        }
         _ => {}
     }
     #[cfg(nshfb_secure)]

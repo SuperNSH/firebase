@@ -2,7 +2,7 @@ import { UrlScheme } from "nsh";
 
 import { type CallOptions, getApp, nativeCall, type WireCalls } from "../../core";
 import { Auth, authOf } from "../auth";
-import { AuthCredential, type Exchange, type ExchangeMode } from "../credentials";
+import { type AuthCredential, IdpResponseCredential } from "../credentials";
 import { authError } from "../error";
 import { type AuthProvider, FederatedAuthProvider } from "../providers";
 import { textOf } from "../wire";
@@ -13,28 +13,6 @@ const CALLBACK_PATH = "/__/nsh-firebase/callback";
 
 export function recaptcha(args: Recaptcha["args"], options?: CallOptions): Promise<Recaptcha["reply"]> {
   return nativeCall("firebase.auth.recaptcha", args, options);
-}
-
-class IdpResponseCredential extends AuthCredential {
-  constructor(
-    providerId: string,
-    readonly requestUri: string,
-    readonly sessionId: string,
-  ) {
-    super(providerId, providerId);
-  }
-
-  exchange(mode: ExchangeMode, idToken: string | null): Exchange {
-    const body = {
-      requestUri: this.requestUri,
-      sessionId: this.sessionId,
-      returnIdpCredential: true,
-      returnSecureToken: true,
-      ...(mode === "reauthenticate" ? { autoCreate: false } : {}),
-      ...(idToken === null ? {} : { idToken }),
-    };
-    return { operation: "accounts:signInWithIdp", body };
-  }
 }
 
 function callbackUrl(page: string | null): string | null {

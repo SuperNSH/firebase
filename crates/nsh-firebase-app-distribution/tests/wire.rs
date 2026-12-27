@@ -50,6 +50,11 @@ fn every_call_emits_its_vector_and_maps_its_error() {
             "firebase.appDistribution.checkForUpdate",
             d.check_for_update()
         );
+        check_call!(
+            fake,
+            "firebase.appDistribution.updateIfNewReleaseAvailable",
+            d.update_if_new_release_available()
+        );
         assert!(fake.missing().is_empty());
     });
 }
@@ -81,6 +86,7 @@ fn every_call_is_unavailable_without_native_code() {
             d.sign_in_tester().await.err(),
             d.sign_out_tester().await.err(),
             d.check_for_update().await.err(),
+            d.update_if_new_release_available().await.err(),
         ] {
             assert_eq!(error.unwrap().code, "core/unavailable");
         }

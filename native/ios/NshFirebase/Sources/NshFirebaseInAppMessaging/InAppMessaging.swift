@@ -72,6 +72,7 @@ public func nshfbRegisterInAppMessaging() {
 
         var custom = false
         private var shown: [String: Shown] = [:]
+        private weak var onScreen: MessageViewController?
 
         func install() {
             InAppMessaging.inAppMessaging().messageDisplayComponent = self
@@ -103,18 +104,23 @@ public func nshfbRegisterInAppMessaging() {
                 try? report(id, "error", nil)
                 return
             }
-            let alert = UIAlertController(title: content.title, message: content.body, preferredStyle: .alert)
-            for button in content.buttons {
-                alert.addAction(
-                    UIAlertAction(title: button.title, style: .default) { _ in
-                        try? self.report(id, "click", button.id)
-                    })
+            var buttons = content.buttons.map { button in
+                MessageViewController.Button(title: button.title) { self.close(id, "click", button.id) }
             }
-            alert.addAction(
-                UIAlertAction(title: "Close", style: .cancel) { _ in
-                    try? self.report(id, "dismiss", "clickedCancel")
-                })
-            presenter.present(alert, animated: true) { try? self.report(id, "impression", nil) }
+            buttons.append(.init(title: "Close") { self.close(id, "dismiss", "clickedCancel") })
+            let heading = content.imageOnly && content.image != nil ? nil : content.title
+            let controller = MessageViewController(
+                title: heading, body: content.body, image: content.image, buttons: buttons)
+            onScreen = controller
+            presenter.present(controller, animated: true) { try? self.report(id, "impression", nil) }
+        }
+
+        private func close(_ id: String, _ action: String, _ detail: String) {
+            guard let onScreen else {
+                try? report(id, action, detail)
+                return
+            }
+            onScreen.dismiss(animated: true) { try? self.report(id, action, detail) }
         }
 
         func report(_ id: String, _ action: String, _ detail: String?) throws {
@@ -171,6 +177,101 @@ public func nshfbRegisterInAppMessaging() {
         }
     }
 
+    final class MessageViewController: UIViewController {
+        struct Button {
+            let title: String
+            let press: () -> Void
+        }
+
+        private let heading: String?
+        private let message: String?
+        private let image: Data?
+        private let buttons: [Button]
+
+        init(title: String?, body: String?, image: Data?, buttons: [Button]) {
+            heading = title
+            message = body
+            self.image = image
+            self.buttons = buttons
+            super.init(nibName: nil, bundle: nil)
+            modalPresentationStyle = .overFullScreen
+            modalTransitionStyle = .crossDissolve
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { nil }
+
+        func press(_ index: Int) {
+            guard buttons.indices.contains(index) else { return }
+            buttons[index].press()
+        }
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            view.backgroundColor = UIColor.black.withAlphaComponent(0.4)
+            let card = UIView()
+            card.backgroundColor = .systemBackground
+            card.layer.cornerRadius = 14
+            let scroll = UIScrollView()
+            let stack = UIStackView()
+            stack.axis = .vertical
+            stack.spacing = 12
+            for child in [card, scroll, stack] as [UIView] { child.translatesAutoresizingMaskIntoConstraints = false }
+            view.addSubview(card)
+            card.addSubview(scroll)
+            scroll.addSubview(stack)
+
+            let safe = view.safeAreaLayoutGuide
+            let width = card.widthAnchor.constraint(equalTo: safe.widthAnchor, constant: -48)
+            width.priority = .defaultHigh
+            let height = scroll.heightAnchor.constraint(equalTo: stack.heightAnchor)
+            height.priority = .defaultHigh
+            NSLayoutConstraint.activate([
+                card.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+                card.centerYAnchor.constraint(equalTo: safe.centerYAnchor),
+                card.widthAnchor.constraint(lessThanOrEqualToConstant: 400),
+                card.heightAnchor.constraint(lessThanOrEqualTo: safe.heightAnchor, constant: -32),
+                width, height,
+                scroll.topAnchor.constraint(equalTo: card.topAnchor, constant: 16),
+                scroll.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -16),
+                scroll.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 16),
+                scroll.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -16),
+                stack.topAnchor.constraint(equalTo: scroll.contentLayoutGuide.topAnchor),
+                stack.bottomAnchor.constraint(equalTo: scroll.contentLayoutGuide.bottomAnchor),
+                stack.leadingAnchor.constraint(equalTo: scroll.contentLayoutGuide.leadingAnchor),
+                stack.trailingAnchor.constraint(equalTo: scroll.contentLayoutGuide.trailingAnchor),
+                stack.widthAnchor.constraint(equalTo: scroll.frameLayoutGuide.widthAnchor),
+            ])
+            fill(stack)
+        }
+
+        private func fill(_ stack: UIStackView) {
+            if let picture = image.flatMap({ UIImage(data: $0) }) {
+                let shown = UIImageView(image: picture)
+                shown.contentMode = .scaleAspectFit
+                shown.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+                stack.addArrangedSubview(shown)
+                shown.heightAnchor.constraint(lessThanOrEqualTo: view.heightAnchor, multiplier: 0.5).isActive = true
+            }
+            for (text, style) in [(heading, UIFont.TextStyle.headline), (message, UIFont.TextStyle.body)] {
+                guard let text, !text.isEmpty else { continue }
+                let label = UILabel()
+                label.text = text
+                label.font = .preferredFont(forTextStyle: style)
+                label.adjustsFontForContentSizeCategory = true
+                label.numberOfLines = 0
+                label.textAlignment = .center
+                stack.addArrangedSubview(label)
+            }
+            for (index, button) in buttons.enumerated() {
+                let control = UIButton(type: .system)
+                control.setTitle(button.title, for: .normal)
+                control.addAction(UIAction { [weak self] _ in self?.press(index) }, for: .touchUpInside)
+                stack.addArrangedSubview(control)
+            }
+        }
+    }
+
     struct MessageContent {
         struct Button {
             let id: String
@@ -182,6 +283,8 @@ public func nshfbRegisterInAppMessaging() {
         private(set) var buttons: [Button] = []
         private(set) var title: String?
         private(set) var body: String?
+        private(set) var image: Data?
+        private(set) var imageOnly = false
 
         init(_ message: InAppMessagingDisplayMessage) {
             json["campaign"] = Self.campaign(message)
@@ -194,21 +297,26 @@ public func nshfbRegisterInAppMessaging() {
             case let card as InAppMessagingCardDisplay:
                 describe(card.title, card.body, card.textColor, card.displayBackgroundColor)
                 json["imageUrl"] = card.portraitImageData.imageURL
+                image = card.portraitImageData.imageRawData
                 json["landscapeImageUrl"] = card.landscapeImageData?.imageURL
                 add("primary", "primaryAction", card.primaryActionButton, card.primaryActionURL)
                 add("secondary", "secondaryAction", card.secondaryActionButton, card.secondaryActionURL)
             case let modal as InAppMessagingModalDisplay:
                 describe(modal.title, modal.bodyText, modal.textColor, modal.displayBackgroundColor)
                 json["imageUrl"] = modal.imageData?.imageURL
+                image = modal.imageData?.imageRawData
                 add("action", "action", modal.actionButton, modal.actionURL)
             case let banner as InAppMessagingBannerDisplay:
                 describe(banner.title, banner.bodyText, banner.textColor, banner.displayBackgroundColor)
                 json["imageUrl"] = banner.imageData?.imageURL
+                image = banner.imageData?.imageRawData
                 add("action", "action", nil, banner.actionURL)
-            case let image as InAppMessagingImageOnlyDisplay:
+            case let picture as InAppMessagingImageOnlyDisplay:
                 title = message.campaignInfo.campaignName
-                json["imageUrl"] = image.imageData.imageURL
-                add("action", "action", nil, image.actionURL)
+                json["imageUrl"] = picture.imageData.imageURL
+                image = picture.imageData.imageRawData
+                imageOnly = true
+                add("action", "action", nil, picture.actionURL)
             default:
                 title = message.campaignInfo.campaignName
             }

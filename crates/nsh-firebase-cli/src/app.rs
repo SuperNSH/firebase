@@ -1,7 +1,8 @@
 use std::{
     collections::BTreeSet,
-    fs,
+    env, fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 use anyhow::{Context, Result, bail};
@@ -57,6 +58,41 @@ impl App {
 
     pub(crate) fn depends_on_native(&self) -> Result<bool> {
         Ok(self.dependency().is_some() || self.cargo_dependency()?.is_some())
+    }
+
+    pub(crate) fn native_dir(&self) -> Result<Option<PathBuf>> {
+        if let Some(path) = self
+            .dependency()
+            .and_then(|dependency| dependency["path"].as_str())
+        {
+            return Ok(Some(self.dir.join(path)));
+        }
+        if self.cargo_dependency()?.is_none() {
+            return Ok(None);
+        }
+        let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+        let output = Command::new(cargo)
+            .args(["metadata", "--format-version", "1", "--manifest-path"])
+            .arg(self.dir.join("Cargo.toml"))
+            .output()
+            .context("run cargo metadata")?;
+        if !output.status.success() {
+            bail!(
+                "cargo metadata failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            );
+        }
+        let metadata: Value =
+            serde_json::from_slice(&output.stdout).context("read what cargo metadata printed")?;
+        let manifest = metadata["packages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|package| package["name"] == NATIVE)
+            .and_then(|package| package["manifest_path"].as_str());
+        Ok(manifest
+            .and_then(|manifest| Path::new(manifest).parent())
+            .map(Path::to_owned))
     }
 
     pub(crate) fn features(&self, extra: &[String]) -> Result<Vec<String>> {

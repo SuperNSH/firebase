@@ -2,6 +2,7 @@
   "name": "firebase.auth.verifyPhone",
   "args": [
     {
+      "app": "app",
       "phoneNumber": "+15555550100",
       "timeoutMs": 1767258000000,
       "resendToken": "resendToken",

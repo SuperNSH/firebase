@@ -18,6 +18,7 @@ export interface OAuthCredentialOptions {
   secret?: string;
   serverAuthCode?: string;
   pendingToken?: string;
+  authorizationCode?: string;
   fullName?: AppleFullPersonName;
 }
 
@@ -67,6 +68,28 @@ function withIdToken(body: Reply, idToken: string | null): Reply {
   return { ...body, returnSecureToken: true, ...(idToken === null ? {} : { idToken }) };
 }
 
+export class IdpResponseCredential extends AuthCredential {
+  constructor(
+    providerId: string,
+    readonly requestUri: string,
+    readonly sessionId: string,
+  ) {
+    super(providerId, providerId);
+  }
+
+  exchange(mode: ExchangeMode, idToken: string | null): Exchange {
+    const body = {
+      requestUri: this.requestUri,
+      sessionId: this.sessionId,
+      returnIdpCredential: true,
+      returnSecureToken: true,
+      ...(mode === "reauthenticate" ? { autoCreate: false } : {}),
+      ...(idToken === null ? {} : { idToken }),
+    };
+    return { operation: "accounts:signInWithIdp", body };
+  }
+}
+
 export class EmailAuthCredential extends AuthCredential {
   constructor(
     signInMethod: "password" | "emailLink",
@@ -105,6 +128,7 @@ export class OAuthCredential extends AuthCredential {
   readonly secret?: string;
   readonly serverAuthCode?: string;
   readonly pendingToken?: string;
+  readonly authorizationCode?: string;
   readonly fullName?: AppleFullPersonName;
 
   constructor(providerId: string, options: OAuthCredentialOptions) {
@@ -115,6 +139,7 @@ export class OAuthCredential extends AuthCredential {
     this.secret = options.secret;
     this.serverAuthCode = options.serverAuthCode;
     this.pendingToken = options.pendingToken;
+    this.authorizationCode = options.authorizationCode;
     if (providerId === "apple.com" && appleName(options.fullName) !== null) this.fullName = options.fullName;
   }
 
@@ -140,6 +165,7 @@ export class OAuthCredential extends AuthCredential {
       secret: text("secret"),
       serverAuthCode: text("serverAuthCode"),
       pendingToken: text("pendingToken"),
+      authorizationCode: text("authorizationCode"),
       fullName: (parsed.fullName ?? undefined) as AppleFullPersonName | undefined,
     });
   }

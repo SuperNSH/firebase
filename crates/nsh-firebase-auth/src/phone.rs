@@ -365,6 +365,7 @@ impl Auth {
             .timeout
             .map(|timeout| i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX));
         let reply = native::verify_phone(&AuthVerifyPhoneArgs {
+            app: Some(self.name().to_owned()),
             phone_number: phone_number.to_owned(),
             timeout_ms: timeout,
             resend_token: self

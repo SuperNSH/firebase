@@ -3,13 +3,16 @@ name: native
 on:
   push:
     branches: [master, "fb/**"]
-    paths:
+    paths: &paths
       - ".github/workflows/native.yml"
       - "crates/nsh-firebase-native/**"
       - "examples/native-app/**"
       - "native/**"
       - "scripts/launch/**"
       - "scripts/native/**"
+      - "contract/**"
+  pull_request:
+    paths: *paths
   workflow_dispatch:
 
 concurrency:
@@ -130,7 +133,7 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: examples/native-app
         run: |
-          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none"
+          export NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none" NSH_FIREBASE_REQUIRE_NATIVE=0
           time nsh package App.tsx --target ios-simulator --out "$RUNNER_TEMP/stub"
       - name: Launch the app without archives
         if: ${{ !cancelled() }}
@@ -293,6 +296,18 @@ jobs:
           app=$(find "$RUNNER_TEMP/native" -path '*/Contents/MacOS/*' -type f)
           scripts/launch/desktop.sh "$app" "$RUNNER_TEMP/run.log" "$RUNNER_TEMP/run.json" "$HOME/Library/Application Support/$APP_ID/logs/app.log"
           scripts/launch/verify.sh "$RUNNER_TEMP/run.json" macos
+      - name: Remote Config is built for macOS
+        if: ${{ !cancelled() }}
+        run: test -f "$RUNNER_TEMP/apple/aarch64-apple-darwin/libNshFirebaseRemoteConfig.a"
+      - name: A release package without the archives fails
+        if: ${{ !cancelled() }}
+        working-directory: examples/native-app
+        run: |
+          if NSH_FIREBASE_APPLE_DIR="$RUNNER_TEMP/none" nsh package App.tsx --target macos --out "$RUNNER_TEMP/none-out" >"$RUNNER_TEMP/none.log" 2>&1; then
+            echo "packaged without the Firebase SDKs" >&2
+            exit 1
+          fi
+          grep NSH_FIREBASE_REQUIRE_NATIVE "$RUNNER_TEMP/none.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: ${{ !cancelled() }}
         with:
@@ -358,6 +373,8 @@ jobs:
           nsh test
       - name: Package
         working-directory: examples/native-app
+        env:
+          NSH_FIREBASE_REQUIRE_NATIVE: "0"
         run: |
           time nsh package App.tsx --target ${{ matrix.target }} --out "$RUNNER_TEMP/out"
           find "$RUNNER_TEMP/out" -maxdepth 3

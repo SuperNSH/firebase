@@ -125,6 +125,6 @@ export class NativeAnalytics implements Analytics {
   }
 
   getGoogleAnalyticsClientId(): Promise<string> {
-    return unavailable("only the Measurement Protocol client has a client id");
+    return handled(nativeCall("firebase.analytics.getGoogleAnalyticsClientId", {}).then((reply) => reply.clientId));
   }
 }

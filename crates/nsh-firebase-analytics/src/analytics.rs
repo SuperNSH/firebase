@@ -208,10 +208,7 @@ impl FirebaseAnalytics {
     pub async fn get_google_analytics_client_id(&self) -> Result<String, FirebaseError> {
         match self.pure().await {
             Some(client) => Ok(client.client_id()),
-            None => Err(FirebaseError::new(
-                error::UNAVAILABLE,
-                "only the Measurement Protocol client has a client id",
-            )),
+            None => self.native.get_google_analytics_client_id().await,
         }
     }
 

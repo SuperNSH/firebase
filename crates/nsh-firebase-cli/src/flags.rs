@@ -186,6 +186,8 @@ const FLAGS: &[Flag] = &[
 ];
 
 const CRASHLYTICS_NDK: &str = "crashlytics_ndk_enabled";
+const GAME_CENTER: &str = "game_center_enabled";
+const MACOS_APPLE_SIGN_IN: &str = "macos_apple_sign_in";
 const EMULATOR_REMAP: &str = "android_bypass_emulator_url_remap";
 
 #[derive(Debug, Default)]
@@ -194,6 +196,8 @@ pub(crate) struct Flags {
     pub(crate) android: Vec<Resource>,
     pub(crate) metadata: Vec<String>,
     pub(crate) no_crashlytics_ndk: bool,
+    pub(crate) game_center: bool,
+    pub(crate) macos_apple_sign_in: bool,
     pub(crate) warnings: Vec<String>,
 }
 
@@ -241,6 +245,10 @@ fn parse(config: &Value) -> Result<Flags> {
     for (key, value) in keys {
         if key == CRASHLYTICS_NDK {
             flags.no_crashlytics_ndk = value == &json!(false);
+        } else if key == GAME_CENTER {
+            flags.game_center = value == &json!(true);
+        } else if key == MACOS_APPLE_SIGN_IN {
+            flags.macos_apple_sign_in = value == &json!(true);
         } else if key == EMULATOR_REMAP {
             flags.warnings.push(format!(
                 "{key} is ignored: pass keepLoopback to a connect emulator call instead"

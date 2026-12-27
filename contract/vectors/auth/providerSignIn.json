@@ -1,0 +1,39 @@
+{
+  "name": "firebase.auth.providerSignIn",
+  "args": [
+    {
+      "providerId": "github.com",
+      "apiKey": "demo-nsh-fake-api-key",
+      "authDomain": "demo-nsh.firebaseapp.com",
+      "appId": "1:123456789012:ios:abc123def456",
+      "bundleId": "dev.nsh.firebase",
+      "scopes": [
+        "scope"
+      ],
+      "customParameters": {
+        "prompt": "consent"
+      },
+      "tenantId": "tenant",
+      "languageCode": "fr",
+      "emulator": "127.0.0.1:19099"
+    },
+    {
+      "providerId": "github.com",
+      "apiKey": "demo-nsh-fake-api-key",
+      "authDomain": "demo-nsh.firebaseapp.com",
+      "appId": "1:123456789012:ios:abc123def456"
+    }
+  ],
+  "replies": [
+    {
+      "requestUri": "https://demo-nsh.firebaseapp.com/__/auth/handler",
+      "sessionId": "fake-session"
+    }
+  ],
+  "errors": [
+    {
+      "code": "auth/popup-blocked",
+      "message": "the host failed"
+    }
+  ]
+}

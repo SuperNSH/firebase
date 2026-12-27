@@ -9,5 +9,6 @@ export function appDistributionCases(distribution: AppDistribution): ContractCas
     { name: `${NAME}signInTester`, run: () => distribution.signInTester() },
     { name: `${NAME}signOutTester`, run: () => distribution.signOutTester() },
     { name: `${NAME}checkForUpdate`, run: () => distribution.checkForUpdate() },
+    { name: `${NAME}updateIfNewReleaseAvailable`, run: () => distribution.updateIfNewReleaseAvailable() },
   ];
 }

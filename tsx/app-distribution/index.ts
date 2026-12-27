@@ -31,6 +31,10 @@ export class AppDistribution {
     const { release } = await nativeCall("firebase.appDistribution.checkForUpdate", {});
     return release ? { ...release, releaseNotes: release.releaseNotes ?? null } : null;
   }
+
+  async updateIfNewReleaseAvailable(): Promise<void> {
+    await nativeCall("firebase.appDistribution.updateIfNewReleaseAvailable", {});
+  }
 }
 
 export function getAppDistribution(app: FirebaseApp = getApp()): AppDistribution {
@@ -51,4 +55,8 @@ export function signOutTester(appDistribution: AppDistribution): Promise<void> {
 
 export function checkForUpdate(appDistribution: AppDistribution): Promise<AppDistributionRelease | null> {
   return appDistribution.checkForUpdate();
+}
+
+export function updateIfNewReleaseAvailable(appDistribution: AppDistribution): Promise<void> {
+  return appDistribution.updateIfNewReleaseAvailable();
 }

@@ -48,6 +48,21 @@ enum Platform {
         #[arg(long)]
         dry_run: bool,
     },
+    #[command(about = "Uploads the debug symbols of a macOS package, on macOS")]
+    Macos {
+        #[arg(help = "The .app directory nsh package wrote")]
+        #[arg(long)]
+        app: PathBuf,
+        #[arg(help = "The app's GoogleService-Info.plist")]
+        #[arg(long)]
+        plist: PathBuf,
+        #[arg(help = "The Crashlytics upload-symbols tool [default: downloaded]")]
+        #[arg(long)]
+        tool: Option<PathBuf>,
+        #[arg(help = "Print the commands and run nothing")]
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 pub(crate) fn run(arguments: &Arguments) -> Result<()> {
@@ -62,7 +77,13 @@ pub(crate) fn run(arguments: &Arguments) -> Result<()> {
             plist,
             tool,
             dry_run,
-        } => ios(app, plist, tool.as_deref(), *dry_run),
+        } => apple(app, &IOS, plist, tool.as_deref(), *dry_run),
+        Platform::Macos {
+            app,
+            plist,
+            tool,
+            dry_run,
+        } => apple(app, &MACOS, plist, tool.as_deref(), *dry_run),
     }
 }
 
@@ -81,11 +102,35 @@ fn android(app_id: &str, symbols: &Path, dry_run: bool) -> Result<()> {
     execute(&mut command, dry_run)
 }
 
-fn ios(app: &Path, plist: &Path, tool: Option<&Path>, dry_run: bool) -> Result<()> {
+struct Bundle {
+    info: &'static str,
+    binaries: &'static str,
+    platform: &'static str,
+}
+
+const IOS: Bundle = Bundle {
+    info: "Info.plist",
+    binaries: "",
+    platform: "ios",
+};
+
+const MACOS: Bundle = Bundle {
+    info: "Contents/Info.plist",
+    binaries: "Contents/MacOS",
+    platform: "mac",
+};
+
+fn apple(
+    app: &Path,
+    bundle: &Bundle,
+    plist: &Path,
+    tool: Option<&Path>,
+    dry_run: bool,
+) -> Result<()> {
     if !plist.is_file() {
         bail!("{} does not exist", plist.display());
     }
-    let info = plist::Value::from_file(app.join("Info.plist"))
+    let info = plist::Value::from_file(app.join(bundle.info))
         .with_context(|| format!("{} holds no Info.plist", app.display()))?;
     let name = info
         .as_dictionary()
@@ -95,7 +140,7 @@ fn ios(app: &Path, plist: &Path, tool: Option<&Path>, dry_run: bool) -> Result<(
     let symbols = work.path().join(format!("{name}.app.dSYM"));
     execute(
         Command::new("dsymutil")
-            .arg(app.join(name))
+            .arg(app.join(bundle.binaries).join(name))
             .arg("-o")
             .arg(&symbols),
         dry_run,
@@ -109,7 +154,7 @@ fn ios(app: &Path, plist: &Path, tool: Option<&Path>, dry_run: bool) -> Result<(
         Command::new(tool)
             .arg("-gsp")
             .arg(plist)
-            .args(["-p", "ios"])
+            .args(["-p", bundle.platform])
             .arg(&symbols),
         dry_run,
     )

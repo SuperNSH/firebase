@@ -15,6 +15,7 @@ import com.google.firebase.auth.PhoneAuthOptions;
 import com.google.firebase.auth.PhoneAuthProvider;
 
 import dev.nsh.firebase.NshFirebaseActivities;
+import dev.nsh.firebase.NshFirebaseCore;
 import dev.nsh.firebase.NshFirebaseEvents;
 import dev.nsh.firebase.NshFirebaseReply;
 import dev.nsh.firebase.Wire;
@@ -40,7 +41,9 @@ final class PhoneVerification {
             reply.fail("core/not-configured", "Firebase is not configured; call initializeApp first");
             return;
         }
-        FirebaseAuth auth = FirebaseAuth.getInstance();
+        FirebaseAuth auth = args.app == null || FirebaseApp.DEFAULT_APP_NAME.equals(args.app)
+                ? FirebaseAuth.getInstance()
+                : FirebaseAuth.getInstance(NshFirebaseCore.app(args.app));
         FirebaseAuthSettings settings = auth.getFirebaseAuthSettings();
         settings.forceRecaptchaFlowForTesting(Boolean.TRUE.equals(args.forceRecaptcha));
         if (args.testSmsCode != null) {

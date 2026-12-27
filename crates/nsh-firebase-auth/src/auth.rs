@@ -932,7 +932,7 @@ impl Auth {
         }
         let carried = || {
             OAuthCredential::of_reply(reply)
-                .map(AuthCredential::OAuth)
+                .map(|made| AuthCredential::OAuth(made.keeping(Some(credential))))
                 .or_else(|| Some(credential.clone()))
         };
         if let Some(wire) = text_of(reply, "errorMessage") {
@@ -1457,7 +1457,7 @@ fn credential_for(
             username: text_of(reply, "screenName"),
         },
         credential: OAuthCredential::of_reply(reply)
-            .map(AuthCredential::OAuth)
+            .map(|made| AuthCredential::OAuth(made.keeping(credential)))
             .or_else(|| credential.cloned()),
         user,
     }

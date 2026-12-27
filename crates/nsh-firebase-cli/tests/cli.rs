@@ -386,6 +386,150 @@ fn setup_copies_the_page_host() {
             .read("app/nsh-firebase-host.js")
             .contains("createHost")
     );
+    let connect = project.config()["web"]["connect"].to_string();
+    assert!(connect.contains("\"*.google-analytics.com\""), "{connect}");
+}
+
+#[test]
+fn setup_adds_the_entitlements_of_the_apple_sheets() {
+    let project = Project::new(&app(&["auth-ui"]));
+    let output = project.setup(&["--offline"]);
+    succeeded(&output);
+    assert!(!said(&output).contains("provisioning profile"));
+    let config = project.config();
+    assert_eq!(
+        config["ios"]["entitlements"]["com.apple.developer.applesignin"],
+        json!(["Default"]),
+        "{config}"
+    );
+    assert!(
+        config["ios"]["entitlements"]
+            .get("com.apple.developer.game-center")
+            .is_none(),
+        "{config}"
+    );
+    assert!(
+        config["macos"]["entitlements"]
+            .get("com.apple.developer.applesignin")
+            .is_none(),
+        "{config}"
+    );
+    let check = project.run(&["check", "--platform", "macos"]);
+    assert!(
+        !said(&check).contains("com.apple.developer.applesignin"),
+        "{}",
+        said(&check)
+    );
+    project.write(
+        "app/firebase.json",
+        r#"{"nsh-firebase":{"game_center_enabled":true}}"#,
+    );
+    succeeded(&project.setup(&["--offline"]));
+    assert_eq!(
+        project.config()["ios"]["entitlements"]["com.apple.developer.game-center"],
+        json!(true)
+    );
+    let mut config = project.config();
+    config["ios"]["entitlements"] = json!({});
+    project.write("app/nsh.json", &config.to_string());
+    failed(
+        &project.run(&["check", "--platform", "ios"]),
+        "com.apple.developer.applesignin",
+    );
+}
+
+#[test]
+fn setup_adds_apple_sign_in_to_macos_only_when_asked() {
+    let project = Project::new(&app(&["auth-ui"]));
+    project.write(
+        "app/firebase.json",
+        r#"{"nsh-firebase":{"macos_apple_sign_in":true}}"#,
+    );
+    let output = project.setup(&["--offline"]);
+    succeeded(&output);
+    let text = said(&output);
+    let needs: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("provisioning profile"))
+        .collect();
+    assert_eq!(needs.len(), 1, "{text}");
+    let mut config = project.config();
+    for platform in ["ios", "macos"] {
+        assert_eq!(
+            config[platform]["entitlements"]["com.apple.developer.applesignin"],
+            json!(["Default"]),
+            "{config}"
+        );
+    }
+    config["macos"]["entitlements"] = json!({});
+    project.write("app/nsh.json", &config.to_string());
+    failed(
+        &project.run(&["check", "--platform", "macos"]),
+        "com.apple.developer.applesignin",
+    );
+}
+
+#[test]
+fn check_wants_the_android_bridge() {
+    let project = Project::default_app();
+    project.write(
+        "native/Cargo.toml",
+        "[package]\nname = \"nsh-firebase-native\"\n",
+    );
+    let repository = project.repository();
+    succeeded(&project.setup(&["--repository", &repository]));
+    failed(
+        &project.run(&["check", "--platform", "android"]),
+        "nsh-firebase-bridge.aar",
+    );
+    project.write("native/android/nsh-firebase-bridge.aar", "bridge");
+    succeeded(&project.run(&["check", "--platform", "android"]));
+}
+
+#[test]
+fn check_covers_the_macos_archives() {
+    let project = Project::default_app();
+    failed(
+        &project.run(&["check", "--platform", "macos"]),
+        "macOS has no Firebase archives for aarch64-apple-darwin",
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn build_apple_finds_the_checkout_of_a_cargo_dependency() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let project = Project::new(&json!({ "name": "Demo", "id": "dev.nsh.firebase.host" }));
+    project.write(
+        "app/Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n\n\
+         [dependencies]\nnsh-firebase-native = { path = \"../checkout/crates/nsh-firebase-native\" }\n",
+    );
+    project.write("app/src/lib.rs", "");
+    project.write(
+        "checkout/crates/nsh-firebase-native/Cargo.toml",
+        "[package]\nname = \"nsh-firebase-native\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    );
+    project.write("checkout/crates/nsh-firebase-native/src/lib.rs", "");
+    project.write(
+        "checkout/scripts/native/build-apple.sh",
+        "#!/bin/sh\necho \"built $1\" >> \"$(dirname \"$0\")/built\"\n",
+    );
+    let script = project.path("checkout/scripts/native/build-apple.sh");
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    let repository = project.repository();
+    succeeded(&project.setup(&[
+        "--repository",
+        &repository,
+        "--build-apple",
+        "--target",
+        "aarch64-apple-darwin",
+    ]));
+    assert_eq!(
+        project.read("checkout/scripts/native/built"),
+        "built aarch64-apple-darwin\n"
+    );
 }
 
 #[test]
@@ -408,6 +552,7 @@ fn check_passes_after_setup_and_names_what_is_missing() {
     for triple in ["aarch64-apple-ios", "aarch64-apple-ios-sim"] {
         project.write(&format!("apple/{triple}/libNshFirebaseBridge.a"), "bridge");
     }
+    project.write("native/android/nsh-firebase-bridge.aar", "bridge");
     succeeded(&project.setup(&["--repository", &repository]));
     succeeded(&project.run(&["check"]));
     let maven = project.path("app/android/maven/com.google.firebase");
@@ -505,4 +650,32 @@ fn upload_symbols_makes_a_dsym_for_ios() {
         said(&output)
     );
     assert!(said(&output).contains("-p ios"), "{}", said(&output));
+}
+
+#[test]
+fn upload_symbols_makes_a_dsym_for_macos() {
+    let project = Project::default_app();
+    project.write(
+        "app/Demo.app/Contents/Info.plist",
+        r#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Demo</string></dict></plist>"#,
+    );
+    let plist = fixture("GoogleService-Info.plist");
+    let output = project.run(&[
+        "upload-symbols",
+        "macos",
+        "--dry-run",
+        "--app",
+        "Demo.app",
+        "--plist",
+        plist.to_str().unwrap(),
+    ]);
+    succeeded(&output);
+    for part in [
+        "dsymutil Demo.app",
+        "MacOS",
+        "upload-symbols -gsp",
+        "-p mac",
+    ] {
+        assert!(said(&output).contains(part), "{}", said(&output));
+    }
 }

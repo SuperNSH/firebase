@@ -41,6 +41,16 @@ async function run(): Promise<void> {
   record("unknown", `${unknown} ${Date.now() - started < 1000 ? "at once" : "late"}`);
   await probe("configure", () => host.call("firebase.core.configure", { options: OPTIONS }));
   await probe("analytics", () => host.call("firebase.analytics.logEvent", { name: "probe", params: {} }));
+  await probe("appInstanceId", () => host.call("firebase.analytics.appInstanceId", {}));
+  await probe("sessionId", () => host.call("firebase.analytics.sessionId", {}));
+  await probe("resetData", () => host.call("firebase.analytics.resetData", {}));
+  await probe("sessionTimeout", () => host.call("firebase.analytics.setSessionTimeout", { ms: 1000 }));
+  await probe("clientId", () => host.call("firebase.analytics.getGoogleAnalyticsClientId", {}));
+  await probe("autoInit", () => host.call("firebase.messaging.setAutoInitEnabled", { enabled: false }));
+  await probe("deliveryMetrics", () => host.call("firebase.messaging.setDeliveryMetricsExport", { enabled: true }));
+  await probe("presentation", () =>
+    host.call("firebase.messaging.setForegroundPresentation", { alert: true, badge: false, sound: false }),
+  );
   const origin = /^(https?:\/\/[^/?#]+)/.exec(UrlScheme.url() ?? "")?.[1] ?? "";
   const callbackScheme = `${origin}${CALLBACK_PATH}`;
   await probe("popup", () =>

@@ -55,6 +55,7 @@ export {
   googleSignIn,
   openSession,
   playGamesSignIn,
+  providerSignIn,
   SecureStore,
   verifyPhone,
 } from "./native";
