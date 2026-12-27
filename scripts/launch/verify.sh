@@ -35,7 +35,8 @@ case $kind in
     linked
     check "the products that need no keychain are linked" '["analytics", "crashlytics"] - .capabilities.products == []'
     check "only products with a macOS SDK are listed" \
-      '.capabilities.products - ["analytics", "appCheck", "crashlytics", "installations", "messaging"] == []'
+      '.capabilities.products - ["analytics", "appCheck", "crashlytics", "installations", "messaging", "remote-config"] == []'
+    check "the Apple sign-in sheets are listed" '.capabilities.features | index("auth-ui") != null'
     check "a linked installations product has a 22 character id" \
       '(.capabilities.products | index("installations")) == null or (.fid.value.id | length == 22)'
     check "a linked messaging product asked nobody about notifications" \
