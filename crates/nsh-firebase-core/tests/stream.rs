@@ -76,6 +76,34 @@ async fn a_response_arrives_chunk_by_chunk_before_it_ends() {
 }
 
 #[tokio::test]
+async fn a_silent_response_fails_after_the_requests_own_idle_timeout() {
+    let (listener, port) = listener().await;
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        read_head(&mut stream).await;
+        let start = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\none\r\n";
+        stream.write_all(start.as_bytes()).await.unwrap();
+        std::future::pending::<()>().await;
+    });
+    let request = StreamRequest::new("GET", &format!("http://127.0.0.1:{port}/slow"))
+        .idle_timeout(std::time::Duration::from_millis(300));
+    let mut connection = PlatformTransport.http(request);
+    assert_eq!(
+        next(&mut connection).await,
+        StreamEvent::Opened { status: 200 }
+    );
+    assert_eq!(
+        next(&mut connection).await,
+        StreamEvent::Chunk(b"one".to_vec())
+    );
+    let StreamEvent::Failed(error) = next(&mut connection).await else {
+        panic!("the silent stream went on");
+    };
+    assert_eq!(error.code, "core/timeout");
+    server.abort();
+}
+
+#[tokio::test]
 async fn an_http_error_status_is_an_answer() {
     let (listener, port) = listener().await;
     tokio::spawn(async move {

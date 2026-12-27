@@ -6,7 +6,7 @@ mod web;
 #[cfg(not(target_arch = "wasm32"))]
 mod worker;
 
-use std::future::Future;
+use std::{future::Future, time::Duration};
 
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -20,6 +20,7 @@ pub struct StreamRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: Vec<u8>,
+    pub idle_timeout: Option<Duration>,
 }
 
 impl StreamRequest {
@@ -29,7 +30,13 @@ impl StreamRequest {
             url: url.to_owned(),
             headers: Vec::new(),
             body: Vec::new(),
+            idle_timeout: None,
         }
+    }
+
+    pub fn idle_timeout(mut self, timeout: Duration) -> Self {
+        self.idle_timeout = Some(timeout);
+        self
     }
 
     pub fn header(mut self, name: &str, value: &str) -> Self {

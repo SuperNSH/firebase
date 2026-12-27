@@ -82,10 +82,23 @@ fn read_http(request: StreamRequest, driver: &ConnectionDriver) -> Result<(), Fi
     for (name, value) in &request.headers {
         builder = builder.header(name, value);
     }
+    let idle = Some(request.idle_timeout.unwrap_or(IDLE_TIMEOUT));
     let response = if request.body.is_empty() {
-        agent().run(builder.body(()).map_err(invalid_request)?)
+        let request = builder.body(()).map_err(invalid_request)?;
+        agent().run(
+            agent()
+                .configure_request(request)
+                .timeout_per_read(idle)
+                .build(),
+        )
     } else {
-        agent().run(builder.body(request.body).map_err(invalid_request)?)
+        let request = builder.body(request.body).map_err(invalid_request)?;
+        agent().run(
+            agent()
+                .configure_request(request)
+                .timeout_per_read(idle)
+                .build(),
+        )
     }
     .map_err(|error| stream_error(&error))?;
     driver.emit(StreamEvent::Opened {

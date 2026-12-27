@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use nsh_firebase_core::{
     FirebaseError, FirebaseOptions, initialize_app,
@@ -159,6 +159,7 @@ async fn a_stream_asks_for_server_sent_events_and_ends_when_dropped() {
     assert_eq!(opened.request.body, br#"{"data":{"to":3}}"#);
     let accept = ("Accept".to_owned(), "text/event-stream".to_owned());
     assert!(opened.request.headers.contains(&accept));
+    assert_eq!(opened.request.idle_timeout, Some(Duration::from_secs(70)));
     drop(stream);
     assert!(opened.driver.is_dropped());
 }
