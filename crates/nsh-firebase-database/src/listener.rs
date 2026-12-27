@@ -982,7 +982,7 @@ mod tests {
 
         fn schedule(&self, _delay_ms: u64, _fire: Box<dyn FnOnce() + Send>) -> bool {
             self.0
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                     left.checked_sub(1)
                 })
                 .is_ok()
