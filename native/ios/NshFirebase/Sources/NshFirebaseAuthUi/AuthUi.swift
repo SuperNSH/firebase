@@ -90,14 +90,24 @@ final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate,
             answer.fail(BridgeError("auth/internal-error", "Apple returned no identity token"))
             return
         }
-        let fullName = credential.fullName
+        answer(
+            Self.reply(
+                idToken: idToken, authorizationCode: credential.authorizationCode, name: credential.fullName,
+                email: credential.email))
+    }
+
+    static func reply(
+        idToken: String, authorizationCode: Data?, name: PersonNameComponents?, email: String?
+    ) -> AuthAppleSignInReply {
+        let fullName = name
             .map { PersonNameComponentsFormatter().string(from: $0) }
             .flatMap { $0.isEmpty ? nil : $0 }
-        answer(
-            AuthAppleSignInReply(
-                idToken: idToken,
-                authorizationCode: credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) },
-                fullName: fullName, email: credential.email))
+        return AuthAppleSignInReply(
+            idToken: idToken,
+            authorizationCode: authorizationCode.flatMap { String(data: $0, encoding: .utf8) },
+            fullName: fullName, email: email, namePrefix: name?.namePrefix, givenName: name?.givenName,
+            middleName: name?.middleName, familyName: name?.familyName, nameSuffix: name?.nameSuffix,
+            nickname: name?.nickname)
     }
 
     func authorizationController(controller: ASAuthorizationController, didCompleteWithError error: Error) {
@@ -116,18 +126,57 @@ final class AppleSignIn: NSObject, ASAuthorizationControllerDelegate,
     }
 }
 
+@MainActor
+final class SharedSignIn {
+    typealias Finish = (Error?) -> Void
+
+    private let isSignedIn: () -> Bool
+    private let install: (@escaping Finish) -> Void
+    private var installed = false
+    private var waiting: [Finish] = []
+    private var ended: Error??
+
+    init(isSignedIn: @escaping () -> Bool, install: @escaping (@escaping Finish) -> Void) {
+        self.isSignedIn = isSignedIn
+        self.install = install
+    }
+
+    func wait(_ answer: @escaping Finish) {
+        if isSignedIn() { return answer(nil) }
+        if let ended { return answer(ended) }
+        waiting.append(answer)
+        guard !installed else { return }
+        installed = true
+        install { [weak self] error in self?.finish(error) }
+    }
+
+    private func finish(_ error: Error?) {
+        ended = .some(error)
+        let answering = waiting
+        waiting = []
+        for answer in answering { answer(error) }
+    }
+}
+
 enum GameCenterSignIn {
     @MainActor
-    static func start(_ answer: Answer<AuthGameCenterReply>) {
-        let player = GKLocalPlayer.local
-        if player.isAuthenticated {
-            sign(player, answer)
-            return
+    private static let signIn = SharedSignIn(isSignedIn: { GKLocalPlayer.local.isAuthenticated }) { finish in
+        GKLocalPlayer.local.authenticateHandler = { screen, error in
+            MainActor.assumeIsolated {
+                if let screen {
+                    GameCenterSignIn.present(screen)
+                } else {
+                    finish(error)
+                }
+            }
         }
-        player.authenticateHandler = { screen, error in
-            if let screen {
-                MainActor.assumeIsolated { present(screen) }
-            } else if player.isAuthenticated {
+    }
+
+    @MainActor
+    static func start(_ answer: Answer<AuthGameCenterReply>) {
+        signIn.wait { error in
+            let player = GKLocalPlayer.local
+            if player.isAuthenticated {
                 sign(player, answer)
             } else {
                 let code = error == nil ? "core/cancelled" : "auth/internal-error"
