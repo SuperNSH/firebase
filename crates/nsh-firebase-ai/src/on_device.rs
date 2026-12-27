@@ -8,6 +8,13 @@ use crate::{
     transport::read_message,
 };
 
+#[cfg_attr(
+    all(not(target_arch = "wasm32"), not(test)),
+    expect(
+        dead_code,
+        reason = "only the web has an on-device model to read the prompt"
+    )
+)]
 pub(crate) struct Prompt {
     system: Option<String>,
     text: String,
