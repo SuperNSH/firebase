@@ -16,12 +16,13 @@ xcrun simctl bootstatus "$udid" -b > /dev/null
 xcrun simctl uninstall "$udid" "$id" || true
 xcrun simctl install "$udid" "$app"
 work=$(mktemp -d)
-app_pid=$(xcrun simctl launch --stdout="$log" --stderr="$log.stderr" "$udid" "$id" | awk '{print $NF}')
-trap 'xcrun simctl terminate "$udid" "$id" 2> /dev/null || true; grep -h "NSHFB-PUSH" "$log" "$log.stderr" 2> /dev/null; rm -rf "$work"' EXIT
-alive() { kill -0 "$app_pid" 2> /dev/null; }
+xcrun simctl launch --console "$udid" "$id" > "$log" 2>&1 &
+console=$!
+trap 'xcrun simctl terminate "$udid" "$id" 2> /dev/null || true; grep -h "NSHFB-PUSH" "$log" 2> /dev/null; rm -rf "$work"' EXIT
+alive() { kill -0 "$console" 2> /dev/null; }
 
-wait_for_result alive "$log" "$log.stderr"
-print_result "$log" "$log.stderr" > "$result"
+wait_for_result alive "$log"
+print_result "$log" > "$result"
 "$here/push-verify.sh" "$result"
 
 failed=0
@@ -30,7 +31,7 @@ cat > "$work/front.apns" << EOF
  "aps": {"alert": {"title": "Probe", "body": "Probe"}}}
 EOF
 xcrun simctl push "$udid" "$id" "$work/front.apns"
-wait_for_push firebase.messaging.message probe-front "$log" "$log.stderr" || failed=1
+wait_for_push firebase.messaging.message probe-front "$log" || failed=1
 
 xcrun simctl launch "$udid" com.apple.Preferences > /dev/null
 sleep 2
@@ -38,8 +39,8 @@ cat > "$work/back.apns" << EOF
 {"Simulator Target Bundle": "$id", "gcm.message_id": "probe-back", "aps": {"content-available": 1}}
 EOF
 xcrun simctl push "$udid" "$id" "$work/back.apns"
-wait_for_push firebase.messaging.backgroundMessage probe-back "$log" "$log.stderr" || failed=1
+wait_for_push firebase.messaging.backgroundMessage probe-back "$log" || failed=1
 
 alive || { echo "the app did not survive its pushes" >&2; failed=1; }
-no_fatal_lines "$log" "$log.stderr" || failed=1
+no_fatal_lines "$log" || failed=1
 exit "$failed"

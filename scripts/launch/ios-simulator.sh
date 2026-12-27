@@ -19,14 +19,13 @@ xcrun simctl spawn "$udid" log stream --style compact --level debug \
   > "$log.unified" 2>&1 &
 stream=$!
 # why: bash runs this trap with the redirection of the command that failed, so it names stderr itself.
-trap '{ kill "$stream" 2> /dev/null || true; xcrun simctl terminate "$udid" "$id" 2> /dev/null || true; for f in "$log" "$log.stderr" "$log.unified"; do if [ -e "$f" ]; then echo "== $f"; tail -200 "$f"; else echo "== $f was not created"; fi; done; find "$HOME/Library/Logs/DiagnosticReports" -name "$(basename "$app" .app)*" -exec head -c 12000 {} \;; } >&2' EXIT
+trap '{ kill "$stream" 2> /dev/null || true; xcrun simctl terminate "$udid" "$id" 2> /dev/null || true; for f in "$log" "$log.unified"; do if [ -e "$f" ]; then echo "== $f"; tail -200 "$f"; else echo "== $f was not created"; fi; done; find "$HOME/Library/Logs/DiagnosticReports" -name "$(basename "$app" .app)*" -exec head -c 12000 {} \;; } >&2' EXIT
 sleep 3
-launched=$(xcrun simctl launch --stdout="$log" --stderr="$log.stderr" "$udid" "$id") || { echo "simctl launch failed: $launched" >&2; exit 1; }
-echo "simctl launch: $launched" >&2
-app_pid=${launched##* }
-alive() { kill -0 "$app_pid" 2> /dev/null; }
+xcrun simctl launch --console "$udid" "$id" > "$log" 2>&1 &
+console=$!
+alive() { kill -0 "$console" 2> /dev/null; }
 
-wait_for_result alive "$log" "$log.stderr" "$log.unified"
+wait_for_result alive "$log"
 stays_alive alive
-no_fatal_lines "$log" "$log.stderr" "$log.unified"
-print_result "$log" "$log.stderr" "$log.unified" > "$result"
+no_fatal_lines "$log" "$log.unified"
+print_result "$log" > "$result"
