@@ -14,8 +14,8 @@ const network = {
   [LOOKUP]: { body: { users: [{ localId: "uid-native" }] } },
 };
 
-async function run(scenario: string): Promise<{ app: App; value: unknown }> {
-  const app = await open(ENTRY, { platform: "ios", network, storage: { scenario } });
+async function run(scenario: string, routes = network): Promise<{ app: App; value: unknown }> {
+  const app = await open(ENTRY, { platform: "ios", network: routes, storage: { scenario } });
   await app.waitUntil(() => app.texts().some((text) => /^(done|failed) /.test(text)));
   const text = app.texts().find((shown) => /^(done|failed) /.test(shown)) as string;
   if (text.startsWith("failed ")) throw new Error(text);
@@ -73,6 +73,13 @@ describe("native sign-in sheets", () => {
     expect(body.postBody).toContain("providerId=apple.com");
     expect(body.postBody).toContain(`nonce=${nonce}`);
     expect(decodeURIComponent(body.postBody)).toContain('"firstName":"Ada","lastName":"Lovelace"');
+  });
+
+  test("the Apple authorization code stays on the credential of the reply", async () => {
+    const reply = { ...network[IDP].body, providerId: "apple.com", oauthIdToken: "apple-id-token" };
+    const { value } = await run("apple", { ...network, [IDP]: { body: reply } });
+    const [, , , credential] = value as [string, string[], string, Record<string, unknown>];
+    expect(credential.authorizationCode).toBe("apple-code");
   });
 
   test("a provider without a sheet signs in through the browser", async () => {

@@ -290,7 +290,7 @@ pub(crate) fn deadline(name: &str, json: &str) -> Option<Duration> {
         .flatten()
         .and_then(|args| args["timeoutMs"].as_u64())
         .filter(|ms| *ms > 0);
-    match asked.unwrap_or(listed) {
+    match asked.map_or(listed, |ms| ms.max(listed)) {
         0 => None,
         ms => Some(Duration::from_millis(ms)),
     }

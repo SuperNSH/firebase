@@ -1,0 +1,17 @@
+{
+  "name": "firebase.analytics.getGoogleAnalyticsClientId",
+  "args": [
+    {}
+  ],
+  "replies": [
+    {
+      "clientId": "clientId"
+    }
+  ],
+  "errors": [
+    {
+      "code": "analytics/invalid-argument",
+      "message": "the host failed"
+    }
+  ]
+}

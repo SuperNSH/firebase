@@ -76,7 +76,8 @@ impl Auth {
         &self,
         provider: &FederatedAuthProvider,
     ) -> Result<UserCredential, FirebaseError> {
-        self.sign_in(&provider_credential(provider).await?).await
+        self.sign_in(&self.provider_credential(provider).await?)
+            .await
     }
 
     pub async fn link_with_provider(
@@ -84,7 +85,7 @@ impl Auth {
         user: &AuthUser,
         provider: &FederatedAuthProvider,
     ) -> Result<UserCredential, FirebaseError> {
-        let credential = provider_credential(provider).await?;
+        let credential = self.provider_credential(provider).await?;
         self.link_with_credential(user, &credential).await
     }
 
@@ -93,7 +94,7 @@ impl Auth {
         user: &AuthUser,
         provider: &FederatedAuthProvider,
     ) -> Result<UserCredential, FirebaseError> {
-        let credential = provider_credential(provider).await?;
+        let credential = self.provider_credential(provider).await?;
         self.reauthenticate_with_credential(user, &credential).await
     }
 
@@ -339,12 +340,17 @@ impl Auth {
     }
 }
 
-async fn provider_credential(
-    provider: &FederatedAuthProvider,
-) -> Result<AuthCredential, FirebaseError> {
-    if nsh_core::prelude::try_os() == Some(nsh_core::platform::Os::Web) {
-        web::provider_credential(provider).await
-    } else {
-        native::provider_credential(provider).await
+impl Auth {
+    async fn provider_credential(
+        &self,
+        provider: &FederatedAuthProvider,
+    ) -> Result<AuthCredential, FirebaseError> {
+        if nsh_core::prelude::try_os() == Some(nsh_core::platform::Os::Web) {
+            web::provider_credential(provider).await
+        } else if native::signs_in_through_browser(provider).await {
+            native::browser_credential(self, provider).await
+        } else {
+            native::provider_credential(provider).await
+        }
     }
 }

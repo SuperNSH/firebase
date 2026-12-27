@@ -28,6 +28,7 @@ auth-session = [
     "dep:block2",
     "dep:objc2-authentication-services",
     "dep:objc2-ui-kit",
+    "dep:sha2",
     "dep:url",
     "tokio/macros",
 ]
@@ -52,6 +53,7 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 nsh-secure-storage = { version = "0.4", optional = true }
+sha2 = { version = "0.11", optional = true }
 url = { version = "2", optional = true }
 
 [target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]

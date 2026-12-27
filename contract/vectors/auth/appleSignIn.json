@@ -14,7 +14,13 @@
       "idToken": "idToken",
       "authorizationCode": "authorizationCode",
       "fullName": "fullName",
-      "email": "email"
+      "email": "email",
+      "namePrefix": "namePrefix",
+      "givenName": "givenName",
+      "middleName": "middleName",
+      "familyName": "familyName",
+      "nameSuffix": "nameSuffix",
+      "nickname": "nickname"
     },
     {
       "idToken": "idToken"

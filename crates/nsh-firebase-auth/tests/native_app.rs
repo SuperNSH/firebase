@@ -6,7 +6,9 @@ use std::{
 };
 
 use nsh_core::platform::{HttpBody, HttpRequest};
-use nsh_firebase_auth::{Auth, GithubAuthProvider, MemoryStore, VerifyPhoneOptions};
+use nsh_firebase_auth::{
+    AppleAuthProvider, Auth, AuthCredential, GithubAuthProvider, MemoryStore, VerifyPhoneOptions,
+};
 use nsh_firebase_core::{
     Capabilities, FirebaseError, FirebaseHost, FirebaseOptions, host::HostCallFuture,
     initialize_app, lock, set_default_host,
@@ -34,6 +36,9 @@ impl FirebaseHost for Host {
                 Ok(json!({ "requestUri": REQUEST_URI, "sessionId": "fake-session" }))
             }
             "firebase.auth.verifyPhone" => Ok(json!({ "verificationId": "fake-verification" })),
+            "firebase.auth.appleSignIn" => Ok(json!({
+                "idToken": "apple-id-token", "authorizationCode": "apple-code",
+            })),
             _ => Err(FirebaseError::new("core/unavailable", "not answered here")),
         };
         Box::pin(ready(reply))
@@ -45,7 +50,9 @@ impl FirebaseHost for Host {
 
     fn capabilities(&self) -> Option<Capabilities> {
         Some(Capabilities {
-            features: vec!["session".to_owned(), "phone-auth".to_owned()],
+            features: ["session", "phone-auth", "auth-ui"]
+                .map(str::to_owned)
+                .to_vec(),
             application_id: Some("dev.nsh.demo".to_owned()),
             configured: true,
             ..Capabilities::default()
@@ -67,17 +74,22 @@ fn recorded(log: &Arc<Mutex<Vec<String>>>, reply: JsonValue) -> StubRoute {
 }
 
 fn run(scenario: support::Scenario) -> (JsonValue, Vec<(String, JsonValue)>, Vec<String>) {
+    let exchanged = json!({ "idToken": "id-token", "refreshToken": "refresh", "expiresIn": "3600",
+                            "localId": "uid-provider", "providerId": "github.com" });
+    run_answering(scenario, exchanged)
+}
+
+fn run_answering(
+    scenario: support::Scenario,
+    exchanged: JsonValue,
+) -> (JsonValue, Vec<(String, JsonValue)>, Vec<String>) {
     let _turn = lock(&TURN);
     let calls = Calls::default();
     let bodies = Arc::new(Mutex::new(Vec::new()));
     let routes = vec![
         (
             format!("POST {V1}/accounts:signInWithIdp{KEY}"),
-            recorded(
-                &bodies,
-                json!({ "idToken": "id-token", "refreshToken": "refresh", "expiresIn": "3600",
-                        "localId": "uid-provider", "providerId": "github.com" }),
-            ),
+            recorded(&bodies, exchanged),
         ),
         (
             format!("POST {V1}/accounts:lookup{KEY}"),
@@ -146,4 +158,25 @@ fn phone_verification_runs_on_the_app_of_the_auth_that_asked() {
     let (name, args) = &calls[0];
     assert_eq!(name, "firebase.auth.verifyPhone");
     assert_eq!(args["app"], "second-app");
+}
+
+#[test]
+fn the_apple_authorization_code_stays_on_the_credential_of_the_reply() {
+    let exchanged = json!({ "idToken": "id-token", "refreshToken": "refresh", "expiresIn": "3600",
+                            "localId": "uid-provider", "providerId": "apple.com",
+                            "oauthIdToken": "apple-id-token" });
+    let scenario: support::Scenario = || {
+        Box::pin(async {
+            let app = initialize_app(FirebaseOptions::demo(), "apple-code").unwrap();
+            let auth = Auth::new(app, Arc::new(MemoryStore::new()));
+            let provider = AppleAuthProvider::provider();
+            let signed_in = auth.sign_in_with_provider(&provider).await?;
+            let Some(AuthCredential::OAuth(credential)) = signed_in.credential else {
+                return Ok(json!("no credential"));
+            };
+            Ok(credential.to_json()["authorizationCode"].clone())
+        })
+    };
+    let (outcome, _, _) = run_answering(scenario, exchanged);
+    assert_eq!(outcome, json!("apple-code"));
 }
