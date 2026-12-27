@@ -417,7 +417,8 @@ mod tests {
     #[test]
     fn phone_verification_waits_as_long_as_the_app_asks() {
         let ms = |json| deadline(AuthVerifyPhone::NAME, json).map(|limit| limit.as_millis());
-        assert_eq!(ms(r#"{"timeoutMs":60000}"#), Some(60_000));
+        assert_eq!(ms(r#"{"timeoutMs":60000}"#), Some(120_000));
+        assert_eq!(ms(r#"{"timeoutMs":180000}"#), Some(180_000));
         assert_eq!(ms(r#"{"timeoutMs":0}"#), Some(120_000));
         assert_eq!(ms("{}"), Some(120_000));
     }
