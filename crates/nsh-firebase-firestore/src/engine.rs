@@ -291,6 +291,19 @@ impl LiveEngine {
         self.raise(Some(&[id]))
     }
 
+    pub(crate) fn seed(&mut self, id: i64, docs: Vec<LiveDoc>) -> Outcome {
+        match self.targets.get_mut(&id) {
+            Some(state) if !state.current => {
+                state.seeded = docs
+                    .into_iter()
+                    .map(|doc| (doc.path.clone(), doc))
+                    .collect();
+            }
+            _ => return Outcome::default(),
+        }
+        self.raise(Some(&[id]))
+    }
+
     pub(crate) fn unlisten(&mut self, id: i64) -> Outcome {
         self.targets.remove(&id);
         self.prune();

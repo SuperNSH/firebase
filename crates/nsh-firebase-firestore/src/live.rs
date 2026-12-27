@@ -194,6 +194,7 @@ impl Live {
         self.next_target.set(id);
         let wire = wire_target(&self.firestore.database_name(), &target);
         self.firestore.follow_user();
+        let unsettled = self.firestore.user().is_none();
         let seeded = self.firestore.cached_docs(&target);
         let outcome = self.engine.borrow_mut().listen_seeded(
             id,
@@ -201,6 +202,9 @@ impl Live {
             include_metadata_changes,
             seeded,
         );
+        if unsettled {
+            self.seed_later(id, target.clone());
+        }
         let listening = Listening {
             target,
             next,
@@ -217,6 +221,26 @@ impl Live {
                 live.stop(id);
             }
         }))
+    }
+
+    fn seed_later(&self, id: i64, target: LiveTarget) {
+        let me = self.me.clone();
+        let firestore = self.firestore.clone();
+        // why: NSH cancels a task with its component, and the listener is the app's to stop.
+        Owner::detached().run(|| {
+            spawn(async move {
+                firestore.settle_user().await;
+                let Some(live) = me.upgrade() else {
+                    return;
+                };
+                if !live.listeners.borrow().contains_key(&id) {
+                    return;
+                }
+                let docs = firestore.cached_docs(&target);
+                let outcome = live.engine.borrow_mut().seed(id, docs);
+                live.deliver(outcome);
+            })
+        });
     }
 
     pub(crate) fn on_snapshots_in_sync(
@@ -408,7 +432,11 @@ impl Live {
             let Some(id) = head else {
                 break;
             };
-            match self.attempt(id).await {
+            let result = self.attempt(id).await;
+            if self.firestore.is_terminated() {
+                break;
+            }
+            match result {
                 Err(error) if transient(&error) => {
                     self.pause(delay).await;
                     delay = (delay * DELAY_FACTOR).min(MAX_DELAY_MS);

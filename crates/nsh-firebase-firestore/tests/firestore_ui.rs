@@ -2,7 +2,7 @@ use std::{
     future::{Future, poll_fn},
     pin::pin,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU32, Ordering},
     },
     task::Poll,
@@ -14,8 +14,8 @@ use nsh_engine::{Clock, EngineConfig, Network, Root};
 use nsh_firebase_core::{FirebaseApp, FirebaseError, FirebaseOptions, initialize_app};
 use nsh_firebase_firestore::{
     AggregateField, Direction, DocSnapshot, FieldPath, FieldValue, Firestore, FirestoreQuery,
-    FirestoreSettings, OrderBy, SerdeConverter, Transaction, TransactionOptions, Value,
-    WhereFilter, WhereOp, fields, get_firestore, initialize_firestore,
+    FirestoreSettings, OrderBy, SerdeConverter, SnapshotListenOptions, Transaction,
+    TransactionOptions, Value, WhereFilter, WhereOp, fields, get_firestore, initialize_firestore,
 };
 use nsh_testing::{Headless, StubNetwork, StubResponse, StubRoute};
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ use serde_json::json;
 const DATABASE: &str = "projects/demo-nsh/databases/(default)";
 const UPDATED: &str = "2026-01-02T03:04:05.000006Z";
 
-const CASES: [&str; 39] = [
+const CASES: [&str; 40] = [
     "set",
     "merge",
     "merge-empty",
@@ -64,6 +64,7 @@ const CASES: [&str; 39] = [
     "lost-increment",
     "per-user",
     "old-storage",
+    "listen-offline",
 ];
 
 const TOKEN_A: &str = "x.eyJzdWIiOiJ1LWEifQ.y";
@@ -71,6 +72,21 @@ const TOKEN_B: &str = "x.eyJzdWIiOiJ1LWIifQ.y";
 
 fn legacy_key() -> String {
     format!("nsh.firebase.firestore.fs-ui.http://127.0.0.1:18080.{DATABASE}")
+}
+
+fn seed_legacy() {
+    let saved = json!({
+        "documents": [{
+            "path": "ui-old/a",
+            "fields": { "n": { "integerValue": "7" } },
+            "createTime": UPDATED,
+            "updateTime": UPDATED,
+        }],
+        "namedQueries": [],
+        "bundles": [],
+        "writes": [[{ "update": { "name": name_of("ui-old/b"), "fields": {} } }]],
+    });
+    Storage::set_item(legacy_key(), saved.to_string()).unwrap();
 }
 
 async fn both<T>(first: impl Future<Output = T>, second: impl Future<Output = T>) -> (T, T) {
@@ -422,18 +438,7 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
             fs.wait_for_pending_writes().await.map(ok)
         }
         "old-storage" => {
-            let saved = json!({
-                "documents": [{
-                    "path": "ui-old/a",
-                    "fields": { "n": { "integerValue": "7" } },
-                    "createTime": UPDATED,
-                    "updateTime": UPDATED,
-                }],
-                "namedQueries": [],
-                "bundles": [],
-                "writes": [[{ "update": { "name": name_of("ui-old/b"), "fields": {} } }]],
-            });
-            Storage::set_item(legacy_key(), saved.to_string()).unwrap();
+            seed_legacy();
             let snapshot = fs.doc("ui-old/a")?.get().await?;
             fs.wait_for_pending_writes().await?;
             Ok(format!(
@@ -442,6 +447,30 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
                 snapshot.get("n")?.is_some(),
                 Storage::get_item(&legacy_key()).is_none(),
             ))
+        }
+        "listen-offline" => {
+            seed_legacy();
+            let seen = Arc::new(Mutex::new(None));
+            let heard = Arc::clone(&seen);
+            let listener = fs.doc("ui-old/a")?.on_snapshot(
+                SnapshotListenOptions::default(),
+                move |snapshot| {
+                    if let Ok(snapshot) = snapshot
+                        && snapshot.exists()
+                    {
+                        *heard.lock().unwrap() = Some(snapshot.metadata().from_cache);
+                    }
+                },
+            )?;
+            let from_cache = loop {
+                timer(Duration::from_millis(10)).await;
+                let found = *seen.lock().unwrap();
+                if let Some(from_cache) = found {
+                    break from_cache;
+                }
+            };
+            drop(listener);
+            Ok(from_cache.to_string())
         }
         name => panic!("no case {name}"),
     }
@@ -1105,4 +1134,10 @@ fn data_saved_by_the_previous_version_is_read_and_its_writes_sent() {
         run.sent(":commit")[0]["writes"][0]["update"]["name"],
         name_of("ui-old/b")
     );
+}
+
+#[test]
+fn a_listener_that_cannot_reach_the_server_gets_the_saved_document() {
+    let mut run = Run::with(vec![answers(commit_url(), json!({}))]);
+    run.says("listen-offline", "true");
 }

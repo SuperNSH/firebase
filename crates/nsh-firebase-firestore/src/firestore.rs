@@ -994,13 +994,16 @@ impl Firestore {
             .await?;
         let renewable = headers.iter().any(|(name, _)| name == "Authorization");
         if let Some(user) = user {
-            let sent = own_token.as_deref().or_else(|| {
+            let sent = token_subject(own_token.as_deref().or_else(|| {
                 headers
                     .iter()
                     .find(|(name, _)| name == "Authorization")
                     .and_then(|(_, value)| value.strip_prefix("Bearer "))
-            });
-            if token_subject(sent) != user {
+            }));
+            if sent != user {
+                if self.known_user().is_none() {
+                    self.set_user(sent);
+                }
                 return Err(FirebaseError::new(CANCELLED, "the signed-in user changed"));
             }
         }

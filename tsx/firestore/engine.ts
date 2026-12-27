@@ -52,6 +52,7 @@ interface TargetState {
   view: ViewDoc[] | null;
   fromCache: boolean;
   hasPendingWrites: boolean;
+  seeded: Map<string, LiveDoc> | null;
 }
 
 interface RemoteEntry {
@@ -152,10 +153,11 @@ export class LiveEngine {
   private readonly remote = new Map<string, RemoteEntry>();
   private batches: Batch[] = [];
   private online = true;
+  private unreachable = false;
 
   constructor(readonly databaseName: string) {}
 
-  listen(id: number, target: LiveTarget, includeMetadataChanges = false): Outcome {
+  listen(id: number, target: LiveTarget, includeMetadataChanges = false, seeded: LiveDoc[] | null = []): Outcome {
     this.targets.set(id, {
       target,
       includeMetadataChanges,
@@ -166,8 +168,40 @@ export class LiveEngine {
       view: null,
       fromCache: true,
       hasPendingWrites: false,
+      seeded: seeded && new Map(seeded.map((doc) => [doc.path, doc])),
     });
     return this.raise([id]);
+  }
+
+  seed(id: number, seeded: LiveDoc[]): Outcome {
+    const state = this.targets.get(id);
+    if (!state || state.seeded !== null) return empty();
+    state.seeded = state.current ? new Map() : new Map(seeded.map((doc) => [doc.path, doc]));
+    return this.raise([id]);
+  }
+
+  setUnreachable(unreachable: boolean): Outcome | null {
+    if (this.unreachable === unreachable) return null;
+    this.unreachable = unreachable;
+    return this.raise();
+  }
+
+  changeUser(): Outcome {
+    this.remote.clear();
+    this.batches = [];
+    for (const state of this.targets.values()) {
+      state.current = false;
+      state.resumeToken = null;
+      state.members.clear();
+      state.incoming = null;
+      state.seeded = new Map();
+    }
+    return this.raise();
+  }
+
+  replaceBatches(batches: [number, WireObject[]][]): Outcome {
+    this.batches = batches.map(([id, writes]) => ({ id, writes: writes.map((write) => ({ path: writePath(write), write })) }));
+    return this.raise();
   }
 
   unlisten(id: number): Outcome {
@@ -324,7 +358,9 @@ export class LiveEngine {
       if (entry.local && (!entry.commitTime || compareTimes(entry.commitTime, readTime) <= 0)) entry.local = false;
     }
     for (const state of this.targets.values()) {
-      if (state.incoming && state.current) {
+      if (!state.current) continue;
+      state.seeded?.clear();
+      if (state.incoming) {
         state.members = state.incoming;
         state.incoming = null;
       }
@@ -355,13 +391,15 @@ export class LiveEngine {
       candidates.add(target.document);
     } else {
       for (const path of state.members) candidates.add(path);
+      for (const path of state.seeded?.keys() ?? []) candidates.add(path);
       for (const [path, entry] of this.remote) if (entry.local) candidates.add(path);
       for (const batch of this.batches) for (const { path } of batch.writes) candidates.add(path);
     }
     const docs: ViewDoc[] = [];
     for (const path of candidates) {
       const entry = this.remote.get(path);
-      let doc = entry && (state.members.has(path) || entry.local) ? entry.doc : null;
+      const known = entry && (entry.local || entry.doc === null || state.members.has(path));
+      let doc = known ? entry.doc : (state.seeded?.get(path) ?? null);
       let pending = false;
       for (const batch of this.batches) {
         for (const write of batch.writes) {
@@ -390,7 +428,7 @@ export class LiveEngine {
     const hasPendingWrites = docs.some((doc) => doc.pending);
     const compare = comparator(state.target, this.databaseName);
     if (state.view === null) {
-      if (fromCache && this.online) return null;
+      if (fromCache && (state.seeded === null || (this.online && !this.unreachable))) return null;
       Object.assign(state, { view: docs, fromCache, hasPendingWrites });
       const changes = docs.map((doc, newIndex): LiveChange => ({ type: "added", doc, oldIndex: -1, newIndex }));
       return { id, docs, changes, fromCache, hasPendingWrites };
