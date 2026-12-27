@@ -94,5 +94,5 @@ export async function deviceAnswer(
     if (thrown instanceof FirebaseError) throw thrown;
     throw new AIError(AIErrorCode.RESPONSE_ERROR, "the on-device model failed");
   });
-  return { candidates: [{ index: 0, content: { role: "model", parts: [{ text }] }, finishReason: "STOP" }] };
+  return { candidates: [{ index: 0, content: { role: "model", parts: [{ type: "text", text }] }, finishReason: "STOP" }] };
 }
