@@ -1,0 +1,124 @@
+{
+  "$schema": "https://supernsh.dev/schemas/site-docs.v1.json",
+  "slug": "firebase",
+  "name": "nsh-firebase",
+  "shortName": "Firebase",
+  "tagline": "Firebase for Native Shell apps in Rust and TSX, with pure clients and native SDKs.",
+  "surface": "Rust + TSX",
+  "install": {
+    "tsx": "git clone https://github.com/SuperNSH/firebase ../nsh-firebase && nsh add --path ../nsh-firebase/tsx",
+    "rust": "cargo add --git https://github.com/SuperNSH/firebase nsh-firebase-core nsh-firebase-auth nsh-firebase-firestore && cargo add serde_json"
+  },
+  "targets": [
+    "macOS",
+    "iOS",
+    "Android",
+    "Windows",
+    "Linux",
+    "Web"
+  ],
+  "features": [
+    {
+      "title": "Pure clients everywhere",
+      "body": "Auth, Firestore, Realtime Database, Storage, Functions, Data Connect and AI run over NSH's fetch and WebSocket on every target."
+    },
+    {
+      "title": "Native SDKs when needed",
+      "body": "nsh-firebase-native brings Google's iOS, Android and macOS SDKs for products such as Messaging and Crashlytics."
+    },
+    {
+      "title": "Honest unavailability",
+      "body": "A product a platform cannot run fails with core/unavailable."
+    },
+    {
+      "title": "Setup command",
+      "body": "nsh-firebase setup writes Firebase options into the app and fetches native libraries; check lists what is missing."
+    },
+    {
+      "title": "One wire contract",
+      "body": "Rust, TSX and both native sides are checked against contract/wire.json and shared test vectors."
+    }
+  ],
+  "examples": [
+    {
+      "label": "TSX",
+      "file": "snippets/hero.tsx",
+      "displayFile": "src/notes.tsx",
+      "lang": "typescript"
+    },
+    {
+      "label": "Rust",
+      "file": "snippets/hero.rs",
+      "displayFile": "src/notes.rs",
+      "lang": "rust"
+    }
+  ],
+  "groups": [
+    {
+      "label": "Getting Started",
+      "tab": "get-started",
+      "items": [
+        {
+          "slug": "overview",
+          "file": "overview.md",
+          "title": "Overview & Installation",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Guides",
+      "tab": "guides",
+      "items": [
+        {
+          "slug": "guides/auth-and-firestore",
+          "file": "guides/auth-and-firestore.md",
+          "title": "Auth and Firestore",
+          "lang": "both"
+        },
+        {
+          "slug": "guides/native-and-web",
+          "file": "guides/native-and-web.md",
+          "title": "Native SDKs and web host",
+          "lang": "both"
+        },
+        {
+          "slug": "guides/platforms",
+          "file": "guides/platforms.md",
+          "title": "Platforms and limits",
+          "lang": "both"
+        }
+      ]
+    },
+    {
+      "label": "Examples",
+      "tab": "examples",
+      "items": [
+        {
+          "slug": "examples/basic",
+          "file": "examples/basic.md",
+          "title": "Live note counter",
+          "lang": "tsx"
+        }
+      ]
+    },
+    {
+      "label": "API Reference",
+      "tab": "api",
+      "items": [
+        {
+          "slug": "api/tsx",
+          "file": "api/tsx.md",
+          "title": "TSX API",
+          "lang": "tsx"
+        },
+        {
+          "slug": "api/rust",
+          "file": "api/rust.md",
+          "title": "Rust API",
+          "lang": "rust"
+        }
+      ]
+    }
+  ]
+}
