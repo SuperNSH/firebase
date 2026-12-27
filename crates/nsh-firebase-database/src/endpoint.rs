@@ -126,6 +126,10 @@ mod tests {
             endpoint.socket_url(&endpoint.host),
             "ws://127.0.0.1:19000/.ws?v=5&ns=demo-nsh"
         );
+        assert_eq!(
+            endpoint.long_poll_url(&endpoint.host),
+            "http://127.0.0.1:19000/.lp?v=5&ns=demo-nsh"
+        );
         let path = ["a b".to_owned(), "c".to_owned()];
         let params = [("orderBy".to_owned(), "x".to_owned())];
         assert_eq!(

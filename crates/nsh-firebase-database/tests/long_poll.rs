@@ -130,7 +130,11 @@ fn long_polling_carries_the_same_messages_as_the_socket() {
     app.press("id:offline").unwrap();
     app.run_for(Duration::from_millis(50)).unwrap();
     let requests = network.requests();
-    assert!(requests[0].url.contains("/.lp?v=5&ns="));
+    assert!(
+        requests[0]
+            .url
+            .starts_with("http://127.0.0.1:19000/.lp?v=5&start=t&ser=")
+    );
     assert!(
         requests
             .iter()
