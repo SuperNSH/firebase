@@ -1,8 +1,8 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use nsh_core::{
-    platform::HttpRequest,
-    prelude::{locale, locale_settings, try_os, untracked},
+    platform::{HttpRequest, Os},
+    prelude::{app_info, locale, locale_settings, os_version, try_os, untracked},
 };
 use nsh_firebase_core::{
     FirebaseApp, FirebaseError, FirebaseService, RequestHeaderOptions, SDK_VERSION, join_url, send,
@@ -43,8 +43,27 @@ pub(crate) fn namespace_url(
 }
 
 fn add_device_fields(body: &mut JsonValue) {
-    if try_os().is_none() {
+    let Some(os) = try_os() else {
         return;
+    };
+    if let Some(info) = app_info() {
+        if let Some(version) = info.version {
+            body["app_version"] = json!(version);
+        }
+        if let Some(build) = info.build {
+            body["app_build"] = json!(build.to_string());
+        }
+        if let Some(id) = info.id {
+            body["package_name"] = json!(id);
+        }
+    }
+    let (major, minor) = untracked(os_version);
+    if (major, minor) != (0, 0) {
+        body["platform_version"] = json!(if os == Os::Android {
+            major.to_string()
+        } else {
+            format!("{major}.{minor}")
+        });
     }
     let (locale, settings) = untracked(|| (locale(), locale_settings()));
     body["language_code"] = json!(locale.as_str());
