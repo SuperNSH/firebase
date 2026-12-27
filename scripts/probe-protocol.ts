@@ -1,4 +1,6 @@
 
+const raw = fetch;
+globalThis.fetch = ((url, init = {}) => raw(url, { ...init, keepalive: false, headers: { ...(init.headers ?? {}), Connection: "close" } })) as typeof fetch;
 const base = "http://127.0.0.1:18080";
 const db = "projects/demo-nsh/databases/(default)";
 const channel = base + "/google.firestore.v1.Firestore/Write/channel?database=" + encodeURIComponent(db) + "&VER=8";
