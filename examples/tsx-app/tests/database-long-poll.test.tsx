@@ -71,7 +71,7 @@ describe("database long polling", () => {
       expect(server.sent.find((request) => request.a === "p")?.b.d).toBe(long);
       goOffline(db);
       await until(() => server.urls.some((url) => url.includes("disconn=t")), "the goodbye");
-      expect(server.urls[0]).toContain("/.lp?v=5&ns=");
+      expect(server.urls[0].startsWith("http://127.0.0.1:19000/.lp?v=5&start=t&ser=")).toBe(true);
     } finally {
       forceWebSockets();
       globalThis.fetch = original;
