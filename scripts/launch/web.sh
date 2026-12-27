@@ -8,7 +8,8 @@ source "$(dirname "$0")/lib.sh"
 python3 -m http.server 8123 --bind 127.0.0.1 --directory "$site" > /dev/null 2>&1 &
 server=$!
 profile=$(mktemp -d)
-google-chrome --headless=new --no-sandbox --disable-gpu --enable-unsafe-swiftshader --enable-logging=stderr \
+chrome_bin=$(command -v google-chrome || echo '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+"$chrome_bin" --headless=new --no-sandbox --disable-gpu --enable-unsafe-swiftshader --enable-logging=stderr \
   --user-data-dir="$profile" --remote-debugging-port=9333 --remote-allow-origins='*' http://127.0.0.1:8123/ > "$log" 2>&1 &
 chrome=$!
 trap 'kill "$chrome" "$server" 2> /dev/null || true; wait; cat "$log"' EXIT

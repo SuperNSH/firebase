@@ -151,7 +151,7 @@ page() {
 web() { ALIVE=10 "$here/web.sh" "$work/$1" "$work/$1.log" "$work/$1.json"; }
 crashing_web() {
   (
-    until has_result "$work/crash.log"; do sleep 1; done
+    wait_for_result true "$work/crash.log" || exit
     sleep 2
     node "$here/devtools.mjs" 9333 Page.crash || true
   ) &
