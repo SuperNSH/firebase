@@ -4,11 +4,17 @@ import { Header } from "./components/Header";
 import { nav, type Route } from "./nav";
 import { productEntry } from "./src/products";
 import { AnalyticsScreen } from "./src/screens/analytics";
+import { AIScreen } from "./src/screens/ai";
 import { AuthScreen } from "./src/screens/auth";
+import { DataConnectScreen } from "./src/screens/data-connect";
 import { DatabaseScreen } from "./src/screens/database";
+import { FirestoreScreen } from "./src/screens/firestore";
+import { FunctionsScreen } from "./src/screens/functions";
 import { HomeScreen } from "./src/screens/home";
+import { InstallationsScreen } from "./src/screens/installations";
 import { MessagingScreen } from "./src/screens/messaging";
 import { MonitorScreen } from "./src/screens/monitor";
+import { RemoteConfigScreen } from "./src/screens/remote-config";
 import { StorageScreen } from "./src/screens/storage";
 
 const HOME_TITLE = "Firebase demo";
@@ -27,6 +33,18 @@ function screen(route: Route) {
       return <DatabaseScreen />;
     case "storage":
       return <StorageScreen />;
+    case "firestore":
+      return <FirestoreScreen />;
+    case "functions":
+      return <FunctionsScreen />;
+    case "data-connect":
+      return <DataConnectScreen />;
+    case "ai":
+      return <AIScreen />;
+    case "remote-config":
+      return <RemoteConfigScreen />;
+    case "installations":
+      return <InstallationsScreen />;
     case "messaging":
       return <MessagingScreen />;
     case "analytics":

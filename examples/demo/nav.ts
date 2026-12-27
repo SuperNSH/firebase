@@ -5,6 +5,12 @@ export type Route =
   | { name: "auth" }
   | { name: "database" }
   | { name: "storage" }
+  | { name: "firestore" }
+  | { name: "functions" }
+  | { name: "data-connect" }
+  | { name: "ai" }
+  | { name: "remote-config" }
+  | { name: "installations" }
   | { name: "messaging" }
   | { name: "analytics" }
   | { name: "monitor" };

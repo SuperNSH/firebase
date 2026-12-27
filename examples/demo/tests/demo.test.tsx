@@ -91,7 +91,9 @@ async function openScreen(row: string, extra: OpenOptions = {}): Promise<App> {
 describe("demo", () => {
   test("the home rows open every product page", async () => {
     const app = await open("../App.tsx", { clock: {} });
-    for (const route of ["auth", "database", "storage", "messaging", "analytics", "monitor"]) {
+    const routes = ["auth", "database", "storage", "firestore", "functions", "data-connect", "ai"];
+    routes.push("remote-config", "installations", "messaging", "analytics", "monitor");
+    for (const route of routes) {
       await app.press(`id:row-${route}`);
       await app.waitFor(`id:page-${route}`);
       await app.back();
@@ -177,6 +179,34 @@ describe("demo", () => {
     await app.waitFor("text:Downloaded 10 bytes.");
     await app.press("id:storage-delete");
     await app.waitFor("text:Deleted.");
+  });
+
+  test("the functions screen calls the emulator", async () => {
+    const app = await open("../App.tsx", {
+      clock: {},
+      network: {
+        "POST http://127.0.0.1:15001/demo-nsh/us-central1/add": { status: 200, body: { result: { sum: 5 } } },
+      },
+    });
+    await app.press("id:row-functions");
+    await app.press("id:functions-call");
+    await app.waitFor("text:2 + 3 = 5");
+  });
+
+  test("screens without an emulator say a project is needed, and send nothing", async () => {
+    const app = await open("../App.tsx", { clock: {} });
+    for (const [route, press] of [
+      ["ai", "ai-ask"],
+      ["remote-config", "remoteconfig-fetch"],
+      ["installations", "installations-read"],
+    ]) {
+      await app.press(`id:row-${route}`);
+      await app.press(`id:${press}`);
+      await app.waitFor("text:/set a project in src/");
+      await app.back();
+      await app.waitFor("id:page-home");
+    }
+    expect(app.requests().length).toBe(0);
   });
 
   test("messaging says plainly that the pure tier has no token", async () => {
