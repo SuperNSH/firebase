@@ -267,11 +267,16 @@ fn missing(target: &str, platform: Platform) {
                 && PRODUCTS.iter().any(|product| product.is_wanted(platform))
         }
     };
-    if required {
+    if required && may_ship(target) {
         println!("cargo::error={message}");
     } else {
         println!("cargo:warning={message}");
     }
+}
+
+// why: whatever the target, nsh first describes native modules with an unoptimised build for this machine that never ships.
+fn may_ship(target: &str) -> bool {
+    target != variable("HOST") || variable("OPT_LEVEL") != "0"
 }
 
 fn is_left_out(module: &str, platform: Platform) -> bool {
