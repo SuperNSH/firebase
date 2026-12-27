@@ -2,6 +2,7 @@ pub mod action;
 pub mod auth;
 pub mod constants;
 pub mod credentials;
+mod enterprise;
 pub mod error;
 pub mod mfa;
 pub mod modular;

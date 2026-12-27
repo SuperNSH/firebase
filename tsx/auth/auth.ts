@@ -21,6 +21,7 @@ import {
   wireError,
   wireErrorMessage,
 } from "./error";
+import { actionOf, canSolve, configOf, withToken } from "./enterprise";
 import { attachCredential, attachResolver } from "./failure";
 import { MultiFactorResolver } from "./mfa";
 import { AuthSettings } from "./settings";
@@ -93,6 +94,7 @@ export class Auth implements UserActions {
   readonly currentUser = signal<User | null>(null);
   readonly settings = new AuthSettings();
   languageCode: string | null = null;
+  recaptchaKey: { tenant: string | null; key: string } | null = null;
   tenantId: string | null = null;
   customAuthDomain: string | null;
 
@@ -364,11 +366,29 @@ export class Auth implements UserActions {
   async post(operation: string, body: Reply, version = "v1"): Promise<Reply> {
     const tenant = typeof body.idToken === "string" ? tenantOf(body.idToken) : this.tenantId;
     const named = tenant !== null && !NAMED_BY_TOKEN.has(operation) ? { tenantId: tenant } : {};
-    return this.send(this.identityUrl(version, operation), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...named, ...body }),
-    });
+    const full: Reply = { ...named, ...body };
+    const url = this.identityUrl(version, operation);
+    const send = (sent: Reply) =>
+      this.send(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
+    const action = actionOf(operation, full);
+    if (action === null) return send(full);
+    const known = this.recaptchaKey?.tenant === this.tenantId ? this.recaptchaKey.key : null;
+    if (known !== null) return send(await withToken(full, known, action));
+    try {
+      return await send(full);
+    } catch (error) {
+      if (toFirebaseError(error).code !== AUTH_CODES.missingRecaptchaToken || !(await canSolve())) throw error;
+      const { siteKey } = await this.recaptchaConfig();
+      if (siteKey === null) throw error;
+      const proven = await withToken(full, siteKey, action);
+      this.recaptchaKey = { tenant: this.tenantId, key: siteKey };
+      return send(proven);
+    }
+  }
+
+  async recaptchaConfig() {
+    const query = { clientType: "CLIENT_TYPE_WEB", version: "RECAPTCHA_ENTERPRISE" };
+    return configOf(await this.get("recaptchaConfig", query, "v2"));
   }
 
   async get(operation: string, query: Record<string, string> = {}, version = "v1"): Promise<Reply> {

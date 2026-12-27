@@ -28,11 +28,13 @@ use serde_json::{Value as JsonValue, json};
 use crate::{
     constants::OperationType,
     credentials::{AuthCredential, Exchange, ExchangeMode, OAuthCredential, require_text},
+    enterprise,
     error::{
         ACCOUNT_EXISTS_WITH_DIFFERENT_CREDENTIAL, CREDENTIAL_ALREADY_IN_USE, INTERNAL_ERROR,
-        INVALID_EMULATOR_SCHEME, INVALID_RESPONSE, MULTI_FACTOR_AUTH_REQUIRED, NO_CURRENT_USER,
-        PROVIDER_ALREADY_LINKED, REQUEST_FAILED, TENANT_ID_MISMATCH, USER_MISMATCH, USER_NOT_FOUND,
-        is_session_lost, is_session_refused, wire_error,
+        INVALID_EMULATOR_SCHEME, INVALID_RESPONSE, MISSING_RECAPTCHA_TOKEN,
+        MULTI_FACTOR_AUTH_REQUIRED, NO_CURRENT_USER, PROVIDER_ALREADY_LINKED, REQUEST_FAILED,
+        TENANT_ID_MISMATCH, USER_MISMATCH, USER_NOT_FOUND, is_session_lost, is_session_refused,
+        wire_error,
     },
     mfa::{MultiFactorResolver, PendingSignIn, factors_of},
     settings::AuthSettings,
@@ -102,6 +104,7 @@ struct Inner {
 struct Config {
     language_code: Option<String>,
     tenant_id: Option<String>,
+    recaptcha_key: Option<String>,
     custom_auth_domain: Option<String>,
     emulator_warnings_disabled: bool,
 }
@@ -317,7 +320,17 @@ impl Auth {
     }
 
     pub fn set_tenant_id(&self, tenant_id: Option<&str>) {
-        lock(&self.inner.config).tenant_id = tenant_id.map(str::to_owned);
+        let mut config = lock(&self.inner.config);
+        config.tenant_id = tenant_id.map(str::to_owned);
+        config.recaptcha_key = None;
+    }
+
+    pub(crate) fn keep_recaptcha_key(&self, key: Option<String>) {
+        lock(&self.inner.config).recaptcha_key = key;
+    }
+
+    fn recaptcha_key(&self) -> Option<String> {
+        lock(&self.inner.config).recaptcha_key.clone()
     }
 
     pub fn custom_auth_domain(&self) -> Option<String> {
@@ -771,6 +784,37 @@ impl Auth {
         {
             body["tenantId"] = json!(tenant);
         }
+        let Some(action) = enterprise::action_of(operation, &body) else {
+            return self.post_body(version, operation, &body).await;
+        };
+        let known = self.recaptcha_key();
+        if let Some(key) = &known {
+            enterprise::add_token(&mut body, key, &action).await?;
+        }
+        let reply = self.post_body(version, operation, &body).await;
+        match reply {
+            Err(error)
+                if known.is_none()
+                    && error.code == MISSING_RECAPTCHA_TOKEN
+                    && enterprise::can_solve().await =>
+            {
+                let Some(key) = self.enterprise_config().await?.site_key else {
+                    return Err(error);
+                };
+                enterprise::add_token(&mut body, &key, &action).await?;
+                self.keep_recaptcha_key(Some(key));
+                self.post_body(version, operation, &body).await
+            }
+            reply => reply,
+        }
+    }
+
+    async fn post_body(
+        &self,
+        version: &str,
+        operation: &str,
+        body: &JsonValue,
+    ) -> Result<JsonValue, FirebaseError> {
         let url = self.identity_url(version, operation);
         let request = HttpRequest::post(url, body.to_string().into_bytes())
             .header("Content-Type", "application/json");

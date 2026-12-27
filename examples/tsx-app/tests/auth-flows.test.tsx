@@ -288,6 +288,50 @@ describe("auth flows", () => {
     expect(await run("recaptchaConfig", state("AUDIT"))).toBe("resolved");
   });
 
+  test("an enforced password sign-in sends a reCAPTCHA Enterprise token", async () => {
+    const config = `GET ${V2}/recaptchaConfig${KEY}&clientType=CLIENT_TYPE_WEB&version=RECAPTCHA_ENTERPRISE`;
+    const asked: unknown[] = [];
+    const app = await open(ENTRY, {
+      clock: { time: T0 },
+      storage: { scenario: "enterprise" },
+      network: {
+        ...signedIn,
+        [SIGN_IN]: (request) =>
+          request.body?.includes("captchaResponse")
+            ? { body: session("id-token-1", "uid-1") }
+            : refusal("MISSING_RECAPTCHA_TOKEN"),
+        [config]: { body: { recaptchaKey: "projects/1/keys/enterprise-key" } },
+      },
+      host: {
+        handlers: {
+          "firebase.core.capabilities": {
+            protocol: 2,
+            platform: "web",
+            sdkVersion: "13.5.0",
+            products: [],
+            features: ["recaptcha"],
+            configured: true,
+          },
+          "firebase.auth.recaptcha": (args: unknown) => {
+            asked.push(args);
+            return { token: "proof" };
+          },
+        },
+      },
+    });
+    expect(await outcome(app)).toBe("signed in");
+    expect(bodies(app, "signInWithPassword").map((body) => body.captchaResponse ?? null)).toEqual([
+      null,
+      "proof",
+      "proof",
+    ]);
+    expect(bodies(app, "signInWithPassword")[1]).toMatchObject({
+      clientType: "CLIENT_TYPE_WEB",
+      recaptchaVersion: "RECAPTCHA_ENTERPRISE",
+    });
+    expect(asked[0]).toEqual({ siteKey: "enterprise-key", action: "signInWithPassword", enterprise: true });
+  });
+
   test("a phone sign-in sends the verifier's proof and needs one outside tests", async () => {
     const app = await start("phoneProof", {
       [`POST ${V1}/accounts:sendVerificationCode?key=fake-key`]: { body: { sessionInfo: "sms-session" } },

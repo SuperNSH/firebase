@@ -13,7 +13,7 @@ import { type AuthProvider, EmailAuthProvider } from "./providers";
 import { type KeyValueStore, type Persistence, StorageStore } from "./store";
 import type { Credential, IdTokenResult, User } from "./user";
 import { webProviderCredential } from "./web";
-import { listOf, type Reply, textOf } from "./wire";
+import type { Reply } from "./wire";
 
 export interface AuthDependencies {
   persistence?: Persistence | Persistence[] | KeyValueStore;
@@ -226,14 +226,12 @@ async function revoke(auth: Auth, tokenType: string, token: string): Promise<voi
 }
 
 export async function initializeRecaptchaConfig(auth: Auth): Promise<void> {
-  const query = { clientType: "CLIENT_TYPE_WEB", version: "RECAPTCHA_ENTERPRISE" };
-  const reply = await auth.get("recaptchaConfig", query, "v2");
-  const enforced = listOf(reply, "recaptchaEnforcementState").some(
-    (state) => state.enforcementState === "ENFORCE" && textOf(state, "provider") !== null,
-  );
-  if (enforced) {
+  const { siteKey, passwordChecked, passwordEnforced, othersEnforced } = await auth.recaptchaConfig();
+  const solvable = siteKey !== null && (await canSolve());
+  if (othersEnforced || (passwordEnforced && !solvable)) {
     throw authError("missingRecaptchaToken", "the project enforces reCAPTCHA Enterprise, whose tokens this app cannot make");
   }
+  if (solvable && passwordChecked) auth.recaptchaKey = { tenant: auth.tenantId, key: siteKey };
 }
 
 export function getMultiFactorResolver(_auth: Auth, error: unknown): MultiFactorResolver {

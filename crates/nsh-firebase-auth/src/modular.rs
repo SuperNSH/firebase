@@ -6,14 +6,11 @@ use crate::{
     auth::{Auth, AuthUser, ToAuthCredential, UserCredential},
     constants::ActionCodeOperation,
     credentials::{AuthCredential, Credential},
-    error::{
-        INVALID_ARGUMENT, INVALID_RESPONSE, MISSING_RECAPTCHA_TOKEN, NO_CURRENT_USER,
-        NO_SUCH_PROVIDER,
-    },
+    error::{INVALID_ARGUMENT, INVALID_RESPONSE, NO_CURRENT_USER, NO_SUCH_PROVIDER},
     native,
     providers::{EmailAuthProvider, FederatedAuthProvider},
     web,
-    wire::{list_of, merged, text_of},
+    wire::merged,
 };
 
 pub async fn create_user_with_email_and_password(
@@ -199,25 +196,6 @@ impl Auth {
         let body = json!({ "providerId": "apple.com", "tokenType": token_type, "token": token });
         self.post_as(&user, "v2", "accounts:revokeToken", body)
             .await?;
-        Ok(())
-    }
-
-    pub async fn initialize_recaptcha_config(&self) -> Result<(), FirebaseError> {
-        let query = [
-            ("clientType", "CLIENT_TYPE_WEB"),
-            ("version", "RECAPTCHA_ENTERPRISE"),
-        ];
-        let reply = self.get("v2", "recaptchaConfig", &query).await?;
-        let enforced = list_of(&reply, "recaptchaEnforcementState").any(|state| {
-            text_of(state, "provider").is_some()
-                && text_of(state, "enforcementState").as_deref() == Some("ENFORCE")
-        });
-        if enforced {
-            return Err(FirebaseError::new(
-                MISSING_RECAPTCHA_TOKEN,
-                "the project enforces reCAPTCHA Enterprise, whose tokens this app cannot make",
-            ));
-        }
         Ok(())
     }
 
