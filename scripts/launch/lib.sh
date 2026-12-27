@@ -22,12 +22,12 @@ stays_alive() {
 }
 
 no_fatal_lines() {
-  if cat "$@" 2> /dev/null | grep -E "$FATAL"; then
+  if { cat "$@" 2> /dev/null || true; } | grep -E "$FATAL"; then
     echo "the app logged a failure" >&2
     return 1
   fi
 }
 
 print_result() {
-  cat "$@" 2> /dev/null | sed -nE 's/.*NSHFB-(PART|RESULT) (\{.*\}).*/\2/p' | jq -R 'fromjson? // empty' | jq -s 'reduce .[] as $part ({}; . * $part)'
+  { cat "$@" 2> /dev/null || true; } | sed -nE 's/.*NSHFB-(PART|RESULT) (\{.*\}).*/\2/p' | jq -R 'fromjson? // empty' | jq -s 'reduce .[] as $part ({}; . * $part)'
 }

@@ -142,6 +142,10 @@ expect fail "a log without a result" has_result "$work/none.log" "$work/native.j
 } > "$work/parts.log"
 joins_parts() { [ "$(print_result "$work/parts.log" | jq -cS .)" = '{"calls":{"core":{"b":2},"perf":{"a":1}},"os":"web"}' ]; }
 expect pass "a result in parts" joins_parts
+expect pass "a result printed beside a log that does not exist" print_result "$work/none.log" "$work/parts.log"
+echo 'panicked at src/lib.rs' > "$work/fatal.log"
+expect fail "a failure line beside a log that does not exist" no_fatal_lines "$work/none.log" "$work/fatal.log"
+expect pass "no failure line beside a log that does not exist" no_fatal_lines "$work/none.log" "$work/parts.log"
 
 page() {
   local name=$1
