@@ -233,6 +233,43 @@ mod tests {
     }
 
     #[test]
+    fn a_macos_archive_is_fetched_and_thinned_to_its_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let archive = dir.path().join("mac.zip");
+        zip_of(&archive, &[(BRIDGE, b"bridge")]);
+        let google = dir.path().join("FirebaseAnalytics.zip");
+        let binary = fat(&[(0x0100_0007, b"intel"), (CPU_ARM64, b"arm")]);
+        let entry = "FirebaseAnalytics.xcframework/macos-arm64_x86_64/FirebaseAnalytics.framework/Versions/A/FirebaseAnalytics";
+        zip_of(&google, &[(entry, &binary)]);
+        let triple = "x86_64-apple-darwin";
+        let lock = Lock {
+            archives: BTreeMap::from([(
+                triple.to_owned(),
+                Archive {
+                    url: url_of(&archive),
+                    sha256: sha256_of(&archive),
+                },
+            )]),
+            google: vec![
+                Google {
+                    name: "FirebaseAnalytics".to_owned(),
+                    url: url_of(&google),
+                    sha256: sha256_of(&google),
+                },
+                Google {
+                    name: "GoogleAdsOnDeviceConversion".to_owned(),
+                    url: "file:///nowhere/GoogleAdsOnDeviceConversion.zip".to_owned(),
+                    sha256: String::new(),
+                },
+            ],
+        };
+        let root = dir.path().join("cache");
+        assert!(fetch(&lock, &root, triple).unwrap());
+        let library = fs::read(root.join(triple).join("libFirebaseAnalytics.a")).unwrap();
+        assert_eq!(library, b"intel");
+    }
+
+    #[test]
     fn a_tampered_archive_leaves_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let lock = lock_in(dir.path(), &[(BRIDGE, b"bridge")]);
