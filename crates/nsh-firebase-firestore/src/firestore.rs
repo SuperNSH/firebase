@@ -433,6 +433,7 @@ impl Firestore {
         let Some(previous) = previous else {
             if let Some(held) = held {
                 self.update_cache(|cache| cache.merge(held));
+                self.save_writes();
             }
             return;
         };

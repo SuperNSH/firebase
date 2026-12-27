@@ -26,6 +26,7 @@ use crate::{
     wire::{ALREADY_EXISTS, CANCELLED, PERMISSION_DENIED, UNAVAILABLE},
 };
 
+const FIRST_NEW_BATCH: u64 = 1 << 32;
 const FIRST_DELAY_MS: f64 = 1_000.0;
 const DELAY_FACTOR: f64 = 1.5;
 const MAX_DELAY_MS: f64 = 60_000.0;
@@ -70,6 +71,7 @@ pub(crate) struct Live {
     pumping: Cell<bool>,
     next_target: Cell<i64>,
     next_batch: Cell<u64>,
+    next_restored: Cell<u64>,
     next_sync: Cell<u64>,
     enabled: Cell<bool>,
 }
@@ -94,7 +96,8 @@ pub(crate) fn live_of(firestore: &Firestore) -> Rc<Live> {
         kick: RefCell::new(None),
         pumping: Cell::new(false),
         next_target: Cell::new(0),
-        next_batch: Cell::new(0),
+        next_batch: Cell::new(FIRST_NEW_BATCH),
+        next_restored: Cell::new(0),
         next_sync: Cell::new(0),
         enabled: Cell::new(true),
     });
@@ -300,6 +303,12 @@ impl Live {
         id
     }
 
+    fn next_restored_id(&self) -> u64 {
+        let id = self.next_restored.get() + 1;
+        self.next_restored.set(id);
+        id
+    }
+
     fn claim(&self) {
         let Some(user) = self.firestore.user() else {
             return;
@@ -324,7 +333,7 @@ impl Live {
                 continue;
             }
             restored.push_back(Queued {
-                id: self.next_id(),
+                id: self.next_restored_id(),
                 user: user.clone(),
                 writes,
                 meta,
@@ -416,12 +425,16 @@ impl Live {
 
     async fn drain(self: Rc<Self>) {
         let mut delay = FIRST_DELAY_MS;
+        self.firestore.settle_user().await;
+        if !self.firestore.is_terminated() {
+            self.adopt();
+        }
         while !self.firestore.is_terminated() && self.enabled.get() {
             self.firestore.settle_user().await;
             if self.firestore.is_terminated() || !self.enabled.get() {
                 break;
             }
-            self.claim();
+            self.adopt();
             let user = self.firestore.user();
             let head = self
                 .queue
@@ -627,7 +640,8 @@ impl Live {
     pub(crate) async fn wait_for_pending_writes(&self) -> Result<(), FirebaseError> {
         self.firestore.assert_running()?;
         if engine_id().is_some() {
-            self.firestore.follow_user();
+            self.firestore.settle_user().await;
+            self.firestore.assert_running()?;
             self.adopt();
         }
         let ids = self.pending_ids();

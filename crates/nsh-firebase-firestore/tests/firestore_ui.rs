@@ -24,7 +24,7 @@ use serde_json::json;
 const DATABASE: &str = "projects/demo-nsh/databases/(default)";
 const UPDATED: &str = "2026-01-02T03:04:05.000006Z";
 
-const CASES: [&str; 40] = [
+const CASES: [&str; 42] = [
     "set",
     "merge",
     "merge-empty",
@@ -65,6 +65,8 @@ const CASES: [&str; 40] = [
     "per-user",
     "old-storage",
     "listen-offline",
+    "restart-unreachable",
+    "restart-disabled",
 ];
 
 const TOKEN_A: &str = "x.eyJzdWIiOiJ1LWEifQ.y";
@@ -471,6 +473,30 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
             };
             drop(listener);
             Ok(from_cache.to_string())
+        }
+        "restart-unreachable" | "restart-disabled" => {
+            let app = initialize_app(FirebaseOptions::demo(), name)?;
+            let first = Firestore::new(&app);
+            if name == "restart-disabled" {
+                first.disable_network()?;
+            }
+            let kept = first.doc("ui-todos/kept")?;
+            spawn(async move {
+                let _ = kept.set(&fields! { "n" => 1 }).await;
+            });
+            timer(Duration::from_millis(100)).await;
+            let key = format!(
+                "nsh.firebase.firestore-writes.{name}.{}.{DATABASE}.user.",
+                first.rest_base()
+            );
+            let saved = Storage::get_item(&key).is_some_and(|text| text.contains("ui-todos/kept"));
+            first.terminate();
+            let second = Firestore::new(&app);
+            second
+                .doc("ui-todos/new")?
+                .set(&fields! { "n" => 2 })
+                .await?;
+            Ok(saved.to_string())
         }
         name => panic!("no case {name}"),
     }
@@ -1039,6 +1065,25 @@ fn an_offline_write_is_kept_and_sent_when_the_network_returns() {
     let mut run = Run::with(vec![(commit_url(), commits)]);
     run.says("offline-write", "ok");
     assert_eq!(run.sent(":commit").len(), 3);
+}
+
+#[test]
+fn a_first_write_with_nobody_signed_in_is_saved_while_the_server_is_unreachable() {
+    let commits = in_turn(vec![unreachable_reply(), reply(200, "{}")]);
+    let mut run = Run::with(vec![(commit_url(), commits)]);
+    run.says("restart-unreachable", "true");
+    let sent = run.sent(":commit");
+    let order: Vec<&str> = sent.iter().map(written_n).collect();
+    assert_eq!(order, ["1", "1", "2"]);
+}
+
+#[test]
+fn a_first_write_with_the_network_disabled_is_saved_and_sent_after_a_restart() {
+    let mut run = Run::with(vec![(commit_url(), in_turn(vec![reply(200, "{}")]))]);
+    run.says("restart-disabled", "true");
+    let sent = run.sent(":commit");
+    let order: Vec<&str> = sent.iter().map(written_n).collect();
+    assert_eq!(order, ["1", "2"]);
 }
 
 #[test]
