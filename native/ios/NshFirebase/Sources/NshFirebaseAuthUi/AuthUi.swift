@@ -166,6 +166,7 @@ enum GameCenterSignIn {
                 if let screen {
                     GameCenterSignIn.present(screen)
                 } else {
+                    GameCenterSignIn.dismiss()
                     finish(error)
                 }
             }
@@ -192,10 +193,29 @@ enum GameCenterSignIn {
             while let presented = top?.presentedViewController { top = presented }
             top?.present(screen, animated: true)
         }
+
+        @MainActor
+        private static func dismiss() {}
     #else
         @MainActor
+        private static var sheet: NSWindow?
+
+        @MainActor
         private static func present(_ screen: NSViewController) {
-            AuthUiCalls.anchor().contentViewController?.presentAsSheet(screen)
+            let window = AuthUiCalls.anchor()
+            if let root = window.contentViewController {
+                root.presentAsSheet(screen)
+            } else {
+                let holder = NSWindow(contentViewController: screen)
+                sheet = holder
+                window.beginSheet(holder)
+            }
+        }
+
+        @MainActor
+        private static func dismiss() {
+            if let holder = sheet { holder.sheetParent?.endSheet(holder) }
+            sheet = nil
         }
     #endif
 
