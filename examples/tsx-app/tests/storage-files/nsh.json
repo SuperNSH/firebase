@@ -5,6 +5,9 @@
   "build": 1,
   "entry": "App.tsx",
   "capabilities": {
+    "host": [
+      "firebase.*"
+    ],
     "network": {
       "hosts": [
         "127.0.0.1"

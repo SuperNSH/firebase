@@ -4,7 +4,7 @@ use nsh_core::{element::HttpResponse, platform::HttpRequest};
 use nsh_firebase_core::FirebaseError;
 
 use crate::{
-    files::{LocalFile, open_local_file, read_slice},
+    files::{LocalFile, open_local_file, read_slice, remove_copy},
     retry::{Backoff, Failure},
     storage::{StorageRef, json_of},
     task::{Run, StorageTask, Transfer, TransferFuture, spawn_detached},
@@ -124,10 +124,17 @@ impl UploadTask {
 
 impl Transfer for Upload {
     fn transfer(self: Rc<Self>, run: Run) -> TransferFuture {
-        Box::pin(async move { self.upload(&run).await })
+        Box::pin(async move {
+            let result = self.upload(&run).await;
+            self.release().await;
+            result
+        })
     }
 
     fn canceled(&self) {
+        if let Some(path) = self.copy() {
+            spawn_detached(remove_copy(path));
+        }
         let Some(session) = self.session.borrow().clone() else {
             return;
         };
@@ -151,6 +158,19 @@ async fn attempt(reference: &StorageRef, request: HttpRequest) -> Result<HttpRes
 }
 
 impl Upload {
+    fn copy(&self) -> Option<String> {
+        match self.source.borrow().as_ref() {
+            Some(Source::File(file)) if file.copied => Some(file.path.clone()),
+            _ => None,
+        }
+    }
+
+    async fn release(&self) {
+        if let Some(path) = self.copy() {
+            remove_copy(path).await;
+        }
+    }
+
     async fn upload(&self, run: &Run) -> Result<ObjectMetadata, FirebaseError> {
         self.reference.assert_object()?;
         let source = self.open().await?;

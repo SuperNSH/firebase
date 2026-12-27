@@ -22,6 +22,11 @@ export interface FirebaseNativeModule {
   listen(listener: (event: string, json: string) => void): () => void;
 }
 
+export interface NativeFiles {
+  readFile(path: string, offset: number, length: number): Promise<Uint8Array>;
+  writeFile(path: string, offset: number, bytes: Uint8Array): Promise<void>;
+}
+
 export interface NativeCapabilities {
   platform: string;
   products: string[];
@@ -116,6 +121,12 @@ export function useNative(module: FirebaseNativeModule): void {
   current = { module, capabilities: moduleCapabilities(module), stop: listen(module) };
   configurations = new WeakMap();
   configureApps();
+}
+
+export function nativeFiles(): NativeFiles | null {
+  const module = current?.module as (FirebaseNativeModule & Partial<NativeFiles>) | undefined;
+  if (platform.os === "web" || !module?.readFile || !module.writeFile) return null;
+  return module as FirebaseNativeModule & NativeFiles;
 }
 
 export function registerAppSource(source: () => ConfigurableApp[]): void {

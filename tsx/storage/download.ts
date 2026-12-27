@@ -1,5 +1,6 @@
 import { FirebaseError } from "../core/error";
-import { MAX_WRITE_BYTES, writeLocalFile } from "./files";
+import { nativeFiles } from "../core/native";
+import { MAX_WRITE_BYTES, writeLocalFile, writeLocalRange } from "./files";
 import type { StorageRef } from "./storage";
 import { StorageTask } from "./task";
 import { CANCELED, CHUNK_SIZE, INVALID_ARGUMENT, MAX_CHUNK_SIZE, UNKNOWN, type ObjectMetadata } from "./wire";
@@ -53,6 +54,7 @@ export class DownloadTask extends StorageTask {
   private readonly path: string;
   private readonly reader: RangeReader;
   private readonly parts: Uint8Array[] = [];
+  private written = 0;
 
   constructor(ref: StorageRef, path: string) {
     super(ref, 0);
@@ -67,25 +69,33 @@ export class DownloadTask extends StorageTask {
     if (signal.aborted) return metadata;
     const size = metadata.size ?? 0;
     this.metadata = metadata;
-    if (size > MAX_WRITE_BYTES) {
+    const files = nativeFiles();
+    if (!files && size > MAX_WRITE_BYTES) {
       throw new FirebaseError(
         INVALID_ARGUMENT,
-        `an object over ${MAX_WRITE_BYTES} bytes cannot be written to a file from TypeScript`,
+        `an object over ${MAX_WRITE_BYTES} bytes needs the native module to be written to a file`,
       );
     }
     this.report(this.received(), size);
     while (!signal.aborted) {
       const part = await this.reader.next(signal);
       if (part === null) break;
-      this.parts.push(part);
+      if (files) {
+        await writeLocalRange(files, this.path, this.written, part);
+        this.written += part.length;
+      } else {
+        this.parts.push(part);
+      }
       if (!signal.aborted) this.report(this.received(), size);
     }
-    if (!signal.aborted) await writeLocalFile(this.path, joined(this.parts));
+    if (signal.aborted) return metadata;
+    if (!files) await writeLocalFile(this.path, joined(this.parts));
+    else if (this.written === 0) await writeLocalRange(files, this.path, 0, new Uint8Array(0));
     return metadata;
   }
 
   private received(): number {
-    return this.parts.reduce((total, part) => total + part.length, 0);
+    return this.parts.reduce((total, part) => total + part.length, this.written);
   }
 }
 

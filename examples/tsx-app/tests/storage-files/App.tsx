@@ -1,6 +1,6 @@
 import { exists, readFile, unlink, writeFile } from "fs/promises";
 import { mount, signal, Text, View } from "nsh";
-import { demoOptions, initializeApp } from "nsh-firebase/core";
+import { demoOptions, initializeApp, useNative } from "nsh-firebase/core";
 import { deleteObject, getStorage, putFile, ref, writeToFile } from "nsh-firebase/storage";
 
 const storage = getStorage(initializeApp(demoOptions(), "storage-files"));
@@ -16,7 +16,44 @@ async function codeOf(result: Promise<unknown>): Promise<string> {
   );
 }
 
+function moduleInMemory() {
+  const files = new Map<string, Uint8Array>();
+  let reads = 0;
+  useNative({
+    available: () => false,
+    capabilities: () => "{}",
+    call: async () => "{}",
+    listen: () => () => {},
+    async readFile(path: string, offset: number, length: number) {
+      reads += 1;
+      return (await readFile(path)).slice(offset, offset + length);
+    },
+    async writeFile(path: string, offset: number, bytes: Uint8Array) {
+      const held = offset === 0 ? new Uint8Array(0) : files.get(path)!;
+      if (held.length !== offset) throw new Error("a chunk out of place");
+      const next = new Uint8Array(offset + bytes.length);
+      next.set(held);
+      next.set(bytes, offset);
+      files.set(path, next);
+    },
+  } as Parameters<typeof useNative>[0]);
+  return { files, reads: () => reads };
+}
+
 const CASES: Record<string, () => Promise<unknown>> = {
+  "module-files": async () => {
+    const module = moduleInMemory();
+    const downloaded = await writeToFile(ref(storage, "st/large.bin"), DOWN);
+    await writeFile(UP, "A".repeat(SIZE));
+    const uploaded = await putFile(ref(storage, "st/round-trip.css"), UP);
+    await unlink(UP);
+    return [downloaded.state, module.files.get(DOWN)?.length, uploaded.state, uploaded.bytesTransferred, module.reads() > 0];
+  },
+  picked: async () => {
+    await writeFile("picked.txt", "bytes");
+    const uploaded = await putFile(ref(storage, "st/picked.txt"), "content://media/1");
+    return [uploaded.state, await exists("picked.txt")];
+  },
   "round-trip": async () => {
     await writeFile(UP, "A".repeat(SIZE));
     const reference = ref(storage, "st/round-trip.css");

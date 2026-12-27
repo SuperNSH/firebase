@@ -1,7 +1,7 @@
 import { type FirebaseApp, getApp } from "../core/app";
 import { FirebaseError } from "../core/error";
 import { DownloadTask, objectStream } from "./download";
-import { readLocalFile } from "./files";
+import { openLocalFile } from "./files";
 import { bucketName, childPath, cleanPath, lastComponent, locationOf, parentPath } from "./paths";
 import { type StringFormat, stringData } from "./strings";
 import { jsonOf, type StorageRequest, type StorageResponse, StorageTransport, type TokenProvider } from "./transport";
@@ -217,11 +217,7 @@ export class StorageRef {
   }
 
   putFile(path: string, metadata?: SettableMetadata): UploadTask {
-    const open = async () => {
-      const file = await readLocalFile(path);
-      return bytesSource(file.bytes, file.contentType);
-    };
-    return new UploadTask(this, { open, size: 0, metadata });
+    return new UploadTask(this, { open: () => openLocalFile(path), size: 0, metadata });
   }
 
   writeToFile(path: string): DownloadTask {

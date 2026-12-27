@@ -11,7 +11,10 @@ use std::{
 
 use nsh_core::{element::create_root, prelude::*};
 use nsh_engine::{Clock, EngineConfig, Root};
-use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
+use nsh_firebase_core::{
+    FirebaseError, FirebaseHost, FirebaseOptions, host::HostCallFuture, initialize_app,
+    set_default_host, wire::Capabilities,
+};
 use nsh_firebase_storage::{
     FirebaseStorage, ListOptions, MetadataField, ObjectMetadata, SettableMetadata, StorageRef,
     StringFormat, TaskState, UploadTask,
@@ -784,4 +787,44 @@ fn an_object_that_changes_while_it_downloads_is_refused() {
         || reply(206, &[("ETag", "two")], pattern(100)),
     );
     assert_eq!(case!(&server, changed_object()), "storage/unknown false");
+}
+
+struct Copying(String);
+
+impl FirebaseHost for Copying {
+    fn call(&self, name: &str, _args: serde_json::Value) -> HostCallFuture {
+        let reply = match name {
+            "firebase.storage.copyUri" => Ok(json!({ "path": self.0, "size": 5 })),
+            other => Err(FirebaseError::new("core/unavailable", other.to_owned())),
+        };
+        Box::pin(std::future::ready(reply))
+    }
+
+    fn post(&self, _name: &str, _args: serde_json::Value) -> Result<(), FirebaseError> {
+        Ok(())
+    }
+
+    fn capabilities(&self) -> Option<Capabilities> {
+        Some(Capabilities {
+            protocol: 2,
+            features: vec!["files".to_owned()],
+            ..Capabilities::default()
+        })
+    }
+}
+
+async fn uploaded_copy() -> String {
+    let copy = path("picked.bin");
+    fs::write(&copy, "bytes").unwrap();
+    set_default_host(Some(Arc::new(Copying(copy.clone()))));
+    let done = code_of(object("st/picked.bin").put_file("content://media/1", None)).await;
+    set_default_host(None);
+    format!("{done} {}", fs::metadata(copy).is_ok())
+}
+
+#[test]
+fn the_copy_of_a_picked_file_is_deleted_after_the_upload() {
+    let server = Server::new();
+    assert_eq!(case!(&server, uploaded_copy()), "none false");
+    assert_eq!(server.object("st/picked.bin"), b"bytes");
 }

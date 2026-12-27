@@ -3,7 +3,9 @@ use std::{
     io::{self, Read, Seek, SeekFrom, Write},
 };
 
-use nsh_firebase_core::{FirebaseError, call, default_host, wire_gen as wire_calls};
+use nsh_firebase_core::{
+    FirebaseError, LogLevel, call, default_host, logging::log, wire_gen as wire_calls,
+};
 
 use crate::{
     paths::last_component,
@@ -15,6 +17,7 @@ pub(crate) struct LocalFile {
     pub path: String,
     pub size: u64,
     pub content_type: Option<String>,
+    pub copied: bool,
 }
 
 pub(crate) fn content_type_of(path: &str) -> Option<&'static str> {
@@ -85,7 +88,11 @@ pub(crate) async fn open_local_file(path: &str) -> Result<LocalFile, FirebaseErr
         let content_type = copy
             .content_type
             .or_else(|| content_type_of(&copy.path).map(str::to_owned));
-        return sized(copy.path, content_type).await;
+        let file = sized(copy.path, content_type).await?;
+        return Ok(LocalFile {
+            copied: true,
+            ..file
+        });
     }
     let path = local_path(path).to_owned();
     let content_type = content_type_of(&path).map(str::to_owned);
@@ -105,9 +112,18 @@ async fn sized(path: String, content_type: Option<String>) -> Result<LocalFile, 
             path,
             size: about.len(),
             content_type,
+            copied: false,
         })
     })
     .await
+}
+
+pub(crate) async fn remove_copy(path: String) {
+    let removed =
+        off_thread(move || fs::remove_file(path).map_err(|error| file_error(&error))).await;
+    if let Err(error) = removed {
+        log(LogLevel::Debug, "storage", &error.to_string());
+    }
 }
 
 pub(crate) async fn read_slice(
