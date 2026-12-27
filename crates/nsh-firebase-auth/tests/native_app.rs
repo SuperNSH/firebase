@@ -7,7 +7,8 @@ use std::{
 
 use nsh_core::platform::{HttpBody, HttpRequest};
 use nsh_firebase_auth::{
-    AppleAuthProvider, Auth, AuthCredential, GithubAuthProvider, MemoryStore, VerifyPhoneOptions,
+    AppleAuthProvider, Auth, AuthCredential, FacebookAuthProvider, GithubAuthProvider, MemoryStore,
+    VerifyPhoneOptions,
 };
 use nsh_firebase_core::{
     Capabilities, FirebaseError, FirebaseHost, FirebaseOptions, host::HostCallFuture,
@@ -135,6 +136,62 @@ fn a_provider_without_a_sheet_signs_in_through_the_browser() {
     let body: JsonValue = serde_json::from_str(&bodies[0]).unwrap();
     assert_eq!(body["requestUri"], REQUEST_URI);
     assert_eq!(body["sessionId"], "fake-session");
+}
+
+struct NoSheets(Calls);
+
+impl FirebaseHost for NoSheets {
+    fn call(&self, name: &str, args: JsonValue) -> HostCallFuture {
+        lock(&self.0).push((name.to_owned(), args));
+        let refused = FirebaseError::new("core/host-error", "no call was expected");
+        Box::pin(ready(Err(refused)))
+    }
+
+    fn post(&self, _name: &str, _args: JsonValue) -> Result<(), FirebaseError> {
+        Ok(())
+    }
+
+    fn capabilities(&self) -> Option<Capabilities> {
+        Some(Capabilities {
+            features: vec!["session".to_owned()],
+            configured: true,
+            ..Capabilities::default()
+        })
+    }
+}
+
+#[test]
+fn apple_without_a_sheet_and_facebook_are_refused_before_a_browser_opens() {
+    let _turn = lock(&TURN);
+    let calls = Calls::default();
+    set_default_host(Some(
+        Arc::new(NoSheets(calls.clone())) as Arc<dyn FirebaseHost>
+    ));
+    let scenario: support::Scenario = || {
+        Box::pin(async {
+            let app = initialize_app(FirebaseOptions::demo(), "no-sheets").unwrap();
+            let auth = Auth::new(app, Arc::new(MemoryStore::new()));
+            let apple = auth
+                .sign_in_with_provider(&AppleAuthProvider::provider())
+                .await
+                .err()
+                .map(|error| (error.code, error.message.contains("not supported")));
+            let facebook = auth
+                .sign_in_with_provider(&FacebookAuthProvider::provider())
+                .await
+                .err()
+                .map(|error| (error.code, error.message.contains("not supported")));
+            Ok(json!([apple, facebook]))
+        })
+    };
+    let network = Arc::new(StubNetwork::new(Vec::new()));
+    let outcome = support::start(scenario, network, true).outcome();
+    set_default_host(None);
+    assert_eq!(
+        outcome,
+        json!([["core/unavailable", true], ["core/unavailable", true]])
+    );
+    assert_eq!(lock(&calls).len(), 0);
 }
 
 #[test]

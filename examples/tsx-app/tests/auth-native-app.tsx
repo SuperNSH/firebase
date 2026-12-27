@@ -1,6 +1,7 @@
 import { mount, signal, Storage, Text, View } from "nsh";
 import {
   AppleAuthProvider,
+  FacebookAuthProvider,
   getAuth,
   GithubAuthProvider,
   GoogleAuthProvider,
@@ -180,6 +181,23 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     const app = initializeApp({ ...demoOptions(), appId: APPLE_APP }, "browser-provider");
     const result = await signInWithPopup(getAuth(app), new GithubAuthProvider().addScope("read:user"));
     return [result.user.uid, asked];
+  },
+
+  async noSheets() {
+    const calls = native({}, ["session"]);
+    const refusal = async (work: Promise<unknown>) => {
+      try {
+        await work;
+        return "resolved";
+      } catch (error) {
+        return error instanceof FirebaseError ? [error.code, error.message.includes("not supported")] : String(error);
+      }
+    };
+    return [
+      await refusal(signInWithPopup(auth, new AppleAuthProvider())),
+      await refusal(signInWithPopup(auth, new FacebookAuthProvider())),
+      calls,
+    ];
   },
 
   async phone() {

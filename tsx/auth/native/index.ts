@@ -167,16 +167,19 @@ async function serverClientId(provider: AuthProvider, call: keyof WireCalls): Pr
   return id;
 }
 
-const SHEETS: Partial<Record<string, keyof WireCalls>> = {
-  "apple.com": "firebase.auth.appleSignIn",
-  "google.com": "firebase.auth.googleSignIn",
-};
+const NEVER_IN_A_BROWSER = new Set(["apple.com", "facebook.com", "gc.apple.com", "playgames.google.com"]);
 
 async function signsInThroughBrowser(providerId: string): Promise<boolean> {
-  if (providerId === "gc.apple.com" || providerId === "playgames.google.com") return false;
-  const sheet = SHEETS[providerId];
-  if (sheet && (await isNativeSupported(sheet))) return false;
+  if (NEVER_IN_A_BROWSER.has(providerId)) return false;
+  if (providerId === "google.com" && (await isNativeSupported("firebase.auth.googleSignIn"))) return false;
   return isNativeSupported("firebase.auth.providerSignIn");
+}
+
+function notSupported(provider: AuthProvider): FirebaseError {
+  return new FirebaseError(
+    CODES.unavailable,
+    `${provider.providerId} sign-in is not supported here: Firebase's sign-in page does not serve it to native apps`,
+  );
 }
 
 async function browserProviderCredential(auth: Auth, provider: AuthProvider): Promise<AuthCredential> {
@@ -218,6 +221,7 @@ export async function nativeProviderCredential(auth: Auth, provider: AuthProvide
   const scopes = provider instanceof FederatedAuthProvider ? provider.getScopes() : [];
   switch (provider.providerId) {
     case "apple.com": {
+      if (!(await isNativeSupported("firebase.auth.appleSignIn"))) throw notSupported(provider);
       const rawNonce = appleNonce();
       const reply = await appleSignIn({ nonce: rawNonce, ...(scopes.length > 0 ? { scopes } : {}) });
       return new OAuthCredential("apple.com", {
@@ -252,6 +256,8 @@ export async function nativeProviderCredential(auth: Auth, provider: AuthProvide
       });
       return new OAuthCredential("playgames.google.com", { serverAuthCode: reply.serverAuthCode });
     }
+    case "facebook.com":
+      throw notSupported(provider);
     default:
       throw cannotShow(provider);
   }

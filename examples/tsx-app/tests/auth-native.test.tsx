@@ -103,6 +103,10 @@ describe("native sign-in sheets", () => {
     expect(body.requestUri).toContain("code=fake");
   });
 
+  test("Apple without a sheet and Facebook are refused before a browser opens", async () => {
+    expect(await outcome("noSheets")).toEqual([["core/unavailable", true], ["core/unavailable", true], []]);
+  });
+
   test("phone verification runs on the app of the auth that asked", async () => {
     expect(await outcome("phone")).toEqual(["second-app"]);
   });

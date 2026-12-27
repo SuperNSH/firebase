@@ -34,8 +34,8 @@ use crate::{
     credentials::{AppleFullPersonName, AuthCredential},
     error::INVALID_ARGUMENT,
     providers::{
-        AppleAuthProvider, FederatedAuthProvider, GameCenterAuthProvider, GoogleAuthProvider,
-        PlayGamesAuthProvider,
+        AppleAuthProvider, FacebookAuthProvider, FederatedAuthProvider, GameCenterAuthProvider,
+        GoogleAuthProvider, PlayGamesAuthProvider,
     },
     store::{KeyValueStore, MemoryStore, store_key},
     web::IdpResponse,
@@ -309,16 +309,15 @@ async fn server_client_id(
 }
 
 pub(crate) async fn signs_in_through_browser(provider: &FederatedAuthProvider) -> bool {
-    let sheet = match provider.provider_id() {
-        GameCenterAuthProvider::PROVIDER_ID | PlayGamesAuthProvider::PROVIDER_ID => return false,
-        AppleAuthProvider::PROVIDER_ID => Some(AuthAppleSignIn::NAME),
-        GoogleAuthProvider::PROVIDER_ID => Some(AuthGoogleSignIn::NAME),
-        _ => None,
-    };
-    if let Some(sheet) = sheet
-        && is_native_supported(sheet).await
-    {
-        return false;
+    match provider.provider_id() {
+        AppleAuthProvider::PROVIDER_ID
+        | FacebookAuthProvider::PROVIDER_ID
+        | GameCenterAuthProvider::PROVIDER_ID
+        | PlayGamesAuthProvider::PROVIDER_ID => return false,
+        GoogleAuthProvider::PROVIDER_ID if is_native_supported(AuthGoogleSignIn::NAME).await => {
+            return false;
+        }
+        _ => {}
     }
     is_native_supported(AuthProviderSignIn::NAME).await
 }
@@ -384,6 +383,9 @@ pub(crate) async fn provider_credential(
 ) -> Result<AuthCredential, FirebaseError> {
     match provider.provider_id() {
         AppleAuthProvider::PROVIDER_ID => {
+            if !is_native_supported(AuthAppleSignIn::NAME).await {
+                return Err(not_supported(provider.provider_id()));
+            }
             let scopes = provider.scopes();
             let nonce = apple_nonce();
             let args = AuthAppleSignInArgs {
@@ -419,6 +421,7 @@ pub(crate) async fn provider_credential(
             let credential = PlayGamesAuthProvider::credential(&reply.server_auth_code);
             Ok(AuthCredential::OAuth(credential))
         }
+        FacebookAuthProvider::PROVIDER_ID => Err(not_supported(FacebookAuthProvider::PROVIDER_ID)),
         other => Err(cannot_show(other)),
     }
 }
@@ -427,6 +430,15 @@ fn cannot_show(provider_id: &str) -> FirebaseError {
     FirebaseError::new(
         UNAVAILABLE,
         format!("this build cannot show the {provider_id} sign-in"),
+    )
+}
+
+fn not_supported(provider_id: &str) -> FirebaseError {
+    FirebaseError::new(
+        UNAVAILABLE,
+        format!(
+            "{provider_id} sign-in is not supported here: Firebase's sign-in page does not serve it to native apps"
+        ),
     )
 }
 
