@@ -10,6 +10,7 @@ const CONNECT: &[&str] = &[
     "*.googleapis.com",
     "www.google.com",
     "www.google-analytics.com",
+    "*.google-analytics.com",
     "www.googletagmanager.com",
     "www.gstatic.com",
 ];

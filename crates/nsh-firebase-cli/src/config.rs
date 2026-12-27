@@ -170,6 +170,10 @@ pub(crate) fn google_service_info(path: &Path, bundle: Option<&str>) -> Result<V
     Ok(Value::Object(options))
 }
 
-pub(crate) fn phone_auth_scheme(app_id: &str) -> String {
+pub(crate) const APPLE_SIGN_IN: &str = "com.apple.developer.applesignin";
+pub(crate) const GAME_CENTER: &str = "com.apple.developer.game-center";
+pub(crate) const APP_ID_SCHEME_PREFIX: &str = "app-1-";
+
+pub(crate) fn app_id_scheme(app_id: &str) -> String {
     format!("app-{}", app_id.replace(':', "-"))
 }

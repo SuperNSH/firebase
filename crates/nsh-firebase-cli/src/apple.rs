@@ -15,9 +15,16 @@ const LOCK: &str = include_str!("../../nsh-firebase-native/apple.lock.json");
 const VERSION: &str = include_str!("../../nsh-firebase-native/apple.version");
 const BRIDGE: &str = "libNshFirebaseBridge.a";
 const CPU_ARM64: u32 = 0x0100_000c;
+const CPU_X86_64: u32 = 0x0100_0007;
+const NOT_ON_MACOS: &str = "GoogleAdsOnDeviceConversion";
 const FAT: u32 = 0xcafe_babe;
 
-pub(crate) const TRIPLES: [&str; 2] = ["aarch64-apple-ios", "aarch64-apple-ios-sim"];
+pub(crate) const TRIPLES: [&str; 4] = [
+    "aarch64-apple-ios",
+    "aarch64-apple-ios-sim",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+];
 
 #[derive(Deserialize)]
 pub(crate) struct Lock {
@@ -67,12 +74,19 @@ pub(crate) fn fetch(lock: &Lock, root: &Path, triple: &str) -> Result<bool> {
     let staging = tempfile::tempdir_in(root).context("create a staging directory")?;
     let file = download::verified(&archive.url, &archive.sha256)?;
     unpack(file.path(), staging.path()).with_context(|| format!("unpack {}", archive.url))?;
-    let slice = slice(triple)?;
+    let (slice, cpu) = slice(triple)?;
+    let macos = triple.ends_with("-darwin");
     for google in &lock.google {
         let target = staging.path().join(format!("lib{}.a", google.name));
-        if !target.is_file() {
+        if !target.is_file() && !(macos && google.name == NOT_ON_MACOS) {
             let file = download::verified(&google.url, &google.sha256)?;
-            let binary = framework(file.path(), &google.name, slice)
+            let name = &google.name;
+            let entry = if macos {
+                format!("{name}.xcframework/{slice}/{name}.framework/Versions/A/{name}")
+            } else {
+                format!("{name}.xcframework/{slice}/{name}.framework/{name}")
+            };
+            let binary = framework(file.path(), &entry, cpu)
                 .with_context(|| format!("unpack {}", google.url))?;
             fs::write(&target, binary).with_context(|| format!("write {}", target.display()))?;
         }
@@ -88,10 +102,12 @@ pub(crate) fn fetch(lock: &Lock, root: &Path, triple: &str) -> Result<bool> {
     Ok(true)
 }
 
-fn slice(triple: &str) -> Result<&'static str> {
+fn slice(triple: &str) -> Result<(&'static str, u32)> {
     match triple {
-        "aarch64-apple-ios" => Ok("ios-arm64"),
-        "aarch64-apple-ios-sim" => Ok("ios-arm64_x86_64-simulator"),
+        "aarch64-apple-ios" => Ok(("ios-arm64", CPU_ARM64)),
+        "aarch64-apple-ios-sim" => Ok(("ios-arm64_x86_64-simulator", CPU_ARM64)),
+        "aarch64-apple-darwin" => Ok(("macos-arm64_x86_64", CPU_ARM64)),
+        "x86_64-apple-darwin" => Ok(("macos-arm64_x86_64", CPU_X86_64)),
         _ => bail!("Firebase has no archives for {triple}"),
     }
 }
@@ -112,17 +128,16 @@ fn unpack(path: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn framework(path: &Path, name: &str, slice: &str) -> Result<Vec<u8>> {
+fn framework(path: &Path, entry: &str, cpu: u32) -> Result<Vec<u8>> {
     let mut zip = zip::ZipArchive::new(fs::File::open(path)?)?;
-    let entry = format!("{name}.xcframework/{slice}/{name}.framework/{name}");
     let mut bytes = Vec::new();
-    zip.by_name(&entry)
+    zip.by_name(entry)
         .with_context(|| format!("it holds no {entry}"))?
         .read_to_end(&mut bytes)?;
-    arm64(&bytes).map(<[u8]>::to_vec)
+    thin(&bytes, cpu).map(<[u8]>::to_vec)
 }
 
-fn arm64(bytes: &[u8]) -> Result<&[u8]> {
+fn thin(bytes: &[u8], cpu: u32) -> Result<&[u8]> {
     let word = |at: usize| {
         let word = bytes.get(at..at + 4)?.try_into().ok()?;
         Some(u32::from_be_bytes(word))
@@ -132,20 +147,20 @@ fn arm64(bytes: &[u8]) -> Result<&[u8]> {
     }
     for index in 0..word(4).unwrap_or(0) as usize {
         let header = 8 + index * 20;
-        if word(header) == Some(CPU_ARM64) {
+        if word(header) == Some(cpu) {
             let range = word(header + 8).zip(word(header + 12));
             let slice = range.and_then(|(start, length)| {
                 let start = start as usize;
                 bytes.get(start..start.checked_add(length as usize)?)
             });
-            return slice.context("its arm64 slice is cut short");
+            return slice.context("the slice of this target is cut short");
         }
     }
-    bail!("it holds no arm64 slice")
+    bail!("it holds no slice for this target")
 }
 
-pub(crate) fn build(app: &Path, native: &Path, triple: &str) -> Result<()> {
-    let script = app.join(native).join("../../scripts/native/build-apple.sh");
+pub(crate) fn build(native: &Path, triple: &str) -> Result<()> {
+    let script = native.join("../../scripts/native/build-apple.sh");
     if !script.is_file() {
         bail!(
             "--build-apple needs a checkout of nsh-firebase: {} does not exist",
@@ -320,7 +335,7 @@ mod tests {
     #[test]
     fn a_cut_fat_binary_is_refused() {
         let binary = fat(&[(CPU_ARM64, b"arm")]);
-        assert!(arm64(&binary[..binary.len() - 1]).is_err());
-        assert!(arm64(&fat(&[(0x0100_0007, b"intel")])).is_err());
+        assert!(thin(&binary[..binary.len() - 1], CPU_ARM64).is_err());
+        assert!(thin(&fat(&[(CPU_X86_64, b"intel")]), CPU_ARM64).is_err());
     }
 }
