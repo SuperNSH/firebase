@@ -42,6 +42,30 @@ test("the native module's chunks move files past the fs limits", async () => {
   expect(await run("module-files", server)).toEqual(["success", 9_000_000, "success", 700_000, true]);
 });
 
+test("a download the module cannot finish keeps the old file", async () => {
+  const server = new StorageServer();
+  server.put("st/large.bin", "A".repeat(600_000));
+  expect(await run("module-failed", server)).toEqual(["storage/unknown", [107, 101, 112, 116], false]);
+});
+
+test("a download canceled with the module keeps the old file", async () => {
+  const server = new StorageServer();
+  server.put("st/large.bin", "A".repeat(600_000));
+  const isRest = ({ headers }: { headers: Record<string, string> }) => headers["range"]?.startsWith("bytes=262144-") === true;
+  server.once(isRest, { status: 206, body: "A".repeat(337_856), delay: 1000 });
+  expect(await run("module-canceled", server)).toEqual(["storage/canceled", [107, 101, 112, 116], false]);
+});
+
+test("a download that fails keeps the old file", async () => {
+  const server = new StorageServer();
+  server.put("st/file.txt", "A".repeat(600_000));
+  const startsAt = (start: number) => ({ headers }: { headers: Record<string, string> }) =>
+    headers["range"]?.startsWith(`bytes=${start}-`) === true;
+  server.once(startsAt(0), { status: 206, headers: { ETag: "one" }, body: "A".repeat(262_144) });
+  server.once(startsAt(262_144), { status: 206, headers: { ETag: "two" }, body: "A".repeat(337_856) });
+  expect(await run("failed-download", server)).toEqual(["storage/unknown", "kept", false]);
+});
+
 test("the copy of a picked file is deleted after the upload", async () => {
   const server = new StorageServer();
   const app = await open("./App.tsx", {

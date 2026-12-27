@@ -1,4 +1,4 @@
-import { readFile, stat, unlink, writeFile } from "fs/promises";
+import { readFile, rename, stat, unlink, writeFile } from "fs/promises";
 import { CODES, FirebaseError, toFirebaseError } from "../core/error";
 import { log } from "../core/log";
 import { nativeCall, nativeFiles, type NativeFiles } from "../core/native";
@@ -119,4 +119,16 @@ export async function writeLocalFile(path: string, bytes: Uint8Array): Promise<v
   await writeFile(localPath(path), bytes).catch((thrown) => {
     throw fileError(thrown);
   });
+}
+
+export async function moveLocalFile(files: NativeFiles | null, from: string, to: string): Promise<void> {
+  const [source, target] = [localPath(from), localPath(to)];
+  await (files ? files.renameFile(source, target) : rename(source, target)).catch((thrown) => {
+    throw fileError(thrown);
+  });
+}
+
+export async function discardLocalFile(files: NativeFiles | null, path: string): Promise<void> {
+  const removed = files ? files.removeFile(localPath(path)) : unlink(localPath(path));
+  await removed.catch(() => log("debug", "storage", "a partial download could not be deleted"));
 }

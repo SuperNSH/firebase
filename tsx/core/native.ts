@@ -25,6 +25,8 @@ export interface FirebaseNativeModule {
 export interface NativeFiles {
   readFile(path: string, offset: number, length: number): Promise<Uint8Array>;
   writeFile(path: string, offset: number, bytes: Uint8Array): Promise<void>;
+  renameFile(from: string, to: string): Promise<void>;
+  removeFile(path: string): Promise<void>;
   removeCopy?(path: string): Promise<void>;
 }
 
@@ -126,7 +128,7 @@ export function useNative(module: FirebaseNativeModule): void {
 
 export function nativeFiles(): NativeFiles | null {
   const module = current?.module as (FirebaseNativeModule & Partial<NativeFiles>) | undefined;
-  if (platform.os === "web" || !module?.readFile || !module.writeFile) return null;
+  if (platform.os === "web" || !module?.readFile || !module.writeFile || !module.renameFile || !module.removeFile) return null;
   return module as FirebaseNativeModule & NativeFiles;
 }
 
