@@ -53,7 +53,7 @@ async function prepare(api: ApiSettings, call: ModelCall, query: string) {
   };
 }
 
-function timeoutOf({ timeout }: SingleRequestOptions): number {
+export function timeoutOf({ timeout }: SingleRequestOptions): number {
   return timeout !== undefined && timeout > 0 ? timeout : DEFAULT_TIMEOUT_MS;
 }
 

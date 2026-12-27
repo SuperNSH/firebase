@@ -11,6 +11,7 @@ mod error;
 mod live;
 pub mod mime_types;
 mod model;
+mod on_device;
 mod requests;
 mod response;
 mod schema;

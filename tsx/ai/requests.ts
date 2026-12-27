@@ -7,6 +7,7 @@ import type {
   HarmCategory,
   ImageConfigAspectRatio,
   ImageConfigImageSize,
+  InferenceMode,
   MediaResolution,
   ResponseModality,
   Sensitivity,
@@ -194,6 +195,7 @@ export interface BaseParams {
 }
 
 export interface ModelParams extends BaseParams {
+  mode?: InferenceMode;
   model: string;
   tools?: Tool[];
   toolConfig?: ToolConfig;

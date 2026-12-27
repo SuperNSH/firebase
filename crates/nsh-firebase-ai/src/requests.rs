@@ -7,8 +7,8 @@ use crate::{
     content::{Content, MessageInput},
     enums::{
         ActivityHandling, FunctionCallingMode, HarmBlockMethod, HarmBlockThreshold, HarmCategory,
-        ImageConfigAspectRatio, ImageConfigImageSize, MediaResolution, ResponseModality,
-        Sensitivity, ThinkingLevel, TurnCoverage,
+        ImageConfigAspectRatio, ImageConfigImageSize, InferenceMode, MediaResolution,
+        ResponseModality, Sensitivity, ThinkingLevel, TurnCoverage,
     },
     error::AIError,
     schema::{JsonSchema, Schema},
@@ -255,6 +255,7 @@ pub struct ModelParams {
     pub tools: Option<Vec<Tool>>,
     pub tool_config: Option<ToolConfig>,
     pub system_instruction: Option<Content>,
+    pub mode: Option<InferenceMode>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

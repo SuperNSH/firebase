@@ -102,6 +102,17 @@ impl GenerateContentStreamResult {
         })))
     }
 
+    pub(crate) fn whole(response: GenerateContentResponse) -> Self {
+        Self(Rc::new(Mutex::new(Collector {
+            messages: None,
+            is_google_ai: false,
+            responses: vec![response.clone()],
+            read: 0,
+            told_error: false,
+            whole: Rc::new(RefCell::new(Some(Ok(response)))),
+        })))
+    }
+
     pub async fn next(&self) -> Option<Result<GenerateContentResponse, AIError>> {
         self.0.lock().await.next().await
     }
