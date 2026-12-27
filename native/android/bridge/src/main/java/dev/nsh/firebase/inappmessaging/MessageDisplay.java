@@ -44,7 +44,7 @@ final class MessageDisplay implements FirebaseInAppMessagingDisplay {
 
     private final Map<String, Shown> shown = new HashMap<>();
     private FirebaseInAppMessaging installedOn;
-    private boolean custom;
+    private volatile boolean custom;
 
     private MessageDisplay() {}
 
@@ -52,7 +52,7 @@ final class MessageDisplay implements FirebaseInAppMessagingDisplay {
         return INSTANCE;
     }
 
-    void install(FirebaseInAppMessaging messaging) {
+    synchronized void install(FirebaseInAppMessaging messaging) {
         if (installedOn == messaging) return;
         messaging.setMessageDisplayComponent(this);
         installedOn = messaging;
@@ -98,7 +98,8 @@ final class MessageDisplay implements FirebaseInAppMessagingDisplay {
             Bitmap image = MessageImage.fetch(content.imageUrl);
             MAIN.post(() -> {
                 if (!shown.containsKey(id)) return;
-                if (image == null && content.body == null) {
+                if (image == null
+                        && !MessageImage.worthShowingWithoutImage(content.imageOnly, content.title, content.body)) {
                     reportQuietly(id, "error", "imageFetch");
                 } else {
                     open(id, content, image);

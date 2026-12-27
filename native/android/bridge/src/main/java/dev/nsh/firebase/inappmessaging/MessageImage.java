@@ -14,8 +14,19 @@ final class MessageImage {
     private static final int STEP_TIMEOUT_MS = 10_000;
     private static final long TOTAL_TIMEOUT_MS = 30_000;
     private static final int LARGEST_BYTES = 8 * 1024 * 1024;
+    private static final int LARGEST_SIDE = 2048;
 
     private MessageImage() {}
+
+    static int sampleSize(int width, int height) {
+        int size = 1;
+        while (Math.max(width, height) / size > LARGEST_SIDE) size *= 2;
+        return size;
+    }
+
+    static boolean worthShowingWithoutImage(boolean imageOnly, String title, String body) {
+        return !imageOnly && (title != null || body != null);
+    }
 
     static Bitmap fetch(String url) {
         HttpURLConnection connection = null;
@@ -24,12 +35,21 @@ final class MessageImage {
             connection.setConnectTimeout(STEP_TIMEOUT_MS);
             connection.setReadTimeout(STEP_TIMEOUT_MS);
             byte[] bytes = read(connection);
-            return bytes == null ? null : BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            return bytes == null ? null : decode(bytes);
         } catch (IOException | RuntimeException unreadable) {
             return null;
         } finally {
             if (connection != null) connection.disconnect();
         }
+    }
+
+    private static Bitmap decode(byte[] bytes) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
+        options.inSampleSize = sampleSize(options.outWidth, options.outHeight);
+        options.inJustDecodeBounds = false;
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.length, options);
     }
 
     private static byte[] read(HttpURLConnection connection) throws IOException {

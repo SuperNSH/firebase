@@ -147,6 +147,11 @@ fn check_macos(
         }
     }
     check_entitlements(app, "macos", features, flags, problems);
+    if features.iter().any(|name| name == "auth-ui") && !flags.macos_apple_sign_in {
+        println!(
+            "warning: macOS: Sign in with Apple fails without \"macos_apple_sign_in\": true in firebase.json"
+        );
+    }
     let triples = chosen(targets, "-apple-darwin", &["aarch64-apple-darwin"]);
     check_archives("macOS", &triples, problems);
 }

@@ -420,6 +420,11 @@ fn setup_adds_the_entitlements_of_the_apple_sheets() {
         "{}",
         said(&check)
     );
+    assert!(
+        said(&check).contains("macos_apple_sign_in"),
+        "{}",
+        said(&check)
+    );
     project.write(
         "app/firebase.json",
         r#"{"nsh-firebase":{"game_center_enabled":true}}"#,
