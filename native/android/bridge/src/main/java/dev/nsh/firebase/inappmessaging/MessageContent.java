@@ -36,6 +36,8 @@ final class MessageContent {
     final String id;
     String title;
     String body;
+    String imageUrl;
+    boolean imageOnly;
 
     MessageContent(InAppMessage message) throws JSONException {
         JSONObject campaign = campaign(message);
@@ -46,24 +48,29 @@ final class MessageContent {
         if (message instanceof CardMessage) {
             CardMessage card = (CardMessage) message;
             describe(card.getTitle(), card.getBody(), card.getBackgroundHexColor());
-            json.putOpt("imageUrl", url(card.getPortraitImageData()));
+            imageUrl = url(card.getPortraitImageData());
+            json.putOpt("imageUrl", imageUrl);
             json.putOpt("landscapeImageUrl", url(card.getLandscapeImageData()));
             add("primary", "primaryAction", card.getPrimaryAction());
             add("secondary", "secondaryAction", card.getSecondaryAction());
         } else if (message instanceof ModalMessage) {
             ModalMessage modal = (ModalMessage) message;
             describe(modal.getTitle(), modal.getBody(), modal.getBackgroundHexColor());
-            json.putOpt("imageUrl", url(modal.getImageData()));
+            imageUrl = url(modal.getImageData());
+            json.putOpt("imageUrl", imageUrl);
             add("action", "action", modal.getAction());
         } else if (message instanceof BannerMessage) {
             BannerMessage banner = (BannerMessage) message;
             describe(banner.getTitle(), banner.getBody(), banner.getBackgroundHexColor());
-            json.putOpt("imageUrl", url(banner.getImageData()));
+            imageUrl = url(banner.getImageData());
+            json.putOpt("imageUrl", imageUrl);
             add("action", "action", banner.getAction());
         } else if (message instanceof ImageOnlyMessage) {
             ImageOnlyMessage image = (ImageOnlyMessage) message;
             title = campaign.optString("campaignName", null);
-            json.putOpt("imageUrl", url(image.getImageData()));
+            imageUrl = url(image.getImageData());
+            imageOnly = true;
+            json.putOpt("imageUrl", imageUrl);
             add("action", "action", image.getAction());
         } else {
             title = campaign.optString("campaignName", null);

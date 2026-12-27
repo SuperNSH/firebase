@@ -28,6 +28,7 @@ public final class NshFirebaseActivities implements Application.ActivityLifecycl
     @Override
     public void onActivityCreated(Activity activity, Bundle state) {
         setCurrent(activity);
+        NshFirebaseCore.installMessageDisplay(activity);
         if (state == null) NotificationPresses.launchedBy(activity, activity.getIntent());
     }
 

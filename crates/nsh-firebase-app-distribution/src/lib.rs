@@ -4,7 +4,8 @@ use nsh_firebase_core::{
     wire::{WireCall, call},
     wire_gen::{
         AppDistributionCheckForUpdate, AppDistributionIsTesterSignedIn,
-        AppDistributionSignInTester, AppDistributionSignOutTester, Empty,
+        AppDistributionSignInTester, AppDistributionSignOutTester,
+        AppDistributionUpdateIfNewReleaseAvailable, Empty,
     },
 };
 
@@ -44,5 +45,10 @@ impl AppDistribution {
 
     pub async fn check_for_update(&self) -> Result<Option<AppDistributionRelease>, FirebaseError> {
         Ok(send::<AppDistributionCheckForUpdate>().await?.release)
+    }
+
+    pub async fn update_if_new_release_available(&self) -> Result<(), FirebaseError> {
+        send::<AppDistributionUpdateIfNewReleaseAvailable>().await?;
+        Ok(())
     }
 }

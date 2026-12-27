@@ -30,7 +30,10 @@ const LIBRARIES: &[(&str, &[&str])] = &[
             "com.google.firebase:firebase-appcheck-recaptcha:20.0.0",
         ],
     ),
-    ("app-distribution", &[]),
+    (
+        "app-distribution",
+        &["com.google.firebase:firebase-appdistribution-api:16.0.0-beta21"],
+    ),
     ("auth-session", &[]),
     (
         "auth-ui",
