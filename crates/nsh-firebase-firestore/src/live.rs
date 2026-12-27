@@ -68,6 +68,7 @@ pub(crate) struct Live {
     waiters: RefCell<Vec<(BTreeSet<u64>, oneshot::Sender<()>)>>,
     channel: RefCell<Option<Rc<ListenChannel>>>,
     kick: RefCell<Option<oneshot::Sender<()>>>,
+    held: RefCell<Vec<oneshot::Sender<()>>>,
     pumping: Cell<bool>,
     next_target: Cell<i64>,
     next_batch: Cell<u64>,
@@ -94,6 +95,7 @@ pub(crate) fn live_of(firestore: &Firestore) -> Rc<Live> {
         waiters: RefCell::new(Vec::new()),
         channel: RefCell::new(None),
         kick: RefCell::new(None),
+        held: RefCell::new(Vec::new()),
         pumping: Cell::new(false),
         next_target: Cell::new(0),
         next_batch: Cell::new(FIRST_NEW_BATCH),
@@ -268,14 +270,11 @@ impl Live {
         if writes.is_empty() {
             return Ok(());
         }
-        if engine_id().is_none() {
-            let commit_time = self.firestore.commit(writes.clone()).await?;
-            self.firestore
-                .update_cache(|cache| cache.acknowledge(&writes, commit_time.as_deref()));
-            return Ok(());
-        }
+        let hosted = engine_id().is_some();
         self.firestore.follow_user();
-        self.adopt();
+        if hosted {
+            self.adopt();
+        }
         let id = self.next_id();
         let meta = BatchMeta::new();
         let (done, finished) = oneshot::channel();
@@ -289,12 +288,48 @@ impl Live {
         let outcome = self.engine.borrow_mut().write(id, &writes);
         self.deliver(outcome);
         self.firestore.update_cache(|cache| {
-            cache.add_pending(id, writes);
+            cache.add_pending(id, writes.clone());
             cache.set_meta(id, meta);
         });
         self.firestore.save_writes();
-        self.pump();
+        if hosted {
+            self.pump();
+        } else {
+            self.send_from_caller(id, writes).await;
+        }
         finished.await.unwrap_or_else(|_| Err(terminated()))
+    }
+
+    // why: without a running NSH app nothing can spawn the queue, so the caller's future sends its own write.
+    async fn send_from_caller(&self, id: u64, writes: Vec<JsonValue>) {
+        loop {
+            while !self.enabled.get() {
+                let (resume, resumed) = oneshot::channel();
+                self.held.borrow_mut().push(resume);
+                if resumed.await.is_err() {
+                    return;
+                }
+            }
+            self.firestore.settle_user().await;
+            if self.firestore.is_terminated() {
+                return;
+            }
+            if self.enabled.get() {
+                break;
+            }
+        }
+        self.claim();
+        let user = self
+            .queue
+            .borrow()
+            .iter()
+            .find(|queued| queued.id == id)
+            .and_then(|queued| queued.user.clone());
+        let result = self
+            .firestore
+            .commit_as(user.as_deref(), writes, None)
+            .await;
+        self.finish(id, result);
     }
 
     fn next_id(&self) -> u64 {
@@ -413,7 +448,7 @@ impl Live {
     }
 
     fn pump(&self) {
-        if self.queue.borrow().is_empty() || self.pumping.replace(true) {
+        if engine_id().is_none() || self.queue.borrow().is_empty() || self.pumping.replace(true) {
             return;
         }
         let Some(me) = self.me.upgrade() else {
@@ -662,6 +697,9 @@ impl Live {
         }
         let outcome = self.engine.borrow_mut().set_online(true);
         self.deliver(outcome);
+        for resume in self.held.take() {
+            let _ = resume.send(());
+        }
         self.reconnect();
         self.kick();
         self.pump();
@@ -686,6 +724,7 @@ impl Live {
         drop(listeners);
         self.in_sync.borrow_mut().clear();
         self.waiters.borrow_mut().clear();
+        self.held.borrow_mut().clear();
         let queue = std::mem::take(&mut *self.queue.borrow_mut());
         for done in queue.into_iter().filter_map(|queued| queued.done) {
             let _ = done.send(Err(terminated()));

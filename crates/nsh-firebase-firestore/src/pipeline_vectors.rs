@@ -352,6 +352,22 @@ fn offline_reads_come_from_the_cache_with_waiting_writes() {
 }
 
 #[test]
+fn a_write_held_outside_an_app_ends_when_the_instance_is_terminated() {
+    let firestore = memory_firestore("offline-terminate");
+    firestore.disable_network().unwrap();
+    let reference = firestore.doc("cities/SF").unwrap();
+    let data = fields! { "pop" => 9 };
+    let mut write = pin!(reference.set(&data));
+    let mut context = Context::from_waker(Waker::noop());
+    assert!(write.as_mut().poll(&mut context).is_pending());
+    firestore.terminate();
+    let Poll::Ready(Err(ended)) = write.as_mut().poll(&mut context) else {
+        panic!("the held write did not end");
+    };
+    assert_eq!(ended.code, "firestore/cancelled");
+}
+
+#[test]
 fn clear_persistence_needs_an_unused_or_terminated_instance() {
     let firestore = memory_firestore("clear");
     ready(firestore.clear_persistence()).unwrap();
