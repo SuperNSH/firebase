@@ -30,6 +30,7 @@ auth-session = [
     "dep:objc2-ui-kit",
     "dep:sha2",
     "dep:url",
+    "dep:windows-registry",
     "tokio/macros",
 ]
 auth-ui = []
@@ -93,6 +94,9 @@ objc2-ui-kit = { version = "0.3.2", default-features = false, features = [
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = { version = "0.11.1", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-registry = { version = "0.6", optional = true }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"

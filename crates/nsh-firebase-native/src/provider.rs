@@ -68,7 +68,7 @@ impl Attempt {
             query
                 .append_pair("apiKey", &args.api_key)
                 .append_pair("authType", AUTH_TYPE)
-                .append_pair("ibi", args.bundle_id.as_deref().unwrap_or_default())
+                .append_pair("ibi", app_identifier(args))
                 .append_pair("sessionId", &sha256_hex(&session_id))
                 .append_pair("v", concat!("nsh-firebase/", env!("CARGO_PKG_VERSION")))
                 .append_pair("eventId", &event_id)
@@ -125,6 +125,13 @@ impl Attempt {
     }
 }
 
+fn app_identifier(args: &AuthProviderSignInArgs) -> &str {
+    args.bundle_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+        .unwrap_or(&args.app_id)
+}
+
 fn parameter(url: &Url, name: &str) -> Option<String> {
     url.query_pairs()
         .find(|(key, _)| key == name)
@@ -164,6 +171,7 @@ fn random_id() -> String {
 pub(crate) async fn sign_in(json: String) -> Reply {
     let args: AuthProviderSignInArgs = arguments(AuthProviderSignIn::NAME, &json)?;
     let attempt = Attempt::new(&args, random_id(), random_id())?;
+    session::require_registered(&attempt.scheme)?;
     let request = AuthSessionRequest::new(attempt.url.clone(), attempt.scheme.clone());
     let returned = session::authorize(request).await?;
     attempt.answer(&returned)
@@ -225,6 +233,36 @@ mod tests {
             Some(r#"{"prompt":"a b+c"}"#)
         );
         assert!(!attempt.url.contains("sessionId=abc&"));
+    }
+
+    #[test]
+    fn the_page_is_given_an_app_identifier_without_a_bundle_id() {
+        for bundle_id in [None, Some(String::new())] {
+            let args = AuthProviderSignInArgs {
+                bundle_id,
+                ..args()
+            };
+            let attempt = Attempt::new(&args, "a".to_owned(), "b".to_owned()).unwrap();
+            let url = Url::parse(&attempt.url).unwrap();
+            assert_eq!(
+                parameter(&url, "ibi").as_deref(),
+                Some("1:123456789012:ios:abc123def456")
+            );
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "windows"))]
+    #[tokio::test]
+    async fn a_scheme_this_computer_does_not_know_fails_before_the_browser_opens() {
+        let json = serde_json::to_string(&AuthProviderSignInArgs {
+            app_id: "1:000000000000:web:unclaimed".to_owned(),
+            bundle_id: None,
+            ..args()
+        })
+        .unwrap();
+        let error = sign_in(json).await.unwrap_err();
+        assert_eq!(error.code, "auth/missing-url-scheme");
+        assert!(error.message.contains("app-1-000000000000-web-unclaimed"));
     }
 
     #[test]

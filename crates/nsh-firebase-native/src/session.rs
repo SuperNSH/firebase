@@ -18,6 +18,13 @@ use crate::{
 use android::claimed;
 #[cfg(target_os = "macos")]
 use apple::claimed;
+#[cfg(all(
+    unix,
+    not(any(target_os = "android", target_os = "macos", target_os = "ios"))
+))]
+use desktop_entry::registered;
+#[cfg(target_os = "windows")]
+use registry::registered;
 
 static LATEST: AtomicU64 = AtomicU64::new(0);
 
@@ -49,7 +56,7 @@ pub(crate) async fn authorize(request: AuthSessionRequest) -> Result<String, Nat
     request
         .check()
         .map_err(|error| NativeError::invalid(&error.message))?;
-    claim(claimed(&request.callback_scheme))?;
+    claim(claimed(&request.callback_scheme), &request.callback_scheme)?;
     let _session = CloseOnDrop::begin();
     match open_auth_session(request).await {
         Ok(AuthSessionOutcome::Completed(url)) => Ok(url),
@@ -66,13 +73,124 @@ pub(crate) async fn close() -> Reply {
     Ok("{}".to_owned())
 }
 
-fn claim(claimed: Option<bool>) -> Result<(), NativeError> {
+pub(crate) fn require_registered(scheme: &str) -> Result<(), NativeError> {
+    claim(registered(scheme), scheme)
+}
+
+fn claim(claimed: Option<bool>, scheme: &str) -> Result<(), NativeError> {
     match claimed {
         Some(false) => Err(NativeError::new(
             "auth/missing-url-scheme",
-            "the app does not claim the callback scheme (nsh.json schemes)",
+            &missing_scheme(scheme),
         )),
         _ => Ok(()),
+    }
+}
+
+fn missing_scheme(scheme: &str) -> String {
+    let development = if cfg!(target_os = "windows") {
+        " (a Windows development run registers no scheme: use a packaged app)"
+    } else {
+        ""
+    };
+    format!(
+        "the app does not claim the callback scheme {scheme}: add it to `schemes` in nsh.json{development}"
+    )
+}
+
+#[cfg(any(target_os = "android", target_os = "macos", target_os = "ios"))]
+fn registered(_scheme: &str) -> Option<bool> {
+    None
+}
+
+#[cfg(target_os = "windows")]
+mod registry {
+    pub(super) fn registered(scheme: &str) -> Option<bool> {
+        let protocol = windows_registry::CLASSES_ROOT
+            .open(scheme)
+            .and_then(|key| key.get_string("URL Protocol"));
+        Some(protocol.is_ok())
+    }
+}
+
+#[cfg(all(
+    unix,
+    not(any(target_os = "android", target_os = "macos", target_os = "ios"))
+))]
+mod desktop_entry {
+    use std::{env, ffi::OsString, fs, path::PathBuf};
+
+    pub(super) fn registered(scheme: &str) -> Option<bool> {
+        let dirs = application_dirs(
+            env::var_os("XDG_DATA_HOME"),
+            env::var_os("HOME"),
+            env::var_os("XDG_DATA_DIRS"),
+        );
+        Some(dirs.iter().any(|dir| lists(dir, scheme)))
+    }
+
+    fn application_dirs(
+        data_home: Option<OsString>,
+        home: Option<OsString>,
+        data_dirs: Option<OsString>,
+    ) -> Vec<PathBuf> {
+        let set = |value: Option<OsString>| value.filter(|value| !value.is_empty());
+        let data_home = set(data_home)
+            .map(PathBuf::from)
+            .or_else(|| set(home).map(|home| PathBuf::from(home).join(".local/share")));
+        let data_dirs = set(data_dirs).unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+        data_home
+            .into_iter()
+            .chain(env::split_paths(&data_dirs))
+            .map(|dir| dir.join("applications"))
+            .collect()
+    }
+
+    fn lists(dir: &std::path::Path, scheme: &str) -> bool {
+        let wanted = format!("x-scheme-handler/{scheme}");
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.extension().is_some_and(|kind| kind == "desktop"))
+            .filter_map(|path| fs::read_to_string(path).ok())
+            .any(|text| {
+                text.lines()
+                    .filter_map(|line| line.strip_prefix("MimeType="))
+                    .flat_map(|kinds| kinds.split(';'))
+                    .any(|kind| kind.trim().eq_ignore_ascii_case(&wanted))
+            })
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_scheme_counts_when_a_desktop_entry_lists_it() {
+            let dirs = application_dirs(None, Some("/home/a".into()), None);
+            assert_eq!(
+                dirs,
+                [
+                    "/home/a/.local/share/applications",
+                    "/usr/local/share/applications",
+                    "/usr/share/applications",
+                ]
+                .map(PathBuf::from)
+            );
+            let dir = env::temp_dir().join(format!("nshfb-entry-{}", std::process::id()));
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("dev.nsh.demo.desktop"),
+                "[Desktop Entry]\nMimeType=video/mp4;x-scheme-handler/app-1-2-web-3;\n",
+            )
+            .unwrap();
+            assert!(lists(&dir, "app-1-2-web-3"));
+            assert!(!lists(&dir, "app-1-2-web"));
+            fs::remove_dir_all(&dir).unwrap();
+        }
     }
 }
 
@@ -337,10 +455,19 @@ mod tests {
 
     #[test]
     fn a_scheme_the_app_does_not_claim_is_a_missing_url_scheme() {
-        let error = claim(Some(false)).unwrap_err();
+        let error = claim(Some(false), "app-1-2-web-3").unwrap_err();
         assert_eq!(error.code, "auth/missing-url-scheme");
-        assert_eq!(claim(Some(true)), Ok(()));
-        assert_eq!(claim(None), Ok(()));
+        assert!(error.message.contains("app-1-2-web-3"));
+        assert!(error.message.contains("`schemes` in nsh.json"));
+        assert_eq!(claim(Some(true), "app-1-2-web-3"), Ok(()));
+        assert_eq!(claim(None, "app-1-2-web-3"), Ok(()));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_registry_tells_which_schemes_open_something() {
+        assert_eq!(registered("https"), Some(true));
+        assert_eq!(registered("app-1-000000000000-web-unclaimed"), Some(false));
     }
 
     #[tokio::test]
