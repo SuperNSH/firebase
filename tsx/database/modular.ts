@@ -54,7 +54,7 @@ export interface EmulatorMockTokenOptions {
 type Bound = number | string | boolean | null;
 
 const MIN_CACHE_BYTES = 1_048_576;
-const MAX_CACHE_BYTES = 104_857_600;
+const MAX_CACHE_BYTES = 2 * 1024 * 1024;
 
 function operation(
   ref: DatabaseReference,
@@ -406,7 +406,7 @@ export async function setPersistenceEnabled(db: Database, enabled: boolean): Pro
 
 export async function setPersistenceCacheSizeBytes(db: Database, bytes: number): Promise<void> {
   if (!(bytes >= MIN_CACHE_BYTES && bytes <= MAX_CACHE_BYTES)) {
-    throw invalidArgument("the cache size is from 1 MB to 100 MB");
+    throw invalidArgument("the cache size is from 1 MB to 2 MB: NSH Storage holds 5 MiB for the whole app");
   }
   db.link.limitSaved(bytes);
 }

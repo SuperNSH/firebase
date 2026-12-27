@@ -28,7 +28,7 @@ use crate::validate::{
 pub type Query = DatabaseReference;
 
 const MIN_CACHE_BYTES: usize = 1_048_576;
-const MAX_CACHE_BYTES: usize = 104_857_600;
+const MAX_CACHE_BYTES: usize = 2 * 1024 * 1024;
 
 static DATABASES: Mutex<Vec<KnownDatabase>> = Mutex::new(Vec::new());
 
@@ -647,7 +647,9 @@ pub async fn set_persistence_enabled(db: &Database, enabled: bool) -> Result<(),
 
 pub fn set_persistence_cache_size_bytes(db: &Database, bytes: usize) -> Result<(), FirebaseError> {
     if !(MIN_CACHE_BYTES..=MAX_CACHE_BYTES).contains(&bytes) {
-        return Err(invalid_argument("the cache size is from 1 MB to 100 MB"));
+        return Err(invalid_argument(
+            "the cache size is from 1 MB to 2 MB: NSH Storage holds 5 MiB for the whole app",
+        ));
     }
     db.link()?.limit_saved(bytes);
     Ok(())

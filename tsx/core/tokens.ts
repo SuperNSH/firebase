@@ -45,9 +45,11 @@ export class TokenHub {
   private readonly auth = new SharedToken();
   private readonly appCheck = new SharedToken();
   private readonly listeners = new Set<AuthTokenListener>();
+  private announced: string | null | undefined;
 
   setAuthProvider(provider: AuthTokenProvider | null): void {
     this.authProvider = provider;
+    this.announced = undefined;
     this.auth.clear();
   }
 
@@ -77,7 +79,12 @@ export class TokenHub {
     };
   }
 
+  announcedToken(): string | null | undefined {
+    return this.announced;
+  }
+
   authTokenChanged(token: string | null): void {
+    this.announced = token;
     this.auth.clear();
     for (const listener of [...this.listeners]) listener(token);
   }

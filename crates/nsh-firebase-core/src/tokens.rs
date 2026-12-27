@@ -77,11 +77,13 @@ pub(crate) struct TokenHub {
     app_check: SharedToken,
     listeners: RefCell<Vec<(u64, AuthTokenListener)>>,
     next_listener: Cell<u64>,
+    announced: RefCell<Option<Option<String>>>,
 }
 
 impl TokenHub {
     pub(crate) fn set_auth_provider(&self, provider: Option<AuthTokenProvider>) {
         self.auth_provider.replace(provider);
+        self.announced.replace(None);
         self.auth.clear();
     }
 
@@ -130,7 +132,12 @@ impl TokenHub {
         })
     }
 
+    pub(crate) fn announced(&self) -> Option<Option<String>> {
+        self.announced.borrow().clone()
+    }
+
     pub(crate) fn auth_token_changed(&self, token: Option<&str>) {
+        self.announced.replace(Some(token.map(str::to_owned)));
         self.auth.clear();
         let listeners = self.listeners.borrow().clone();
         for (_, listener) in listeners {

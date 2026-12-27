@@ -41,6 +41,15 @@ export type { LogEntry, LogLevel } from "./log";
 export { FilePath, isRunningInTestLab, makePlayServicesAvailable, playServicesAvailability } from "./utils";
 export type { PlayServicesAvailability } from "./utils";
 export { SDK_VERSION } from "./version";
+export {
+  cacheRoom,
+  newestThatFit,
+  removeSavedExcept,
+  removeSavedWithoutWrites,
+  SHARED_CACHE_BYTES,
+  tokenSubject,
+  utf8Length,
+} from "./saved";
 export { WIRE_CODES } from "./wire.gen";
 export type { WireCalls, WireEvents, WireRemoteMessage } from "./wire.gen";
 export { NativeTier, PureTier, createTier } from "./tier";

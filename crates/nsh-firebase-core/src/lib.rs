@@ -7,6 +7,7 @@ pub mod logging;
 pub mod options;
 mod random;
 pub mod redact;
+pub mod saved;
 pub mod stream;
 pub mod subscription;
 pub mod sync;

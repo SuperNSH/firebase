@@ -158,6 +158,10 @@ impl FirebaseApp {
         self.tokens().auth_token_changed(token);
     }
 
+    pub fn announced_auth_token(&self) -> Option<Option<String>> {
+        self.tokens().announced()
+    }
+
     pub async fn request_headers(
         &self,
         options: RequestHeaderOptions,
