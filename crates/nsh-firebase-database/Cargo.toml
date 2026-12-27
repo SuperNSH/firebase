@@ -12,6 +12,7 @@ include = ["/Cargo.toml", "/src/**"]
 
 [dependencies]
 base64 = "0.22"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 nsh-core = { workspace = true }
 nsh-firebase-core = { workspace = true }
 serde_json = { workspace = true, features = ["preserve_order"] }

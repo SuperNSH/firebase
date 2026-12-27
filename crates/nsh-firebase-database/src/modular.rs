@@ -667,11 +667,18 @@ pub fn enable_logging(enabled: bool) {
     });
 }
 
-pub fn force_web_sockets() {}
+pub fn force_web_sockets() {
+    long_poll::force(false);
+}
 
 pub fn force_long_polling() -> Result<(), FirebaseError> {
-    Err(FirebaseError::new(
-        UNAVAILABLE,
-        "the database uses WebSockets only",
-    ))
+    if cfg!(target_arch = "wasm32") {
+        // why: the official SDK long polls in browsers with script tags, not fetch.
+        return Err(FirebaseError::new(
+            UNAVAILABLE,
+            "long polling needs a native app",
+        ));
+    }
+    long_poll::force(true);
+    Ok(())
 }

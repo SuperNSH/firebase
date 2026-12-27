@@ -46,6 +46,14 @@ impl Endpoint {
         format!("{scheme}://{host}/.ws?v=5{namespace}")
     }
 
+    pub(crate) fn long_poll_url(&self, host: &str) -> String {
+        let scheme = if self.secure { "https" } else { "http" };
+        let namespace = self
+            .namespace_param(host)
+            .map_or_else(String::new, |param| format!("&{param}"));
+        format!("{scheme}://{host}/.lp?v=5{namespace}")
+    }
+
     pub(crate) fn rest_url(&self, path: &[String], params: &[(String, String)]) -> String {
         let path = path
             .iter()

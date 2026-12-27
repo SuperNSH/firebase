@@ -13,8 +13,9 @@ import {
   utf8Length,
   WIRE_CODES,
 } from "../core";
-import { type Endpoint, isFirebaseHost, socketUrl } from "./endpoint";
+import { type Endpoint, isFirebaseHost, longPollUrl, socketUrl } from "./endpoint";
 import { type Output, SyncEngine } from "./engine";
+import { longPollingForced, openLongPoll } from "./long-poll";
 import type { Node, Path } from "./node";
 import type { QueryParams } from "./query";
 
@@ -259,6 +260,7 @@ export class DatabaseLink {
 
   private async openFatally(): Promise<DatabaseSocket> {
     try {
+      if (longPollingForced()) return openLongPoll(longPollUrl(this.endpoint, this.host));
       return await this.open(socketUrl(this.endpoint, this.host));
     } catch (error) {
       const reason = toFirebaseError(error);

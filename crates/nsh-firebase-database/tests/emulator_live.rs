@@ -16,9 +16,9 @@ use nsh_firebase_core::{
 };
 use nsh_firebase_database::{
     DataSnapshot, Database, DatabaseReference, ListenerOptions, MockUserToken, TransactionOptions,
-    connect_database_emulator, get, go_offline, go_online, on_child_added, on_child_changed,
-    on_child_moved, on_child_removed, on_disconnect, on_value, order_by_child, query, remove,
-    run_transaction, set, update,
+    connect_database_emulator, force_long_polling, force_web_sockets, get, go_offline, go_online,
+    on_child_added, on_child_changed, on_child_moved, on_child_removed, on_disconnect, on_value,
+    order_by_child, query, remove, run_transaction, set, update,
 };
 use nsh_testing::Headless;
 use serde_json::json;
@@ -317,6 +317,26 @@ fn plays(scenario: Scenario, answer: &str) {
     let mut app = Headless::start(config).unwrap();
     let line = format!("text:done: {answer}");
     app.wait_for_within(&line, Duration::from_secs(20)).unwrap();
+}
+
+async fn polling() -> Outcome {
+    force_long_polling()?;
+    let a = Client::new(None);
+    a.fresh("polling").await?;
+    let seen = values(&a.at("polling"))?;
+    let long = "é".repeat(3_000);
+    set(&a.at("polling"), long.clone()).await?;
+    heard(&seen, &format!("\"{long}\"")).await?;
+    let read = get(&a.at("polling")).await?.val();
+    go_offline(&a.db)?;
+    force_web_sockets();
+    Ok((read == json!(long)).to_string())
+}
+
+#[ignore = "sandbox: needs emulator suite"]
+#[test]
+fn long_polling_reads_and_writes_against_the_emulator() {
+    plays(|| Box::pin(polling()), "true");
 }
 
 #[ignore = "sandbox: needs emulator suite"]

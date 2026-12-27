@@ -30,6 +30,11 @@ export function socketUrl({ secure, namespace }: Endpoint, host: string): string
   return `${secure ? "wss" : "ws"}://${host}/.ws?${params.join("&")}`;
 }
 
+export function longPollUrl({ secure, namespace }: Endpoint, host: string): string {
+  const params = ["v=5", ...namespaceParams(namespace, host)];
+  return `${secure ? "https" : "http"}://${host}/.lp?${params.join("&")}`;
+}
+
 export function restUrl({ base, host, namespace }: Endpoint, path: string, params: [string, string][]): string {
   const pairs = [...params.map(([name, value]) => `${name}=${value}`), ...namespaceParams(namespace, host)];
   const query = pairs.length === 0 ? "" : `?${pairs.join("&")}`;

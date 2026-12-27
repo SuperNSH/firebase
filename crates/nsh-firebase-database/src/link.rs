@@ -28,6 +28,7 @@ use crate::engine::{
     Done, EngineListener, EventType, GetDone, Output, PutAction, SavedNode, SavedWrite, SyncEngine,
     status_error,
 };
+use crate::long_poll;
 use crate::node::{Node, Path};
 use crate::query::QueryParams;
 
@@ -479,8 +480,12 @@ impl Link {
         }
         self.force_token.set(false);
         self.engine.borrow_mut().set_credentials(auth, app_check);
-        let url = self.endpoint.socket_url(&self.host.borrow());
-        let mut connection = self.sockets.socket(StreamRequest::new("GET", &url));
+        let mut connection = if long_poll::forced() {
+            long_poll::connect(self.endpoint.long_poll_url(&self.host.borrow()))
+        } else {
+            let url = self.endpoint.socket_url(&self.host.borrow());
+            self.sockets.socket(StreamRequest::new("GET", &url))
+        };
         while let Some(event) = self.next(run, &mut connection).await {
             match event {
                 StreamEvent::Text(text) => self.received(run, &text),

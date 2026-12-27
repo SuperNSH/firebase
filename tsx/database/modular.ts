@@ -1,6 +1,8 @@
+import { platform } from "nsh";
 import { CODES, FirebaseError, onLog, setLogLevel } from "../core";
 import { Database, DatabaseReference } from "./database";
 import type { Done, EngineListener, EventType, SyncEngine } from "./engine";
+import { forceTransport } from "./long-poll";
 import { joinPath, type Path } from "./node";
 import { pushId } from "./push";
 import { type Json, type QueryParams, queryId, validateQuery } from "./query";
@@ -425,10 +427,16 @@ export function enableLogging(enabledOrLogger: boolean | ((message: string) => u
   setLogLevel(enabledOrLogger ? "debug" : "warn");
 }
 
-export function forceWebSockets(): void {}
+export function forceWebSockets(): void {
+  forceTransport(false);
+}
 
 export function forceLongPolling(): void {
-  throw new FirebaseError(CODES.unavailable, "the database uses WebSockets only");
+  if (platform.os === "web") {
+    // why: the official SDK long polls in browsers with script tags, not fetch.
+    throw new FirebaseError(CODES.unavailable, "long polling needs a native app");
+  }
+  forceTransport(true);
 }
 
 function mockToken(user: EmulatorMockTokenOptions, projectId: string): string {
