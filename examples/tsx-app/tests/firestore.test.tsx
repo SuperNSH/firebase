@@ -8,6 +8,7 @@ const ROOT = `http://127.0.0.1:18080/v1/${DATABASE}/documents`;
 const COMMIT = `POST ${ROOT}:commit`;
 const LOOKUP = `POST ${ROOT}:batchGet`;
 const QUERY = `POST ${ROOT}:runQuery`;
+const BEGIN = `POST ${ROOT}:beginTransaction`;
 const UPDATED = "2026-01-02T03:04:05.000006Z";
 
 type Routes = NonNullable<OpenOptions["network"]>;
@@ -284,10 +285,16 @@ describe("firestore writes", () => {
   });
 
   test("a batch is one commit, once", async () => {
-    const app = await start({ [COMMIT]: { body: {} } });
+    const app = await start({
+      [BEGIN]: { body: { transaction: "dDE=" } },
+      [LOOKUP]: { body: [found("ui-cities/B", { n: integer(1) })] },
+      [COMMIT]: { body: {} },
+    });
     await says(app, "batch", "ok");
     const commits = sent(app, ":commit");
     expect(commits.length).toBe(1);
+    expect(commits[0].transaction).toBe("dDE=");
+    expect(sent(app, ":batchGet")).toEqual([{ documents: [nameOf("ui-cities/B")] }]);
     expect(commits[0].writes.map((write: any) => write.delete ?? write.update.name)).toEqual(
       ["A", "B", "C"].map((id) => nameOf(`ui-cities/${id}`)),
     );
