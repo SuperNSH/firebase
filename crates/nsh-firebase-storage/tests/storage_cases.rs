@@ -772,6 +772,34 @@ async fn changed_object() -> String {
     format!("{outcome} {}", scratch("changed.bin").exists())
 }
 
+async fn failed_download() -> String {
+    fs::write(scratch("old.txt"), "kept").unwrap();
+    let download = object("st/file.txt").write_to_file(&path("old.txt"));
+    let outcome = code(download.finished().await);
+    let kept = fs::read_to_string(scratch("old.txt")).unwrap();
+    format!("{outcome} {kept} {}", scratch("old.txt.part").exists())
+}
+
+#[test]
+fn a_failed_download_leaves_the_file_as_it_was() {
+    let server = with_file(&pattern(700_000));
+    server.once(
+        |seen| seen.header("Range").is_some(),
+        || reply(206, &[("ETag", "one")], pattern(262_144)),
+    );
+    server.once(
+        |seen| {
+            seen.header("Range")
+                .is_some_and(|range| !range.starts_with("bytes=0-"))
+        },
+        || reply(206, &[("ETag", "two")], pattern(100)),
+    );
+    assert_eq!(
+        case!(&server, failed_download()),
+        "storage/unknown kept false"
+    );
+}
+
 #[test]
 fn an_object_that_changes_while_it_downloads_is_refused() {
     let server = with_file(&pattern(700_000));
