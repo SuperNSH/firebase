@@ -143,20 +143,22 @@ export function reauthenticateWithPhoneNumber(
   return sendConfirmation(auth, phoneNumber, verifier, false, (credential) => auth.reauthenticate(user, credential));
 }
 
-function providerCredential(provider: AuthProvider): Promise<AuthCredential> {
-  return platform.os === "web" ? webProviderCredential(provider) : nativeProviderCredential(provider);
+function providerCredential(auth: Auth, provider: AuthProvider): Promise<AuthCredential> {
+  return platform.os === "web" ? webProviderCredential(provider, auth) : nativeProviderCredential(provider);
 }
 
 export async function signInWithProvider(auth: Auth, provider: AuthProvider): Promise<UserCredential> {
-  return auth.signIn(await providerCredential(provider));
+  return auth.signIn(await providerCredential(auth, provider));
 }
 
 export async function linkWithProvider(user: User, provider: AuthProvider): Promise<UserCredential> {
-  return authFor(user).link(user, await providerCredential(provider));
+  const auth = authFor(user);
+  return auth.link(user, await providerCredential(auth, provider));
 }
 
 export async function reauthenticateWithProvider(user: User, provider: AuthProvider): Promise<UserCredential> {
-  return authFor(user).reauthenticate(user, await providerCredential(provider));
+  const auth = authFor(user);
+  return auth.reauthenticate(user, await providerCredential(auth, provider));
 }
 
 export const signInWithPopup = signInWithProvider;

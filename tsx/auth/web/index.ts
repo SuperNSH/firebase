@@ -42,7 +42,7 @@ function callbackUrl(page: string | null): string | null {
   return origin ? `${origin}${CALLBACK_PATH}` : null;
 }
 
-export async function webProviderCredential(provider: AuthProvider): Promise<AuthCredential> {
+export async function webProviderCredential(provider: AuthProvider, auth?: Auth): Promise<AuthCredential> {
   const continueUri = callbackUrl(UrlScheme.url());
   if (continueUri === null) {
     throw authError("missingContinueUri", "the page has no address for the sign-in window to return to");
@@ -50,8 +50,8 @@ export async function webProviderCredential(provider: AuthProvider): Promise<Aut
   const federated = provider instanceof FederatedAuthProvider;
   const scopes = federated ? provider.getScopes() : [];
   const customParameter = federated ? provider.getCustomParameters() : {};
-  const app = getApp();
-  const reply = await (authOf(app) ?? new Auth(app)).post("accounts:createAuthUri", {
+  const app = auth ? auth.app : getApp();
+  const reply = await (auth ?? authOf(app) ?? new Auth(app)).post("accounts:createAuthUri", {
     providerId: provider.providerId,
     continueUri,
     ...(scopes.length > 0 ? { oauthScope: scopes.join(",") } : {}),
