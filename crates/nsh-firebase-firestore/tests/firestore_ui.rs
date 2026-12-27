@@ -413,10 +413,10 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
             spawn(async move {
                 let _ = first.set(&fields! { "n" => 1 }).await;
             });
-            timer(Duration::from_secs(3)).await;
+            timer(Duration::from_millis(100)).await;
             sign_in(&app, TOKEN_B);
             fs.doc("ui-users/for-b")?.set(&fields! { "n" => 2 }).await?;
-            timer(Duration::from_secs(120)).await;
+            timer(Duration::from_millis(100)).await;
             sign_in(&app, TOKEN_A);
             timer(Duration::from_millis(10)).await;
             fs.wait_for_pending_writes().await.map(ok)
