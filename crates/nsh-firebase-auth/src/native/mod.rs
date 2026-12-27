@@ -314,13 +314,21 @@ mod tests {
 
     struct Sheets;
 
+    static APPLE_ARGS: std::sync::Mutex<Option<JsonValue>> = std::sync::Mutex::new(None);
+
     impl FirebaseHost for Sheets {
-        fn call(&self, name: &str, _args: JsonValue) -> HostCallFuture {
+        fn call(&self, name: &str, args: JsonValue) -> HostCallFuture {
             let reply: Result<JsonValue, FirebaseError> = match name {
-                "firebase.auth.appleSignIn" => Ok(json!({
-                    "idToken": "apple-id-token",
-                    "fullName": "Ada Lovelace",
-                })),
+                "firebase.auth.appleSignIn" => {
+                    *APPLE_ARGS.lock().unwrap() = Some(args);
+                    Ok(json!({
+                        "idToken": "apple-id-token",
+                        "authorizationCode": "apple-code",
+                        "fullName": "Ada Lovelace",
+                        "givenName": "Ada",
+                        "familyName": "Lovelace",
+                    }))
+                }
                 "firebase.auth.googleSignIn" => Ok(json!({ "idToken": "google-id-token" })),
                 "firebase.auth.playGames" => Ok(json!({ "serverAuthCode": "fake-code" })),
                 _ => Err(FirebaseError::new(UNAVAILABLE, "no sheet")),
@@ -364,8 +372,14 @@ mod tests {
         set_default_host(Some(Arc::new(Sheets) as Arc<dyn FirebaseHost>));
         let apple = oauth(&AppleAuthProvider::provider()).await;
         assert_eq!(apple.id_token.as_deref(), Some("apple-id-token"));
-        let name = apple.full_name.and_then(|name| name.given_name);
-        assert_eq!(name.as_deref(), Some("Ada Lovelace"));
+        let nonce = apple.raw_nonce.clone().unwrap_or_default();
+        assert_eq!(nonce.len(), 64, "the Apple sign-in carries no nonce");
+        let asked = APPLE_ARGS.lock().unwrap().take().unwrap();
+        assert_eq!(asked["nonce"], json!(nonce));
+        assert_eq!(apple.to_json()["authorizationCode"], "apple-code");
+        let name = apple.full_name.unwrap_or_default();
+        assert_eq!(name.given_name.as_deref(), Some("Ada"));
+        assert_eq!(name.family_name.as_deref(), Some("Lovelace"));
         let client = BTreeMap::from([("client_id".to_owned(), "fake-web-client".to_owned())]);
         let google = GoogleAuthProvider::provider().set_custom_parameters(client.clone());
         let google = oauth(&google).await;

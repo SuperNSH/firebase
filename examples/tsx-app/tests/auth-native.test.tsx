@@ -62,12 +62,38 @@ describe("secure persistence", () => {
 });
 
 describe("native sign-in sheets", () => {
-  test("an Apple sheet signs in with its identity token", async () => {
+  test("an Apple sheet signs in with its identity token and a nonce", async () => {
     const { app, value } = await run("apple");
-    expect(value).toEqual(["uid-native", ["firebase.auth.appleSignIn"]]);
+    const [uid, calls, nonce, credential] = value as [string, string[], string, Record<string, unknown>];
+    expect([uid, calls]).toEqual(["uid-native", ["firebase.auth.appleSignIn"]]);
+    expect(nonce.length).toBe(64);
+    expect(credential.authorizationCode).toBe("apple-code");
     const [body] = idpBodies(app);
     expect(body.postBody).toContain("id_token=apple-id-token");
     expect(body.postBody).toContain("providerId=apple.com");
+    expect(body.postBody).toContain(`nonce=${nonce}`);
+    expect(decodeURIComponent(body.postBody)).toContain('"firstName":"Ada","lastName":"Lovelace"');
+  });
+
+  test("a provider without a sheet signs in through the browser", async () => {
+    const { app, value } = await run("github");
+    const [uid, asked] = value as [string, Record<string, unknown>];
+    expect(uid).toBe("uid-native");
+    expect([asked.providerId, asked.appId, asked.bundleId, asked.authDomain, asked.scopes, asked.emulator]).toEqual([
+      "github.com",
+      "1:123456789012:ios:abc123def456",
+      "dev.nsh.demo",
+      "demo-nsh.firebaseapp.com",
+      ["read:user"],
+      "127.0.0.1:19099",
+    ]);
+    const [body] = idpBodies(app);
+    expect(body.sessionId).toBe("fake-session");
+    expect(body.requestUri).toContain("code=fake");
+  });
+
+  test("phone verification runs on the app of the auth that asked", async () => {
+    expect(await outcome("phone")).toEqual(["second-app"]);
   });
 
   test("a Google sheet without a client id is refused before it opens", async () => {
