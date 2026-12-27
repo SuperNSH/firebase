@@ -110,7 +110,7 @@ Per platform: [setup-ios.md](setup-ios.md) (iOS and macOS), [setup-android.md](s
 
 ## 4. Network grants
 
-NSH refuses any host the app does not list in `capabilities.network.hosts`, and a refused request fails with `core/access-denied`. Grant the hosts of the products you use. The SDKs reached through the native module make their own requests and need no grant.
+NSH refuses any host the app does not list in `capabilities.network.hosts`, and a refused request fails with `core/access-denied`. The streaming connections of the Rust crates (Realtime Database, Firestore listeners, streamed function and AI calls, AI Live, Data Connect subscriptions and Remote Config real-time updates) are not checked against this list yet; those of the TSX package are. Grant the hosts of the products you use. The SDKs reached through the native module make their own requests and need no grant.
 
 | Product | Hosts |
 |---|---|
