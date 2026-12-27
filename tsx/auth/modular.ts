@@ -4,6 +4,7 @@ import { type FirebaseApp, getApp } from "../core";
 import { type ActionCodeInfo, actionCodeInfo, type ActionCodeSettings, ActionCodeURL, settingsBody } from "./action";
 import { type AdditionalUserInfo, Auth, authOf, type NextOrObserver, type Unsubscribe, type UserCredential } from "./auth";
 import { type AuthCredential, type PhoneAuthCredential, toAuthCredential } from "./credentials";
+import { canSolve } from "./enterprise";
 import { authError } from "./error";
 import { resolverOf } from "./failure";
 import { type MultiFactorResolver, MultiFactorUser } from "./mfa";
