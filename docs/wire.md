@@ -63,6 +63,7 @@ A field ending in `?` may be absent. A field ending in `|null` is always present
 | `firebase.analytics.setDefaultEventParameters` | `params: json\|null` | - | 30000 | ios, android, macos, web | - |
 | `firebase.analytics.appInstanceId` | - | `id: string?` | 30000 | ios, android, macos | - |
 | `firebase.analytics.sessionId` | - | `id: string?` | 30000 | ios, android, macos | - |
+| `firebase.analytics.getGoogleAnalyticsClientId` | - | `clientId: string` | 30000 | web | - |
 | `firebase.analytics.logTransaction` | `transactionId: string` | - | 30000 | ios | - |
 | `firebase.analytics.initiateOnDeviceConversion` | `kind: enum(email,phone,hashedEmail,hashedPhone)`, `value: string` | - | 30000 | ios | - |
 
@@ -148,10 +149,11 @@ A field ending in `?` may be absent. A field ending in `|null` is always present
 
 | Call | Arguments | Reply | Timeout (ms) | Platforms | Notes |
 |---|---|---|---|---|---|
-| `firebase.appDistribution.isTesterSignedIn` | - | `signedIn: bool` | 30000 | ios | - |
-| `firebase.appDistribution.signInTester` | - | - | none | ios | - |
-| `firebase.appDistribution.signOutTester` | - | - | 30000 | ios | - |
-| `firebase.appDistribution.checkForUpdate` | - | `release: AppRelease\|null` | 30000 | ios | - |
+| `firebase.appDistribution.isTesterSignedIn` | - | `signedIn: bool` | 30000 | ios, android | - |
+| `firebase.appDistribution.signInTester` | - | - | none | ios, android | - |
+| `firebase.appDistribution.signOutTester` | - | - | 30000 | ios, android | - |
+| `firebase.appDistribution.checkForUpdate` | - | `release: AppRelease\|null` | 30000 | ios, android | - |
+| `firebase.appDistribution.updateIfNewReleaseAvailable` | - | - | none | android | - |
 
 ## phoneNumberVerification
 
@@ -167,12 +169,13 @@ A field ending in `?` may be absent. A field ending in `|null` is always present
 
 | Call | Arguments | Reply | Timeout (ms) | Platforms | Notes |
 |---|---|---|---|---|---|
-| `firebase.auth.verifyPhone` | `phoneNumber: string`, `timeoutMs: ms?`, `resendToken: string?`, `forceRecaptcha: bool?`, `testSmsCode: string?` | `verificationId: string`, `resendToken: string?` | 120000 | ios, android | feature `phone-auth` |
-| `firebase.auth.appleSignIn` | `nonce: string?`, `scopes: string[]?` | `idToken: string`, `authorizationCode: string?`, `fullName: string?`, `email: string?` | none | ios, macos | feature `auth-ui` |
+| `firebase.auth.verifyPhone` | `app: string?`, `phoneNumber: string`, `timeoutMs: ms?`, `resendToken: string?`, `forceRecaptcha: bool?`, `testSmsCode: string?` | `verificationId: string`, `resendToken: string?` | 120000 | ios, android | feature `phone-auth` |
+| `firebase.auth.appleSignIn` | `nonce: string?`, `scopes: string[]?` | `idToken: string`, `authorizationCode: string?`, `fullName: string?`, `email: string?`, `namePrefix: string?`, `givenName: string?`, `middleName: string?`, `familyName: string?`, `nameSuffix: string?`, `nickname: string?` | none | ios, macos | feature `auth-ui` |
 | `firebase.auth.googleSignIn` | `serverClientId: string`, `nonce: string?` | `idToken: string` | none | android | feature `auth-ui` |
-| `firebase.auth.gameCenter` | - | `playerId: string`, `teamPlayerId: string?`, `gamePlayerId: string?`, `publicKeyUrl: string`, `signature: bytes`, `salt: bytes`, `timestamp: ms`, `displayName: string?` | none | ios, macos | feature `auth-ui` |
+| `firebase.auth.gameCenter` | - | `playerId: string`, `teamPlayerId: string?`, `gamePlayerId: string?`, `publicKeyUrl: string`, `signature: bytes`, `salt: bytes`, `timestamp: ms`, `displayName: string?` | 300000 | ios, macos | feature `auth-ui` |
 | `firebase.auth.playGames` | `serverClientId: string` | `serverAuthCode: string` | none | android | feature `auth-ui` |
 | `firebase.auth.openSession` | `url: string`, `callbackScheme: string`, `ephemeral: bool?` | `url: string` | 300000 | ios, android, macos, linux, windows, web | feature `session` |
+| `firebase.auth.providerSignIn` | `providerId: string`, `apiKey: string`, `authDomain: string`, `appId: string`, `bundleId: string?`, `scopes: string[]?`, `customParameters: json?`, `tenantId: string?`, `languageCode: string?`, `emulator: string?` | `requestUri: string`, `sessionId: string` | 300000 | ios, android, macos, linux, windows | feature `session` |
 | `firebase.auth.recaptcha` | `siteKey: string`, `action: string?`, `enterprise: bool?` | `token: string` | 120000 | web | feature `recaptcha` |
 | `firebase.auth.secureGet` | `key: string` | `value: string\|null` | 30000 | ios, android, macos, linux, windows | feature `secure-store` |
 | `firebase.auth.secureSet` | `key: string`, `value: string` | - | 30000 | ios, android, macos, linux, windows | feature `secure-store` |
