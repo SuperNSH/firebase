@@ -28,7 +28,8 @@ android {
 
 dependencies {
     def firebase = platform('com.google.firebase:firebase-bom:35.1.0')
-    compileOnly files('../libs/nsh.aar')
+    def nshEmbed = System.getenv('NSH_EMBED_ANDROID') ?: "$projectDir/../../../.nsh-embed/0.11.1/android"
+    compileOnly files("$nshEmbed/nsh.aar")
     implementation firebase
     compileOnly firebase
     implementation 'com.google.firebase:firebase-messaging'
@@ -54,7 +55,7 @@ dependencies {
     implementation 'androidx.credentials:credentials:1.5.0'
     implementation 'androidx.credentials:credentials-play-services-auth:1.5.0'
 
-    testImplementation files('../libs/nsh.aar')
+    testImplementation files("$nshEmbed/nsh.aar")
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.mockito:mockito-core:5.20.0'
     testImplementation 'org.robolectric:robolectric:4.16'
