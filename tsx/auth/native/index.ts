@@ -62,6 +62,13 @@ export function playGamesSignIn(
   return nativeCall("firebase.auth.playGames", args, options);
 }
 
+export function providerSignIn(
+  args: Args<"firebase.auth.providerSignIn">,
+  options: CallOptions = {},
+): Answer<"firebase.auth.providerSignIn"> {
+  return inSession("firebase.auth.providerSignIn", args, options);
+}
+
 export function openSession(
   args: Args<"firebase.auth.openSession">,
   options: CallOptions = {},
@@ -170,7 +177,7 @@ async function browserProviderCredential(auth: Auth, provider: AuthProvider): Pr
   const customParameters = federated ? provider.getCustomParameters() : {};
   const { apiKey, appId, projectId } = auth.app.options;
   const emulator = /^http:\/\/([^/?#]+:\d+)\/?$/.exec(authBaseUrl(auth.app.options) ?? "")?.[1];
-  const reply = await inSession("firebase.auth.providerSignIn", {
+  const reply = await providerSignIn({
     providerId: provider.providerId,
     apiKey,
     appId,

@@ -21,8 +21,9 @@ use nsh_firebase_core::{
         AuthGameCenterReply, AuthGoogleSignIn, AuthGoogleSignInArgs, AuthGoogleSignInReply,
         AuthOpenSession, AuthOpenSessionArgs, AuthOpenSessionReply, AuthPlayGames,
         AuthPlayGamesArgs, AuthPlayGamesReply, AuthProviderSignIn, AuthProviderSignInArgs,
-        AuthSecureDelete, AuthSecureDeleteArgs, AuthSecureGet, AuthSecureGetArgs, AuthSecureSet,
-        AuthSecureSetArgs, AuthVerifyPhone, AuthVerifyPhoneArgs, AuthVerifyPhoneReply, Empty,
+        AuthProviderSignInReply, AuthSecureDelete, AuthSecureDeleteArgs, AuthSecureGet,
+        AuthSecureGetArgs, AuthSecureSet, AuthSecureSetArgs, AuthVerifyPhone, AuthVerifyPhoneArgs,
+        AuthVerifyPhoneReply, Empty,
     },
 };
 use serde_json::json;
@@ -93,6 +94,15 @@ pub async fn open_session_within(
     let (_turn, replaced) = begin_session();
     let host = default_host();
     session_outcome(call::<AuthOpenSession>(&*host, args), replaced, deadline).await
+}
+
+pub async fn provider_sign_in(
+    args: &AuthProviderSignInArgs,
+) -> Result<AuthProviderSignInReply, FirebaseError> {
+    let (_turn, replaced) = begin_session();
+    let host = default_host();
+    let session = call::<AuthProviderSignIn>(&*host, args);
+    session_outcome(session, replaced, SESSION_DEADLINE).await
 }
 
 struct SessionTurn(u64);
@@ -296,9 +306,7 @@ pub(crate) async fn browser_credential(
             .emulator_config()
             .map(|emulator| format!("{}:{}", emulator.host, emulator.port)),
     };
-    let (_turn, replaced) = begin_session();
-    let session = call::<AuthProviderSignIn>(&*host, &args);
-    let reply = session_outcome(session, replaced, SESSION_DEADLINE).await?;
+    let reply = provider_sign_in(&args).await?;
     Ok(AuthCredential::Idp(IdpResponse {
         provider_id: args.provider_id,
         request_uri: reply.request_uri,
