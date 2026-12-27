@@ -564,7 +564,7 @@ fn what_this_build_cannot_do_rejects_as_unavailable() {
             let redirect = auth.get_redirect_result().await?;
             Ok(json!([
                 code_of(auth.sign_in_with_provider(&provider).await),
-                code_of(auth.use_user_access_group(Some("group"))),
+                code_of(auth.use_user_access_group(Some("group")).await),
                 redirect.is_none(),
             ]))
         })

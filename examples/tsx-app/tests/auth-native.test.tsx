@@ -56,6 +56,10 @@ describe("secure persistence", () => {
     expect(await outcome("keyring")).toEqual([false, "fake-session", null]);
   });
 
+  test("an access group reads the session shared in it", async () => {
+    expect(await outcome("accessGroup")).toEqual(["own session", "shared session", "core/unavailable", "shared session"]);
+  });
+
   test("a keyring that fails is not mistaken for a missing one", async () => {
     expect(await outcome("brokenKeyring")).toEqual(["core/host-error", false]);
   });

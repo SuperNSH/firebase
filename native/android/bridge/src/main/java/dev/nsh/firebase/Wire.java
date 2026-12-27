@@ -1249,9 +1249,11 @@ public final class Wire {
 
     public static final class AuthSecureGetArgs {
         public final String key;
+        public final String accessGroup;
 
         public AuthSecureGetArgs(JSONObject json) throws JSONException {
             key = json.getString("key");
+            accessGroup = json.isNull("accessGroup") ? null : json.getString("accessGroup");
         }
     }
 
@@ -1264,18 +1266,22 @@ public final class Wire {
     public static final class AuthSecureSetArgs {
         public final String key;
         public final String value;
+        public final String accessGroup;
 
         public AuthSecureSetArgs(JSONObject json) throws JSONException {
             key = json.getString("key");
             value = json.getString("value");
+            accessGroup = json.isNull("accessGroup") ? null : json.getString("accessGroup");
         }
     }
 
     public static final class AuthSecureDeleteArgs {
         public final String key;
+        public final String accessGroup;
 
         public AuthSecureDeleteArgs(JSONObject json) throws JSONException {
             key = json.getString("key");
+            accessGroup = json.isNull("accessGroup") ? null : json.getString("accessGroup");
         }
     }
 

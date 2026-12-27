@@ -8,7 +8,7 @@ use std::{
     time::Duration,
 };
 
-use futures_util::future::{Either, select};
+use futures_util::future::{Either, LocalBoxFuture, select};
 use nsh_core::prelude::{spawn, timer, try_os};
 use nsh_firebase_core::{
     FirebaseError, WireCall, call, default_host,
@@ -134,24 +134,39 @@ async fn session_outcome<T>(
 }
 
 pub async fn secure_get(key: &str) -> Result<Option<String>, FirebaseError> {
+    get_in(key, None).await
+}
+
+pub async fn secure_set(key: &str, value: &str) -> Result<(), FirebaseError> {
+    set_in(key, value, None).await
+}
+
+pub async fn secure_delete(key: &str) -> Result<(), FirebaseError> {
+    delete_in(key, None).await
+}
+
+async fn get_in(key: &str, access_group: Option<String>) -> Result<Option<String>, FirebaseError> {
     let args = AuthSecureGetArgs {
         key: key.to_owned(),
+        access_group,
     };
     Ok(call::<AuthSecureGet>(&*default_host(), &args).await?.value)
 }
 
-pub async fn secure_set(key: &str, value: &str) -> Result<(), FirebaseError> {
+async fn set_in(key: &str, value: &str, access_group: Option<String>) -> Result<(), FirebaseError> {
     let args = AuthSecureSetArgs {
         key: key.to_owned(),
         value: value.to_owned(),
+        access_group,
     };
     call::<AuthSecureSet>(&*default_host(), &args).await?;
     Ok(())
 }
 
-pub async fn secure_delete(key: &str) -> Result<(), FirebaseError> {
+async fn delete_in(key: &str, access_group: Option<String>) -> Result<(), FirebaseError> {
     let args = AuthSecureDeleteArgs {
         key: key.to_owned(),
+        access_group,
     };
     call::<AuthSecureDelete>(&*default_host(), &args).await?;
     Ok(())
@@ -160,6 +175,7 @@ pub async fn secure_delete(key: &str) -> Result<(), FirebaseError> {
 pub struct SecureStore {
     cache: MemoryStore,
     memory_only: AtomicBool,
+    group: Mutex<Option<String>>,
 }
 
 impl SecureStore {
@@ -168,6 +184,7 @@ impl SecureStore {
         let store = Self {
             cache: MemoryStore::new(),
             memory_only: AtomicBool::new(false),
+            group: Mutex::new(None),
         };
         match secure_get(&key).await {
             Ok(Some(value)) => store.cache.set(&key, value),
@@ -196,10 +213,11 @@ impl SecureStore {
             return;
         }
         let key = key.to_owned();
+        let group = lock(&self.group).clone();
         spawn(async move {
             let stored = match value {
-                Some(value) => secure_set(&key, &value).await,
-                None => secure_delete(&key).await,
+                Some(value) => set_in(&key, &value, group).await,
+                None => delete_in(&key, group).await,
             };
             if let Err(error) = stored {
                 log(
@@ -225,6 +243,29 @@ impl KeyValueStore for SecureStore {
     fn remove(&self, key: &str) {
         self.cache.remove(key);
         self.persist(key, None);
+    }
+
+    fn use_access_group<'a>(
+        &'a self,
+        group: Option<&'a str>,
+        key: &'a str,
+    ) -> LocalBoxFuture<'a, Result<(), FirebaseError>> {
+        Box::pin(async move {
+            if self.is_memory_only() {
+                return Err(FirebaseError::new(
+                    UNAVAILABLE,
+                    "sessions are only in memory here",
+                ));
+            }
+            let group = group.map(str::to_owned);
+            let kept = get_in(key, group.clone()).await?;
+            *lock(&self.group) = group;
+            match kept {
+                Some(value) => self.cache.set(key, value),
+                None => self.cache.remove(key),
+            }
+            Ok(())
+        })
     }
 }
 
@@ -358,6 +399,7 @@ mod tests {
 
     #[tokio::test]
     async fn native_sheets_become_provider_credentials() {
+        let _turn = super::access_group_tests::HOST_TURN.lock().await;
         set_default_host(None);
         let hostless = refusal(&GoogleAuthProvider::provider()).await;
         assert_eq!(hostless, UNAVAILABLE);
@@ -377,6 +419,60 @@ mod tests {
         assert_eq!(unnamed, INVALID_ARGUMENT);
         let other = refusal(&FederatedAuthProvider::new("github.com")).await;
         assert_eq!(other, UNAVAILABLE);
+        set_default_host(None);
+    }
+}
+
+#[cfg(test)]
+mod access_group_tests {
+    use std::{future::ready, sync::Arc};
+
+    use nsh_firebase_core::{Capabilities, FirebaseHost, host::HostCallFuture, set_default_host};
+    use serde_json::{Value as JsonValue, json};
+
+    use super::*;
+
+    struct Keychain;
+
+    pub static HOST_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    impl FirebaseHost for Keychain {
+        fn call(&self, _name: &str, args: JsonValue) -> HostCallFuture {
+            let reply = match args["accessGroup"].as_str() {
+                Some("TEAM.shared") => Ok(json!({ "value": "shared session" })),
+                Some(_) => Err(FirebaseError::new(UNAVAILABLE, "no entitlement")),
+                None => Ok(json!({ "value": "own session" })),
+            };
+            Box::pin(ready(reply))
+        }
+
+        fn post(&self, _name: &str, _args: JsonValue) -> Result<(), FirebaseError> {
+            Ok(())
+        }
+
+        fn capabilities(&self) -> Option<Capabilities> {
+            Some(Capabilities {
+                features: vec!["secure-store".to_owned()],
+                ..Capabilities::default()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_access_group_reads_the_session_shared_in_it() {
+        let _turn = HOST_TURN.lock().await;
+        set_default_host(Some(Arc::new(Keychain)));
+        let store = SecureStore::load("app").await;
+        let key = store_key("app");
+        assert_eq!(store.get(&key).as_deref(), Some("own session"));
+        store
+            .use_access_group(Some("TEAM.shared"), &key)
+            .await
+            .unwrap();
+        assert_eq!(store.get(&key).as_deref(), Some("shared session"));
+        let refused = store.use_access_group(Some("TEAM.other"), &key).await;
+        assert_eq!(refused.unwrap_err().code, UNAVAILABLE);
+        assert_eq!(store.get(&key).as_deref(), Some("shared session"));
         set_default_host(None);
     }
 }

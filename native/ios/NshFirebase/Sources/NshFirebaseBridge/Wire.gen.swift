@@ -1409,9 +1409,11 @@ public struct AuthOpenSessionReply: Codable, Sendable {
 
 public struct AuthSecureGetArgs: Codable, Sendable {
     public var key: String
+    public var accessGroup: String?
 
-    public init(key: String) {
+    public init(key: String, accessGroup: String? = nil) {
         self.key = key
+        self.accessGroup = accessGroup
     }
 }
 
@@ -1426,18 +1428,22 @@ public struct AuthSecureGetReply: Codable, Sendable {
 public struct AuthSecureSetArgs: Codable, Sendable {
     public var key: String
     public var value: String
+    public var accessGroup: String?
 
-    public init(key: String, value: String) {
+    public init(key: String, value: String, accessGroup: String? = nil) {
         self.key = key
         self.value = value
+        self.accessGroup = accessGroup
     }
 }
 
 public struct AuthSecureDeleteArgs: Codable, Sendable {
     public var key: String
+    public var accessGroup: String?
 
-    public init(key: String) {
+    public init(key: String, accessGroup: String? = nil) {
         self.key = key
+        self.accessGroup = accessGroup
     }
 }
 

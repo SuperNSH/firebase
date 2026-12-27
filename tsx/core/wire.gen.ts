@@ -925,6 +925,7 @@ export interface WireCalls {
   "firebase.auth.secureGet": {
     args: {
       key: string;
+      accessGroup?: string;
     };
     reply: {
       value: string | null;
@@ -934,12 +935,14 @@ export interface WireCalls {
     args: {
       key: string;
       value: string;
+      accessGroup?: string;
     };
     reply: Record<string, never>;
   };
   "firebase.auth.secureDelete": {
     args: {
       key: string;
+      accessGroup?: string;
     };
     reply: Record<string, never>;
   };

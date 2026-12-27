@@ -65,6 +65,14 @@ export async function openSession(
 
 export class SecureStore implements KeyValueStore {
   private memory: Map<string, string> | null = null;
+  private accessGroup: string | undefined;
+
+  async setAccessGroup(group: string | null): Promise<void> {
+    if (this.memory !== null) throw new FirebaseError(CODES.unavailable, "sessions are only in memory here");
+    const accessGroup = group ?? undefined;
+    await nativeCall("firebase.auth.secureGet", { key: "nsh.firebase.auth.access-group", accessGroup });
+    this.accessGroup = accessGroup;
+  }
 
   get memoryOnly(): boolean {
     return this.memory !== null;
@@ -72,7 +80,7 @@ export class SecureStore implements KeyValueStore {
 
   async get(key: string): Promise<string | null> {
     return this.kept(
-      async () => (await nativeCall("firebase.auth.secureGet", { key })).value ?? null,
+      async () => (await nativeCall("firebase.auth.secureGet", { key, accessGroup: this.accessGroup })).value ?? null,
       (memory) => memory.get(key) ?? null,
     );
   }
@@ -80,7 +88,7 @@ export class SecureStore implements KeyValueStore {
   async set(key: string, value: string): Promise<void> {
     await this.kept(
       async () => {
-        await nativeCall("firebase.auth.secureSet", { key, value });
+        await nativeCall("firebase.auth.secureSet", { key, value, accessGroup: this.accessGroup });
       },
       (memory) => {
         memory.set(key, value);
@@ -91,7 +99,7 @@ export class SecureStore implements KeyValueStore {
   async remove(key: string): Promise<void> {
     await this.kept(
       async () => {
-        await nativeCall("firebase.auth.secureDelete", { key });
+        await nativeCall("firebase.auth.secureDelete", { key, accessGroup: this.accessGroup });
       },
       (memory) => {
         memory.delete(key);

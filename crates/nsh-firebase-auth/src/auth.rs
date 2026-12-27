@@ -406,8 +406,9 @@ impl Auth {
         }
     }
 
-    pub fn use_user_access_group(&self, group: Option<&str>) -> Result<(), FirebaseError> {
-        self.store().set_access_group(group)?;
+    pub async fn use_user_access_group(&self, group: Option<&str>) -> Result<(), FirebaseError> {
+        let key = store_key(self.name());
+        self.store().use_access_group(group, &key).await?;
         self.restore();
         Ok(())
     }

@@ -120,6 +120,21 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     return roundTrip(new SecureStore());
   },
 
+  async accessGroup() {
+    native({
+      "firebase.auth.secureGet": async ({ accessGroup }) => {
+        if (accessGroup === "TEAM.other") throw coded("core/unavailable");
+        return { value: accessGroup === "TEAM.shared" ? "shared session" : "own session" };
+      },
+    });
+    const store = new SecureStore();
+    const own = await store.get(KEY);
+    await store.setAccessGroup("TEAM.shared");
+    const shared = await store.get(KEY);
+    const refused = await codeOf(store.setAccessGroup("TEAM.other"));
+    return [own, shared, refused, await store.get(KEY)];
+  },
+
   async brokenKeyring() {
     native({ "firebase.auth.secureGet": () => Promise.reject(coded("core/host-error")) });
     const store = new SecureStore();

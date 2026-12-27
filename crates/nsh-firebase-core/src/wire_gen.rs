@@ -2077,6 +2077,8 @@ impl WireCall for AuthRecaptcha {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuthSecureGetArgs {
     pub key: String,
+    #[serde(rename = "accessGroup", default, skip_serializing_if = "Option::is_none")]
+    pub access_group: Option<String>,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2098,6 +2100,8 @@ impl WireCall for AuthSecureGet {
 pub struct AuthSecureSetArgs {
     pub key: String,
     pub value: String,
+    #[serde(rename = "accessGroup", default, skip_serializing_if = "Option::is_none")]
+    pub access_group: Option<String>,
 }
 
 pub struct AuthSecureSet;
@@ -2112,6 +2116,8 @@ impl WireCall for AuthSecureSet {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuthSecureDeleteArgs {
     pub key: String,
+    #[serde(rename = "accessGroup", default, skip_serializing_if = "Option::is_none")]
+    pub access_group: Option<String>,
 }
 
 pub struct AuthSecureDelete;
