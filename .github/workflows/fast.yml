@@ -104,11 +104,17 @@ jobs:
           echo "NODE_PATH=$RUNNER_TEMP/node_modules" >> "$GITHUB_ENV"
       - run: >
           cargo test --target wasm32-unknown-unknown --test wasm --no-fail-fast
+          -p nsh-firebase-ai
           -p nsh-firebase-analytics
           -p nsh-firebase-app-check
+          -p nsh-firebase-auth
+          -p nsh-firebase-data-connect
           -p nsh-firebase-database
+          -p nsh-firebase-firestore
+          -p nsh-firebase-functions
           -p nsh-firebase-installations
           -p nsh-firebase-remote-config
+          -p nsh-firebase-storage
 
   typescript:
     runs-on: ubuntu-latest
