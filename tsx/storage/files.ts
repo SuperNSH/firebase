@@ -58,8 +58,11 @@ function fileError(thrown: unknown): FirebaseError {
 export async function openLocalFile(path: string): Promise<UploadSource> {
   if (!/^(content|ph):\/\//.test(path)) return openPath(localPath(path), contentTypeOf(path));
   const copy = await nativeCall("firebase.storage.copyUri", { uri: path });
-  const release = () =>
-    unlink(copy.path).catch(() => log("debug", "storage", "the copy of a picked file could not be deleted"));
+  const release = async () => {
+    const files = nativeFiles();
+    const removed = files?.removeCopy ? files.removeCopy(copy.path) : unlink(copy.path);
+    await removed.catch(() => log("debug", "storage", "the copy of a picked file could not be deleted"));
+  };
   return { ...(await openPath(copy.path, copy.contentType ?? contentTypeOf(copy.path))), release };
 }
 

@@ -7,6 +7,7 @@ use std::{
 use nsh_core::prelude::{JsError, System};
 
 pub(crate) const MAX_CHUNK: u64 = 16 * 1024 * 1024;
+const COPIES: &str = "nsh-firebase-copies";
 const UNAVAILABLE: &str = "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM";
 const DENIED: &str = "ERR_ACCESS_DENIED";
 
@@ -38,6 +39,25 @@ pub(crate) fn write_chunk(path: &Path, offset: u64, bytes: &[u8]) -> Result<()> 
         return Err(Error::from(ErrorKind::InvalidInput));
     }
     file.write_all(bytes)
+}
+
+pub(crate) fn copy_to_remove(path: &str) -> std::result::Result<PathBuf, JsError> {
+    let path_of = Path::new(path);
+    if path_of.is_absolute()
+        && path_of.file_name().is_some()
+        && path_of
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|folder| folder == COPIES)
+    {
+        Ok(path_of.to_path_buf())
+    } else {
+        Err(refused(
+            DENIED,
+            "only the copy of a picked file is removed",
+            path,
+        ))
+    }
 }
 
 pub(crate) fn writable(sys: &System, path: &str) -> std::result::Result<PathBuf, JsError> {
@@ -128,6 +148,24 @@ mod tests {
         write_chunk(&path, 0, b"z").unwrap();
         assert_eq!(read_chunk(&path, 0, 10).unwrap(), b"z");
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn only_a_picked_file_copy_is_removed() {
+        let folder = std::env::temp_dir().join(COPIES);
+        let copy = folder.join("a.jpg");
+        assert!(copy_to_remove(copy.to_str().unwrap()).is_ok());
+        for other in [
+            std::env::temp_dir().join("a.jpg"),
+            folder.join(".."),
+            PathBuf::from(COPIES).join("a.jpg"),
+            folder.join("deeper").join("a.jpg"),
+        ] {
+            assert!(
+                copy_to_remove(other.to_str().unwrap()).is_err(),
+                "{other:?}"
+            );
+        }
     }
 
     #[test]

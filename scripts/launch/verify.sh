@@ -27,6 +27,7 @@ case $kind in
   native)
     linked
     check "the first products are linked" '["analytics", "crashlytics", "installations", "messaging"] - .capabilities.products == []'
+    check "a picked file is copied for the upload" '.extras.copyUri.copied.size == 3'
     check "a call before configure says so" '.beforeConfigure.code == "core/not-configured"'
     check "the installation id has 22 characters" '.fid.value.id | length == 22'
     check "nobody was asked about notifications" '.permission.value.permission == "default"'

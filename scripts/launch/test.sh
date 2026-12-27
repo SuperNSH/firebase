@@ -47,6 +47,7 @@ native='{
     "gone": {"value": {"value": null}}
   },
   "stream": {"http": "opened 204", "socket": "opened 101"},
+  "extras": {"copyUri": {"copied": {"size": 3}}},
   "files": {"gap": {"code": "ERR"}, "size": {"value": 5}, "read": {"value": [2, 3, 4]}},
   "authNative": {
     "features": ["auth-ui", "phone-auth", "secure-store", "session"],

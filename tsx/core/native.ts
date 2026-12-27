@@ -25,6 +25,7 @@ export interface FirebaseNativeModule {
 export interface NativeFiles {
   readFile(path: string, offset: number, length: number): Promise<Uint8Array>;
   writeFile(path: string, offset: number, bytes: Uint8Array): Promise<void>;
+  removeCopy?(path: string): Promise<void>;
 }
 
 export interface NativeCapabilities {

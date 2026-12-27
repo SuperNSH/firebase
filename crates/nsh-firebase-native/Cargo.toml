@@ -105,6 +105,7 @@ tokio = { version = "1", features = ["macros", "rt", "time"] }
 
 [package.metadata.nsh.ios.infoPlist]
 FirebaseAppDelegateProxyEnabled = false
+NSPhotoLibraryUsageDescription = "Reads the photo or video you chose so that it can be uploaded."
 
 [package.metadata.nsh.macos.infoPlist]
 FirebaseAppDelegateProxyEnabled = false

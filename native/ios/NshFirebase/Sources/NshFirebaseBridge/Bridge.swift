@@ -23,6 +23,7 @@ public enum Bridge {
         .installations: Registration(
             handlers: InstallationCalls.handlers, beforeConfigure: nil,
             afterConfigure: { InstallationCalls.observe() }),
+        .files: Registration(handlers: StorageFiles.handlers, beforeConfigure: nil, afterConfigure: nil),
     ]
     private static var complete: Complete?
     private static var sink: Sink?
