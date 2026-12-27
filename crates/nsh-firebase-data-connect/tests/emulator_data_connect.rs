@@ -1,4 +1,12 @@
-use std::{path::Path, process::Command, sync::Arc, time::Duration};
+use std::{
+    path::Path,
+    process::Command,
+    sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    },
+    time::Duration,
+};
 
 use nsh_core::prelude::*;
 use nsh_engine::{EngineConfig, Root};
@@ -65,10 +73,9 @@ async fn round_trip(dc: &FirebaseDataConnect, run: &str) -> Result<String, DataC
 }
 
 fn unique() -> u128 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos()
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let ms = nsh_core::time::unix_ms() as u128;
+    (ms << 32) | u128::from(COUNT.fetch_add(1, Ordering::Relaxed))
 }
 
 fn uuid() -> String {
