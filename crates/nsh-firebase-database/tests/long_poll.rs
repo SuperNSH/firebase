@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-use nsh_core::{JsonValue, prelude::*};
+use nsh_core::{JsonValue, platform::HttpRequest, prelude::*};
 use nsh_engine::{Clock, EngineConfig, Network, Root};
 use nsh_firebase_core::{FirebaseOptions, initialize_app, lock};
 use nsh_firebase_database::{
@@ -60,7 +60,7 @@ fn script(packet: u64, messages: &[JsonValue]) -> String {
 }
 
 fn server(served: Arc<Mutex<Served>>) -> StubHandler {
-    Arc::new(move |request, reply: StubReply| {
+    Arc::new(move |request: HttpRequest, reply: StubReply| {
         let mut response = StubResponse::default();
         response.status = 200;
         let param = |name: &str| {
