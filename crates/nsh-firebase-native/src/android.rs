@@ -44,6 +44,7 @@ fn is_wanted(product: &str) -> bool {
         ("installations", true),
         ("analytics", cfg!(feature = "analytics")),
         ("appCheck", cfg!(feature = "app-check")),
+        ("appDistribution", cfg!(feature = "app-distribution")),
         ("crashlytics", cfg!(feature = "crashlytics")),
         ("inAppMessaging", cfg!(feature = "in-app-messaging")),
         ("messaging", cfg!(feature = "messaging")),
