@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.4.0] - 2026-12-28
+
+### Breaking changes
+
+- Rust: `OAuthCredential` has a new public field `authorization_code`, `StreamRequest` has `idle_timeout`, and the generated auth wire structs have new fields.
+- Rust: `use_user_access_group` is async.
+- Sign in with Apple always sends a nonce and keeps the name parts apart instead of putting the full name into `givenName`.
+- `verifyPhone` waits at least 120 seconds, Game Center gives up after 300 seconds, and a database listener can end as revoked.
+- Firestore writes made without a connection stay queued and are sent later instead of failing, and `get` falls back to the saved cache. Saved data moves to new storage keys. Writes saved by 0.3.0 carry no user, so the first user after the update sends them.
+- Database: `setPersistenceCacheSizeBytes` refuses more than 2 MB (was 100 MB).
+- AI: `ONLY_ON_DEVICE` and `PREFER_ON_DEVICE` take effect. Without a model `ONLY_ON_DEVICE` fails.
+- Web: calls the JS SDK does not have answer `core/unavailable`. Android: stopping an unknown trace or metric answers `perf/sdk-error`.
+- CLI: `check` is stricter about entitlements, schemes and the Android bridge archive. `setup` writes entitlements and claims schemes.
+- `nsh.aar` is no longer in the repository: run `tools/fetch-nsh-embed.sh android` before building the legacy Android host.
+- iOS: every app that links the native module carries a photo library usage text. An app's own text in `nsh.json` wins.
+
+### Sign-in
+
+- GitHub, Microsoft, and Google without a native sheet sign in through the browser on iOS, Android, macOS, Windows and Linux (feature `auth-session`). On Windows and Linux the `app-<app id>` scheme must be in `nsh.json` `schemes`.
+- Apple signs in only through the native sheet (iOS, and macOS with `macos_apple_sign_in`). Facebook has no sign-in on native platforms. Both answer `core/unavailable` elsewhere.
+- `verifyPhone`, and popup and link on the web, use the `Auth` instance that asked.
+- Game Center answers every call and shows its screen on macOS.
+- `useUserAccessGroup` shares sessions through a Keychain access group. It needs the entitlement and secure-store persistence.
+- Web: email and password flows send a reCAPTCHA Enterprise token when the project asks for one.
+
+### Data
+
+- Firestore writes go out one at a time, in order. A lost reply does not apply a create or an increment twice. Cache and queue are kept per user, and `cacheSizeBytes` is honoured up to 2 MiB.
+- Database, Firestore and Data Connect caches share one byte budget.
+- Database: `forceLongPolling` works on native platforms.
+- Storage: iOS `copyUri` handles `ph://` and `file://`. TSX `putFile` and `writeToFile` move files in chunks with the native module.
+- Storage: TSX `writeToFile` writes `<path>.part` and renames it after the last byte, so the app needs write access to the folder. A failed download keeps the old file.
+- Functions and AI: Rust streams wait for the request's timeout between reads.
+- Remote Config: a fetch sends app version, build, package name and OS version, and works on macOS.
+
+### Other
+
+- Android: App Distribution works in tester builds, and `updateIfNewReleaseAvailable` is new.
+- In-app messages show images on Android and iOS.
+- CLI: `setup` and `check` handle macOS, and `upload-symbols macos` is new.
+- The web page host also allows `*.google-analytics.com`.
+
+### Known limits
+
+- No Apple archives are published yet: build them with `nsh-firebase setup --build-apple`. New Swift code reaches an app only that way.
+- Long polling is not on the web. reCAPTCHA Enterprise is web only and not used for phone sign-in. On-device AI is text only.
+- Two web tabs share one saved write queue, so both can send the same write.
+- Rust streaming connections are not checked against the app's network grant.
+- Not tested against a real Firebase project: sign-in, push delivery, phone sign-in, tester sign-in, keychain sharing, and queued writes.
+
 ## [0.3.0] - 2026-12-27
 
 ### Added
