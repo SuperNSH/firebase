@@ -112,9 +112,11 @@ fn the_generated_swift_compiles() {
     if std::env::var_os("CI").is_none() {
         return;
     }
+    let bridge = root().join("native/ios/NshFirebase/Sources/NshFirebaseBridge");
     let output = Command::new("swiftc")
         .arg("-typecheck")
-        .arg(root().join("native/ios/NshFirebase/Sources/NshFirebaseBridge/Wire.gen.swift"))
+        .arg(bridge.join("Wire.gen.swift"))
+        .arg(bridge.join("FirebaseProduct.swift"))
         .output()
         .expect("swiftc runs");
     assert!(
