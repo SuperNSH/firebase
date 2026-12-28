@@ -10,6 +10,7 @@ use nsh_core::platform::{HttpBody, HttpRequest};
 use nsh_engine::{EngineConfig, Root};
 use nsh_firebase_auth::{
     Auth, FederatedAuthProvider, GoogleAuthProvider, UserCredential, get_auth,
+    modular::sign_in_with_email_and_password,
 };
 use nsh_firebase_core::{
     Capabilities, FirebaseError, FirebaseHost, FirebaseOptions, app::DEFAULT_APP, delete_app,
@@ -99,8 +100,65 @@ fn answers(log: &Log, route: &str, body: JsonValue) -> (String, StubRoute) {
     )
 }
 
+const V2: &str = "http://127.0.0.1:19099/identitytoolkit.googleapis.com/v2";
+
+fn enforced_password(log: &Log) -> (String, StubRoute) {
+    let log = Arc::clone(log);
+    let handler = move |request: HttpRequest, reply: StubReply| {
+        let sent = match &request.body {
+            HttpBody::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+            _ => String::new(),
+        };
+        let proven = sent.contains("captchaResponse");
+        lock(&log).push((request.url.clone(), sent));
+        let mut response = StubResponse::default();
+        response.status = if proven { 200 } else { 400 };
+        response.body = if proven {
+            json!({
+                "idToken": "id-token-anon",
+                "refreshToken": "refresh-0",
+                "expiresIn": "3600",
+                "localId": "uid-google",
+            })
+        } else {
+            json!({ "error": { "code": 400, "message": "MISSING_RECAPTCHA_TOKEN" } })
+        }
+        .to_string()
+        .into_bytes();
+        reply.send(response);
+    };
+    (
+        format!("POST {V1}/accounts:signInWithPassword{KEY}"),
+        StubRoute::Handler(Arc::new(handler)),
+    )
+}
+
+fn recaptcha_config() -> (String, StubRoute) {
+    let handler = |_: HttpRequest, reply: StubReply| {
+        let mut response = StubResponse::default();
+        response.status = 200;
+        response.body = json!({
+            "recaptchaKey": "projects/1/keys/enterprise-key",
+            "recaptchaEnforcementState": [
+                { "provider": "EMAIL_PASSWORD_PROVIDER", "enforcementState": "ENFORCE" },
+            ],
+        })
+        .to_string()
+        .into_bytes();
+        reply.send(response);
+    };
+    (
+        format!(
+            "GET {V2}/recaptchaConfig{KEY}&clientType=CLIENT_TYPE_WEB&version=RECAPTCHA_ENTERPRISE"
+        ),
+        StubRoute::Handler(Arc::new(handler)),
+    )
+}
+
 fn routes(log: &Log) -> Vec<(String, StubRoute)> {
     vec![
+        enforced_password(log),
+        recaptcha_config(),
         answers(
             log,
             "accounts:createAuthUri",
@@ -369,4 +427,43 @@ fn without_the_page_host_a_popup_is_unavailable() {
     let run = run(refused, None);
     assert_eq!(run.outcome, json!("core/unavailable"));
     assert!(run.sent("accounts:signInWithIdp").is_empty());
+}
+
+#[test]
+fn an_enforced_password_sign_in_sends_a_recaptcha_enterprise_token() {
+    let run = run(
+        || {
+            Box::pin(async {
+                let auth = fresh_auth();
+                auth.initialize_recaptcha_config().await?;
+                auth.set_tenant_id(None);
+                sign_in_with_email_and_password(&auth, "a@demo-nsh.test", "password-1").await?;
+                sign_in_with_email_and_password(&auth, "a@demo-nsh.test", "password-1").await?;
+                Ok(json!("signed in"))
+            })
+        },
+        Some(Ok(json!({ "token": "proof" }))),
+    );
+    assert_eq!(run.outcome, json!("signed in"));
+    let sent = run.sent("accounts:signInWithPassword");
+    let proofs: Vec<_> = sent
+        .iter()
+        .map(|body| body["captchaResponse"].as_str())
+        .collect();
+    assert_eq!(proofs, [None, Some("proof"), Some("proof")]);
+    assert_eq!(sent[1]["clientType"], "CLIENT_TYPE_WEB");
+    assert_eq!(sent[1]["recaptchaVersion"], "RECAPTCHA_ENTERPRISE");
+    let asked = run
+        .host_calls
+        .iter()
+        .find(|(name, _)| name == "firebase.auth.recaptcha")
+        .unwrap();
+    assert_eq!(
+        asked.1,
+        json!({
+            "siteKey": "enterprise-key",
+            "action": "signInWithPassword",
+            "enterprise": true,
+        })
+    );
 }

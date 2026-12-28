@@ -8,6 +8,7 @@ import {
   getLiveGenerativeModel,
   getTemplateGenerativeModel,
   GoogleAIBackend,
+  InferenceMode,
   JSONSchema,
   type LiveModelParams,
   type ModelParams,
@@ -98,6 +99,28 @@ const broken = {
 };
 
 export const scenarios: Record<string, () => Promise<unknown>> = {
+  async "on-device"() {
+    const only = gemini({ mode: InferenceMode.ONLY_ON_DEVICE });
+    const preferred = gemini({ mode: InferenceMode.PREFER_ON_DEVICE, systemInstruction: "be brief" });
+    const without = [await codeOf(() => only.generateContent("hi")), (await preferred.generateContent("hi")).response.text()];
+    (globalThis as { LanguageModel?: unknown }).LanguageModel = {
+      availability: async () => "available",
+      create: async (options: { initialPrompts?: { content: string }[] }) => ({
+        prompt: async (text: string) => `${options.initialPrompts?.[0]?.content ?? ""}|${text}`,
+        destroy() {},
+      }),
+    };
+    const streamed = await only.generateContentStream("hi");
+    const chunks: string[] = [];
+    for await (const chunk of streamed.stream) chunks.push(chunk.text());
+    return [
+      without,
+      (await preferred.generateContent("hi")).response.text(),
+      chunks,
+      await codeOf(() => only.countTokens("hi")),
+      await codeOf(() => only.startChat()),
+    ];
+  },
   ...liveScenarios(app, aiOf),
 
   requests: async () => {

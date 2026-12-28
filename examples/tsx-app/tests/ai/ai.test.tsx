@@ -61,6 +61,18 @@ const header = ({ headers }: Sent, name: string): string | undefined =>
 const CITY = { id: "1", name: "weather", args: { city: "Oslo" } };
 
 describe("generate", () => {
+  test("the on-device mode asks the browser's model and says when there is none", async () => {
+    const { result, sent } = await run("on-device", [said("from the cloud")]);
+    expect(result).toEqual([
+      ["ai/unsupported", "from the cloud"],
+      "be brief|hi",
+      ["|hi"],
+      "ai/unsupported",
+      "ai/unsupported",
+    ]);
+    expect(sent.length).toBe(1);
+  });
+
   test("every request vector goes out as both languages write it", async () => {
     const { result, sent } = await run("requests", requestVectors.map(() => ({ body: { ...candidate({ text: "ok" }), totalTokens: 1 } })));
     expect(result).toEqual([]);

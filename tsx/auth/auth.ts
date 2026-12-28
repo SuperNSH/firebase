@@ -21,6 +21,7 @@ import {
   wireError,
   wireErrorMessage,
 } from "./error";
+import { actionOf, canSolve, configOf, withToken } from "./enterprise";
 import { attachCredential, attachResolver } from "./failure";
 import { MultiFactorResolver } from "./mfa";
 import { AuthSettings } from "./settings";
@@ -93,6 +94,7 @@ export class Auth implements UserActions {
   readonly currentUser = signal<User | null>(null);
   readonly settings = new AuthSettings();
   languageCode: string | null = null;
+  recaptchaKey: { tenant: string | null; key: string } | null = null;
   tenantId: string | null = null;
   customAuthDomain: string | null;
 
@@ -364,11 +366,29 @@ export class Auth implements UserActions {
   async post(operation: string, body: Reply, version = "v1"): Promise<Reply> {
     const tenant = typeof body.idToken === "string" ? tenantOf(body.idToken) : this.tenantId;
     const named = tenant !== null && !NAMED_BY_TOKEN.has(operation) ? { tenantId: tenant } : {};
-    return this.send(this.identityUrl(version, operation), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...named, ...body }),
-    });
+    const full: Reply = { ...named, ...body };
+    const url = this.identityUrl(version, operation);
+    const send = (sent: Reply) =>
+      this.send(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
+    const action = actionOf(operation, full);
+    if (action === null) return send(full);
+    const known = this.recaptchaKey?.tenant === this.tenantId ? this.recaptchaKey.key : null;
+    if (known !== null) return send(await withToken(full, known, action));
+    try {
+      return await send(full);
+    } catch (error) {
+      if (toFirebaseError(error).code !== AUTH_CODES.missingRecaptchaToken || !(await canSolve())) throw error;
+      const { siteKey } = await this.recaptchaConfig();
+      if (siteKey === null) throw error;
+      const proven = await withToken(full, siteKey, action);
+      this.recaptchaKey = { tenant: this.tenantId, key: siteKey };
+      return send(proven);
+    }
+  }
+
+  async recaptchaConfig() {
+    const query = { clientType: "CLIENT_TYPE_WEB", version: "RECAPTCHA_ENTERPRISE" };
+    return configOf(await this.get("recaptchaConfig", query, "v2"));
   }
 
   async get(operation: string, query: Record<string, string> = {}, version = "v1"): Promise<Reply> {
@@ -416,13 +436,13 @@ export class Auth implements UserActions {
     const pending = textOf(reply, "mfaPendingCredential");
     if (pending !== null) throw this.secondFactorNeeded(reply, pending, credential, mode, session);
     const wire = textOf(reply, "errorMessage");
-    if (wire !== null) throw this.carrying(wireError(400, wire), idpCredential(reply) ?? credential, { email });
+    if (wire !== null) throw this.carrying(wireError(400, wire), idpCredential(reply, credential) ?? credential, { email });
     if (reply.needConfirmation === true) {
       const error = authError(
         "accountExistsWithDifferentCredential",
         "an account with that email signs in another way; sign in that way and link this credential",
       );
-      throw this.carrying(error, idpCredential(reply) ?? credential, { email });
+      throw this.carrying(error, idpCredential(reply, credential) ?? credential, { email });
     }
     const proof = textOf(reply, "temporaryProof");
     if (proof !== null && phoneNumber !== undefined) {
@@ -490,7 +510,7 @@ export class Auth implements UserActions {
       providerId: textOf(reply, "providerId") ?? (textOf(reply, "phoneNumber") === null ? null : "phone"),
       operationType,
       additionalUserInfo: additionalInfo(reply, session.record.idToken),
-      credential: idpCredential(reply) ?? credential,
+      credential: idpCredential(reply, credential) ?? credential,
     };
   }
 
@@ -769,7 +789,7 @@ function signInProviderOf(idToken: string): string | null {
   return typeof firebase === "object" && firebase !== null ? textOf(firebase as Reply, "sign_in_provider") : null;
 }
 
-function idpCredential(reply: Reply): OAuthCredential | null {
+function idpCredential(reply: Reply, sent: AuthCredential | null): OAuthCredential | null {
   const providerId = textOf(reply, "providerId");
   const text = (name: string) => textOf(reply, name) ?? undefined;
   const idToken = text("oauthIdToken");
@@ -782,6 +802,7 @@ function idpCredential(reply: Reply): OAuthCredential | null {
     pendingToken,
     rawNonce: text("nonce"),
     secret: text("oauthTokenSecret"),
+    authorizationCode: sent instanceof OAuthCredential ? sent.authorizationCode : undefined,
   });
 }
 

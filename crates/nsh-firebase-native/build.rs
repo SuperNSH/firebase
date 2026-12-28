@@ -63,7 +63,7 @@ const PRODUCTS: &[Product] = &[
         feature: "AUTH_UI",
         cfg: "nshfb_auth_ui",
         archive: "NshFirebaseAuthUi",
-        on_macos: false,
+        on_macos: true,
         modules: &[],
         frameworks: &["AuthenticationServices", "GameKit"],
     },
@@ -136,7 +136,7 @@ const PRODUCTS: &[Product] = &[
         feature: "REMOTE_CONFIG",
         cfg: "nshfb_remote_config",
         archive: "NshFirebaseRemoteConfig",
-        on_macos: false,
+        on_macos: true,
         modules: &[
             "FirebaseABTesting",
             "FirebaseRemoteConfig",
@@ -191,6 +191,7 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=apple.version");
+    println!("cargo:rerun-if-changed=apple.lock.json");
     println!("cargo:rerun-if-env-changed=NSH_FIREBASE_APPLE_DIR");
     println!("cargo:rerun-if-env-changed=NSH_FIREBASE_REQUIRE_NATIVE");
     if variable("CARGO_CFG_TARGET_ARCH") != "wasm32" {
@@ -238,15 +239,44 @@ fn archives_dir() -> Option<PathBuf> {
     )
 }
 
+fn is_published(target: &str) -> bool {
+    let lock = Path::new(&variable("CARGO_MANIFEST_DIR")).join("apple.lock.json");
+    fs::read_to_string(lock)
+        .expect("read apple.lock.json")
+        .contains(&format!("\"{target}\":"))
+}
+
 fn missing(target: &str, platform: Platform) {
+    let published = is_published(target);
+    let fetch = if published {
+        format!("run nsh-firebase setup --target {target}")
+    } else {
+        format!(
+            "none are published, so run nsh-firebase setup --target {target} --build-apple in a checkout of nsh-firebase"
+        )
+    };
     let message = format!(
-        "no Firebase archives for {target}: run nsh-firebase setup --target {target}, or set NSH_FIREBASE_APPLE_DIR"
+        "no Firebase archives for {target}: {fetch}, or set NSH_FIREBASE_APPLE_DIR (NSH_FIREBASE_REQUIRE_NATIVE=0 builds without them, 1 refuses to)"
     );
-    if platform == Platform::Ios && variable("NSH_FIREBASE_REQUIRE_NATIVE") == "1" {
+    let required = match variable("NSH_FIREBASE_REQUIRE_NATIVE").as_str() {
+        "1" => true,
+        "0" => false,
+        _ => {
+            published
+                && variable("PROFILE") == "release"
+                && PRODUCTS.iter().any(|product| product.is_wanted(platform))
+        }
+    };
+    if required && may_ship(target) {
         println!("cargo::error={message}");
     } else {
         println!("cargo:warning={message}");
     }
+}
+
+// why: whatever the target, nsh first describes native modules with an unoptimised build for this machine that never ships.
+fn may_ship(target: &str) -> bool {
+    target != variable("HOST") || variable("OPT_LEVEL") != "0"
 }
 
 fn is_left_out(module: &str, platform: Platform) -> bool {

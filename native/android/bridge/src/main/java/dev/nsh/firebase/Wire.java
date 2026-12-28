@@ -98,6 +98,11 @@ public final class Wire {
     public static final String IN_APP_MESSAGING_STATUS = "firebase.inAppMessaging.status";
     public static final String IN_APP_MESSAGING_SET_CUSTOM_DISPLAY = "firebase.inAppMessaging.setCustomDisplay";
     public static final String IN_APP_MESSAGING_REPORT = "firebase.inAppMessaging.report";
+    public static final String APP_DISTRIBUTION_IS_TESTER_SIGNED_IN = "firebase.appDistribution.isTesterSignedIn";
+    public static final String APP_DISTRIBUTION_SIGN_IN_TESTER = "firebase.appDistribution.signInTester";
+    public static final String APP_DISTRIBUTION_SIGN_OUT_TESTER = "firebase.appDistribution.signOutTester";
+    public static final String APP_DISTRIBUTION_CHECK_FOR_UPDATE = "firebase.appDistribution.checkForUpdate";
+    public static final String APP_DISTRIBUTION_UPDATE_IF_NEW_RELEASE_AVAILABLE = "firebase.appDistribution.updateIfNewReleaseAvailable";
     public static final String PHONE_NUMBER_VERIFICATION_SUPPORT_INFO = "firebase.phoneNumberVerification.supportInfo";
     public static final String PHONE_NUMBER_VERIFICATION_VERIFIED_NUMBER = "firebase.phoneNumberVerification.verifiedNumber";
     public static final String PHONE_NUMBER_VERIFICATION_ENABLE_TEST_SESSION = "firebase.phoneNumberVerification.enableTestSession";
@@ -107,6 +112,7 @@ public final class Wire {
     public static final String AUTH_GOOGLE_SIGN_IN = "firebase.auth.googleSignIn";
     public static final String AUTH_PLAY_GAMES = "firebase.auth.playGames";
     public static final String AUTH_OPEN_SESSION = "firebase.auth.openSession";
+    public static final String AUTH_PROVIDER_SIGN_IN = "firebase.auth.providerSignIn";
     public static final String AUTH_SECURE_GET = "firebase.auth.secureGet";
     public static final String AUTH_SECURE_SET = "firebase.auth.secureSet";
     public static final String AUTH_SECURE_DELETE = "firebase.auth.secureDelete";
@@ -222,6 +228,11 @@ public final class Wire {
         IN_APP_MESSAGING_STATUS,
         IN_APP_MESSAGING_SET_CUSTOM_DISPLAY,
         IN_APP_MESSAGING_REPORT,
+        APP_DISTRIBUTION_IS_TESTER_SIGNED_IN,
+        APP_DISTRIBUTION_SIGN_IN_TESTER,
+        APP_DISTRIBUTION_SIGN_OUT_TESTER,
+        APP_DISTRIBUTION_CHECK_FOR_UPDATE,
+        APP_DISTRIBUTION_UPDATE_IF_NEW_RELEASE_AVAILABLE,
         PHONE_NUMBER_VERIFICATION_SUPPORT_INFO,
         PHONE_NUMBER_VERIFICATION_VERIFIED_NUMBER,
         PHONE_NUMBER_VERIFICATION_ENABLE_TEST_SESSION,
@@ -231,6 +242,7 @@ public final class Wire {
         AUTH_GOOGLE_SIGN_IN,
         AUTH_PLAY_GAMES,
         AUTH_OPEN_SESSION,
+        AUTH_PROVIDER_SIGN_IN,
         AUTH_SECURE_GET,
         AUTH_SECURE_SET,
         AUTH_SECURE_DELETE,
@@ -1110,6 +1122,18 @@ public final class Wire {
         }
     }
 
+    public static JSONObject appDistributionIsTesterSignedInReply(boolean signedIn) throws JSONException {
+        JSONObject json = new JSONObject();
+        json.put("signedIn", signedIn);
+        return json;
+    }
+
+    public static JSONObject appDistributionCheckForUpdateReply(JSONObject release) throws JSONException {
+        JSONObject json = new JSONObject();
+        json.put("release", release == null ? JSONObject.NULL : release);
+        return json;
+    }
+
     public static final class PhoneNumberVerificationSupportInfoArgs {
         public final Long simSlot;
 
@@ -1177,6 +1201,7 @@ public final class Wire {
     }
 
     public static final class AuthVerifyPhoneArgs {
+        public final String app;
         public final String phoneNumber;
         public final Long timeoutMs;
         public final String resendToken;
@@ -1184,6 +1209,7 @@ public final class Wire {
         public final String testSmsCode;
 
         public AuthVerifyPhoneArgs(JSONObject json) throws JSONException {
+            app = json.isNull("app") ? null : json.getString("app");
             phoneNumber = json.getString("phoneNumber");
             timeoutMs = json.isNull("timeoutMs") ? null : json.getLong("timeoutMs");
             resendToken = json.isNull("resendToken") ? null : json.getString("resendToken");
@@ -1247,11 +1273,46 @@ public final class Wire {
         return json;
     }
 
+    public static final class AuthProviderSignInArgs {
+        public final String providerId;
+        public final String apiKey;
+        public final String authDomain;
+        public final String appId;
+        public final String bundleId;
+        public final JSONArray scopes;
+        public final Object customParameters;
+        public final String tenantId;
+        public final String languageCode;
+        public final String emulator;
+
+        public AuthProviderSignInArgs(JSONObject json) throws JSONException {
+            providerId = json.getString("providerId");
+            apiKey = json.getString("apiKey");
+            authDomain = json.getString("authDomain");
+            appId = json.getString("appId");
+            bundleId = json.isNull("bundleId") ? null : json.getString("bundleId");
+            scopes = json.isNull("scopes") ? null : json.getJSONArray("scopes");
+            customParameters = json.isNull("customParameters") ? null : json.get("customParameters");
+            tenantId = json.isNull("tenantId") ? null : json.getString("tenantId");
+            languageCode = json.isNull("languageCode") ? null : json.getString("languageCode");
+            emulator = json.isNull("emulator") ? null : json.getString("emulator");
+        }
+    }
+
+    public static JSONObject authProviderSignInReply(String requestUri, String sessionId) throws JSONException {
+        JSONObject json = new JSONObject();
+        json.put("requestUri", requestUri);
+        json.put("sessionId", sessionId);
+        return json;
+    }
+
     public static final class AuthSecureGetArgs {
         public final String key;
+        public final String accessGroup;
 
         public AuthSecureGetArgs(JSONObject json) throws JSONException {
             key = json.getString("key");
+            accessGroup = json.isNull("accessGroup") ? null : json.getString("accessGroup");
         }
     }
 
@@ -1264,18 +1325,22 @@ public final class Wire {
     public static final class AuthSecureSetArgs {
         public final String key;
         public final String value;
+        public final String accessGroup;
 
         public AuthSecureSetArgs(JSONObject json) throws JSONException {
             key = json.getString("key");
             value = json.getString("value");
+            accessGroup = json.isNull("accessGroup") ? null : json.getString("accessGroup");
         }
     }
 
     public static final class AuthSecureDeleteArgs {
         public final String key;
+        public final String accessGroup;
 
         public AuthSecureDeleteArgs(JSONObject json) throws JSONException {
             key = json.getString("key");
+            accessGroup = json.isNull("accessGroup") ? null : json.getString("accessGroup");
         }
     }
 

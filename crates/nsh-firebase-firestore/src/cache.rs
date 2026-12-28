@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use nsh_firebase_core::{random_bytes, saved::newest_that_fit};
 use serde_json::{Value as JsonValue, json};
 
 use crate::{
@@ -11,6 +12,51 @@ use crate::{
 };
 
 pub(crate) const MAX_CACHED_DOCUMENTS: usize = 10_000;
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct BatchMeta {
+    pub(crate) key: String,
+    pub(crate) transaction: Option<String>,
+    pub(crate) sent: bool,
+    pub(crate) baseline: Option<JsonValue>,
+}
+
+impl BatchMeta {
+    pub(crate) fn new() -> Self {
+        let mut bytes = [0; 12];
+        random_bytes(&mut bytes);
+        Self {
+            key: bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+            ..Self::default()
+        }
+    }
+
+    fn to_json(&self) -> JsonValue {
+        json!({
+            "key": self.key,
+            "transaction": self.transaction,
+            "sent": self.sent,
+            "baseline": self.baseline,
+        })
+    }
+
+    fn from_json(json: &JsonValue) -> Self {
+        let Some(key) = json["key"].as_str() else {
+            return Self::new();
+        };
+        Self {
+            key: key.to_owned(),
+            transaction: json["transaction"].as_str().map(str::to_owned),
+            sent: json["sent"] == true,
+            baseline: json
+                .get("baseline")
+                .filter(|held| held.is_object())
+                .cloned(),
+        }
+    }
+}
+
+pub(crate) type Unsent = (Vec<JsonValue>, BatchMeta);
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct NamedQueryRecord {
@@ -111,8 +157,8 @@ pub(crate) struct LocalCache {
     next: u64,
     named_queries: BTreeMap<String, NamedQueryRecord>,
     bundles: BTreeMap<String, BundleRecord>,
-    pending: BTreeMap<u64, Vec<JsonValue>>,
-    saved: Vec<Vec<JsonValue>>,
+    pending: BTreeMap<u64, Unsent>,
+    saved: Vec<Unsent>,
 }
 
 impl LocalCache {
@@ -225,19 +271,59 @@ impl LocalCache {
     }
 
     pub(crate) fn add_pending(&mut self, id: u64, writes: Vec<JsonValue>) {
-        self.pending.insert(id, writes);
+        self.pending.insert(id, (writes, BatchMeta::new()));
+    }
+
+    pub(crate) fn set_meta(&mut self, id: u64, meta: BatchMeta) {
+        if let Some(batch) = self.pending.get_mut(&id) {
+            batch.1 = meta;
+        }
+    }
+
+    pub(crate) fn drop_pending(&mut self) {
+        self.pending.clear();
     }
 
     pub(crate) fn remove_pending(&mut self, id: u64) {
         self.pending.remove(&id);
     }
 
+    #[cfg(test)]
     pub(crate) fn pending_writes(&self) -> Vec<Vec<JsonValue>> {
-        self.pending.values().cloned().collect()
+        self.pending
+            .values()
+            .map(|(writes, _)| writes.clone())
+            .collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn take_saved_writes(&mut self) -> Vec<Vec<JsonValue>> {
+        self.take_unsent()
+            .into_iter()
+            .map(|(writes, _)| writes)
+            .collect()
+    }
+
+    pub(crate) fn take_unsent(&mut self) -> Vec<Unsent> {
         std::mem::take(&mut self.saved)
+    }
+
+    pub(crate) fn has_unsent(&self) -> bool {
+        !self.saved.is_empty()
+    }
+
+    pub(crate) fn keep_unsent(&mut self, unsent: Vec<Unsent>) {
+        self.saved = unsent;
+    }
+
+    pub(crate) fn merge(&mut self, held: LocalCache) {
+        for (path, (_, doc)) in held.documents {
+            self.remember(&path, doc);
+        }
+        self.named_queries.extend(held.named_queries);
+        self.bundles.extend(held.bundles);
+        self.pending.extend(held.pending);
+        self.saved.extend(held.saved);
     }
 
     pub(crate) fn save_named_query(&mut self, record: NamedQueryRecord) {
@@ -288,24 +374,50 @@ impl LocalCache {
             .values()
             .map(|bundle| json!({ "id": bundle.id, "createTime": bundle.create_time }))
             .collect();
-        let mut writes = self.saved.clone();
-        writes.extend(self.pending_writes());
         json!({
             "documents": documents,
             "namedQueries": named,
             "bundles": bundles,
-            "writes": writes,
+            "writes": [],
         })
     }
 
-    pub(crate) fn trimmed(&self, max_bytes: usize) -> String {
+    fn unsent_state(&self) -> (Vec<&Vec<JsonValue>>, Vec<JsonValue>) {
+        self.saved
+            .iter()
+            .chain(self.pending.values())
+            .map(|(writes, meta)| (writes, meta.to_json()))
+            .unzip()
+    }
+
+    pub(crate) fn writes_text(&self) -> Option<String> {
+        let (writes, batches) = self.unsent_state();
+        (!writes.is_empty()).then(|| json!({ "writes": writes, "batches": batches }).to_string())
+    }
+
+    pub(crate) fn documents_text(&self, max_bytes: usize) -> String {
         let mut documents = self.saved_documents();
-        let mut text = self.state(&documents).to_string();
-        while text.len() > max_bytes && !documents.is_empty() {
-            documents.remove(0);
-            text = self.state(&documents).to_string();
-        }
-        text
+        let lengths: Vec<usize> = documents
+            .iter()
+            .map(|document| document.to_string().len())
+            .collect();
+        let empty = self.state(&[]).to_string().len();
+        let first = newest_that_fit(&lengths, max_bytes.saturating_sub(empty));
+        documents.drain(..first);
+        self.state(&documents).to_string()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn trimmed(&self, max_bytes: usize) -> String {
+        let (writes, batches) = self.unsent_state();
+        let extra = json!({ "writes": writes, "batches": batches })
+            .to_string()
+            .len();
+        let text = self.documents_text(max_bytes.saturating_sub(extra));
+        let mut state: JsonValue = serde_json::from_str(&text).unwrap_or_default();
+        state["writes"] = json!(writes);
+        state["batches"] = json!(batches);
+        state.to_string()
     }
 
     pub(crate) fn restore(&mut self, saved: &JsonValue) {
@@ -328,15 +440,24 @@ impl LocalCache {
                 });
             }
         }
-        self.saved = list(&saved["writes"])
+        self.restore_writes(saved);
+    }
+
+    pub(crate) fn restore_writes(&mut self, saved: &JsonValue) {
+        let batches = list(&saved["batches"]);
+        let unsent = list(&saved["writes"])
             .iter()
-            .filter_map(|writes| {
+            .enumerate()
+            .filter_map(|(index, writes)| {
                 let writes = writes.as_array()?;
+                let meta = batches
+                    .get(index)
+                    .map_or_else(BatchMeta::new, BatchMeta::from_json);
                 writes
                     .iter()
                     .all(JsonValue::is_object)
-                    .then(|| writes.clone())
-            })
-            .collect();
+                    .then(|| (writes.clone(), meta))
+            });
+        self.saved = unsent.collect();
     }
 }

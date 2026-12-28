@@ -6,7 +6,7 @@ use std::{
 };
 
 use nsh_core::{prelude::try_os, storage::Storage, time::unix_ms};
-use nsh_firebase_core::{LogLevel, logging::log};
+use nsh_firebase_core::{LogLevel, logging::log, saved::cache_room};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
 
@@ -107,26 +107,37 @@ struct Store {
     entities: BTreeMap<String, Entity>,
 }
 
+fn written<T: Serialize>(value: &T) -> usize {
+    serde_json::to_string(value).map_or(0, |text| text.len())
+}
+
 impl Store {
-    fn evict_oldest(&mut self) -> bool {
-        let oldest = self
+    fn evict_oldest(&mut self, excess: usize) -> bool {
+        let mut oldest: Vec<(f64, usize, String)> = self
             .trees
             .iter()
-            .min_by(|(_, a), (_, b)| a.accessed_at.total_cmp(&b.accessed_at))
-            .map(|(query, _)| query.clone());
-        let Some(oldest) = oldest else {
-            return false;
-        };
-        self.trees.remove(&oldest);
+            .map(|(query, tree)| (tree.accessed_at, written(tree), query.clone()))
+            .collect();
+        oldest.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut freed = 0;
+        let mut gone = BTreeSet::new();
+        for (_, length, query) in oldest {
+            if freed >= excess {
+                break;
+            }
+            freed += length + query.len();
+            self.trees.remove(&query);
+            gone.insert(query);
+        }
         let mut used = BTreeSet::new();
         for tree in self.trees.values() {
             tree.root.collect_entities(&mut used);
         }
         self.entities.retain(|id, _| used.contains(id.as_str()));
         for entity in self.entities.values_mut() {
-            entity.queries.remove(&oldest);
+            entity.queries.retain(|query| !gone.contains(query));
         }
-        true
+        !gone.is_empty()
     }
 }
 
@@ -312,11 +323,22 @@ impl QueryCache {
     }
 
     fn save(&self, user: Option<&str>, store: &mut Store) {
+        let key = self.key(user);
+        let own = format!("nsh.firebase.data-connect.{}.", self.scope);
+        for known in Storage::get_all_keys() {
+            let another = known
+                .strip_prefix(&own)
+                .is_some_and(|rest| rest == "anonymous" || rest.starts_with("user."));
+            if another && known != key {
+                Storage::remove_item(&known);
+            }
+        }
+        let room = cache_room(&key, STORED_LIMIT);
         let mut text = serde_json::to_string(store).unwrap_or_default();
-        while text.len() > STORED_LIMIT && store.evict_oldest() {
+        while text.len() > room && store.evict_oldest(text.len() - room) {
             text = serde_json::to_string(store).unwrap_or_default();
         }
-        if Storage::set_item(self.key(user), text).is_err() {
+        if Storage::set_item(key, text).is_err() {
             log(
                 LogLevel::Warn,
                 "data-connect",

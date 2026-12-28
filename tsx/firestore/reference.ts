@@ -1,10 +1,11 @@
-import { FirebaseError } from "../core/error";
+import { FirebaseError, toFirebaseError } from "../core/error";
 import { AggregateField, AggregateQuery, type AggregateQuerySnapshot } from "./aggregate";
 import { encodeArgument } from "./codec";
 import { FieldPath } from "./field-path";
 import type { Firestore } from "./firestore";
 import { QueryCompositeFilterConstraint, QueryFieldFilterConstraint } from "./query";
 import type { QueryTarget } from "./matcher";
+import { offline } from "./queue";
 import { DocumentSnapshot, QuerySnapshot, SnapshotMetadata } from "./snapshot";
 import {
   assertNoConflict,
@@ -79,7 +80,16 @@ export class DocumentReference<AppModelType = DocumentData, DbModelType extends 
   }
 
   async get(): Promise<DocumentSnapshot<AppModelType, DbModelType>> {
-    return this.firestore.offline ? this.getFromCache() : this.getFromServer();
+    if (this.firestore.offline) return this.getFromCache();
+    try {
+      return await this.getFromServer();
+    } catch (thrown) {
+      const error = toFirebaseError(thrown);
+      if (!offline(error)) throw error;
+      return this.getFromCache().catch(() => {
+        throw error;
+      });
+    }
   }
 
   async getFromServer(): Promise<DocumentSnapshot<AppModelType, DbModelType>> {
@@ -197,7 +207,16 @@ export class Query<AppModelType = DocumentData, DbModelType extends DocumentData
   }
 
   async get(): Promise<QuerySnapshot<AppModelType, DbModelType>> {
-    return this.firestore.offline ? this.getFromCache() : this.getFromServer();
+    if (this.firestore.offline) return this.getFromCache();
+    try {
+      return await this.getFromServer();
+    } catch (thrown) {
+      const error = toFirebaseError(thrown);
+      if (!offline(error)) throw error;
+      const cached = await this.getFromCache();
+      if (cached.docs.length === 0) throw error;
+      return cached;
+    }
   }
 
   async getFromServer(): Promise<QuerySnapshot<AppModelType, DbModelType>> {

@@ -7,11 +7,14 @@ import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.Log;
 
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
 import com.google.firebase.FirebaseApp;
 import com.google.firebase.FirebaseOptions;
+
+import dev.nsh.firebase.inappmessaging.InAppMessagingHandlers;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -100,7 +103,20 @@ public final class NshFirebaseCore {
                 return;
             }
         }
+        installMessageDisplay(context);
         reply.resolve(Wire.coreConfigureReply(true));
+    }
+
+    static void installMessageDisplay(Context context) {
+        if (!NshFirebaseHandlers.isPresent("com.google.firebase.inappmessaging.FirebaseInAppMessaging")
+                || running(context, FirebaseApp.DEFAULT_APP_NAME) == null) {
+            return;
+        }
+        try {
+            InAppMessagingHandlers.install();
+        } catch (RuntimeException | LinkageError unavailable) {
+            Log.w("nsh-firebase", "the in-app message display was not installed", unavailable);
+        }
     }
 
     private static FirebaseApp running(Context context, String name) {

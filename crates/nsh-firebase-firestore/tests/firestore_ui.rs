@@ -1,18 +1,21 @@
 use std::{
+    future::{Future, poll_fn},
+    pin::pin,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU32, Ordering},
     },
+    task::Poll,
     time::{Duration, SystemTime},
 };
 
-use nsh_core::{JsonValue, platform::HttpBody, prelude::*};
+use nsh_core::{JsonValue, platform::HttpBody, prelude::*, storage::Storage};
 use nsh_engine::{Clock, EngineConfig, Network, Root};
-use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
+use nsh_firebase_core::{FirebaseApp, FirebaseError, FirebaseOptions, initialize_app};
 use nsh_firebase_firestore::{
     AggregateField, Direction, DocSnapshot, FieldPath, FieldValue, Firestore, FirestoreQuery,
-    FirestoreSettings, OrderBy, SerdeConverter, Transaction, TransactionOptions, Value,
-    WhereFilter, WhereOp, fields, get_firestore, initialize_firestore,
+    FirestoreSettings, OrderBy, SerdeConverter, SnapshotListenOptions, Transaction,
+    TransactionOptions, Value, WhereFilter, WhereOp, fields, get_firestore, initialize_firestore,
 };
 use nsh_testing::{Headless, StubNetwork, StubResponse, StubRoute};
 use serde::{Deserialize, Serialize};
@@ -21,7 +24,7 @@ use serde_json::json;
 const DATABASE: &str = "projects/demo-nsh/databases/(default)";
 const UPDATED: &str = "2026-01-02T03:04:05.000006Z";
 
-const CASES: [&str; 34] = [
+const CASES: [&str; 42] = [
     "set",
     "merge",
     "merge-empty",
@@ -56,7 +59,66 @@ const CASES: [&str; 34] = [
     "transaction-order",
     "terminated",
     "auth-provider",
+    "offline-write",
+    "two-writes",
+    "lost-increment",
+    "per-user",
+    "old-storage",
+    "listen-offline",
+    "restart-unreachable",
+    "restart-disabled",
 ];
+
+const TOKEN_A: &str = "x.eyJzdWIiOiJ1LWEifQ.y";
+const TOKEN_B: &str = "x.eyJzdWIiOiJ1LWIifQ.y";
+
+fn legacy_key() -> String {
+    format!("nsh.firebase.firestore.fs-ui.http://127.0.0.1:18080.{DATABASE}")
+}
+
+fn seed_legacy() {
+    let saved = json!({
+        "documents": [{
+            "path": "ui-old/a",
+            "fields": { "n": { "integerValue": "7" } },
+            "createTime": UPDATED,
+            "updateTime": UPDATED,
+        }],
+        "namedQueries": [],
+        "bundles": [],
+        "writes": [[{ "update": { "name": name_of("ui-old/b"), "fields": {} } }]],
+    });
+    Storage::set_item(legacy_key(), saved.to_string()).unwrap();
+}
+
+async fn both<T>(first: impl Future<Output = T>, second: impl Future<Output = T>) -> (T, T) {
+    let (mut first, mut second) = (pin!(first), pin!(second));
+    let (mut one, mut two) = (None, None);
+    poll_fn(|cx| {
+        if one.is_none()
+            && let Poll::Ready(value) = first.as_mut().poll(cx)
+        {
+            one = Some(value);
+        }
+        if two.is_none()
+            && let Poll::Ready(value) = second.as_mut().poll(cx)
+        {
+            two = Some(value);
+        }
+        if one.is_some() && two.is_some() {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    (one.unwrap(), two.unwrap())
+}
+
+fn sign_in(app: &Arc<FirebaseApp>, token: &'static str) {
+    app.set_auth_token_provider(move |_| Box::pin(async move { Ok(Some(token.to_owned())) }));
+    app.notify_auth_token_changed(Some(token));
+}
 
 #[derive(Debug, Serialize, Deserialize, PartialEq)]
 struct City {
@@ -342,6 +404,94 @@ async fn run(name: &str) -> Result<String, FirebaseError> {
             let reopened = get_firestore(&app, Some("closing")) != closing;
             let code = closing.doc("a/b")?.get().await.unwrap_err().code;
             Ok(format!("{reopened} {code}"))
+        }
+        "offline-write" => fs
+            .set_doc("ui-todos/one", &json!({ "n": 1 }), false)
+            .await
+            .map(ok),
+        "two-writes" => {
+            let one = json!({ "n": 1 });
+            let two = json!({ "n": 2 });
+            let (first, second) = both(
+                fs.set_doc("ui-todos/one", &one, false),
+                fs.set_doc("ui-todos/one", &two, false),
+            )
+            .await;
+            first?;
+            second.map(ok)
+        }
+        "lost-increment" => fs
+            .doc("ui-n/a")?
+            .update(&fields! { "n" => FieldValue::increment(1) })
+            .await
+            .map(ok),
+        "per-user" => {
+            sign_in(&app, TOKEN_A);
+            let first = fs.doc("ui-users/for-a")?;
+            spawn(async move {
+                let _ = first.set(&fields! { "n" => 1 }).await;
+            });
+            timer(Duration::from_millis(100)).await;
+            sign_in(&app, TOKEN_B);
+            fs.doc("ui-users/for-b")?.set(&fields! { "n" => 2 }).await?;
+            timer(Duration::from_millis(100)).await;
+            sign_in(&app, TOKEN_A);
+            timer(Duration::from_millis(10)).await;
+            fs.wait_for_pending_writes().await.map(ok)
+        }
+        "old-storage" => {
+            seed_legacy();
+            let snapshot = fs.doc("ui-old/a")?.get().await?;
+            fs.wait_for_pending_writes().await?;
+            Ok(format!(
+                "{} {} {}",
+                snapshot.metadata().from_cache,
+                snapshot.get("n")?.is_some(),
+                Storage::get_item(&legacy_key()).is_none(),
+            ))
+        }
+        "listen-offline" => {
+            seed_legacy();
+            let (heard, seen) = tokio::sync::oneshot::channel();
+            let heard = Mutex::new(Some(heard));
+            let listener = fs.doc("ui-old/a")?.on_snapshot(
+                SnapshotListenOptions::default(),
+                move |snapshot| {
+                    if let Ok(snapshot) = snapshot
+                        && snapshot.exists()
+                        && let Some(heard) = heard.lock().unwrap().take()
+                    {
+                        let _ = heard.send(snapshot.metadata().from_cache);
+                    }
+                },
+            )?;
+            let from_cache = seen.await.unwrap();
+            drop(listener);
+            Ok(from_cache.to_string())
+        }
+        "restart-unreachable" | "restart-disabled" => {
+            let app = initialize_app(FirebaseOptions::demo(), name)?;
+            let first = Firestore::new(&app);
+            if name == "restart-disabled" {
+                first.disable_network()?;
+            }
+            let kept = first.doc("ui-todos/kept")?;
+            spawn(async move {
+                let _ = kept.set(&fields! { "n" => 1 }).await;
+            });
+            timer(Duration::from_millis(100)).await;
+            let key = format!(
+                "nsh.firebase.firestore-writes.{name}.{}.{DATABASE}.user.",
+                first.rest_base()
+            );
+            let saved = Storage::get_item(&key).is_some_and(|text| text.contains("ui-todos/kept"));
+            first.terminate();
+            let second = Firestore::new(&app);
+            second
+                .doc("ui-todos/new")?
+                .set(&fields! { "n" => 2 })
+                .await?;
+            Ok(saved.to_string())
         }
         name => panic!("no case {name}"),
     }
@@ -725,7 +875,11 @@ fn a_named_database_a_production_project_and_settings_choose_the_url() {
 
 #[test]
 fn an_update_takes_field_paths_and_a_batch_is_one_commit() {
-    let mut run = Run::with(vec![answers(commit_url(), json!({}))]);
+    let mut run = Run::with(vec![
+        answers(commit_url(), json!({})),
+        answers(begin_url(), json!({ "transaction": "dDE=" })),
+        answers(lookup_url(), json!([])),
+    ]);
     run.says("update", "ok");
     run.says("batch", "ok");
     let sent = run.sent(":commit");
@@ -861,4 +1015,169 @@ fn the_timeout_ends_a_transaction_that_hangs() {
 fn a_transaction_that_timed_out_does_not_run_again() {
     let mut run = Run::with(Vec::new());
     run.says("transaction-late", "firestore/deadline-exceeded 1");
+}
+
+fn begin_url() -> String {
+    format!("POST {}:beginTransaction", root())
+}
+
+fn unreachable_reply() -> StubResponse {
+    let mut response = StubResponse::default();
+    response.error = Some("the connection was reset".to_owned());
+    response
+}
+
+fn closed() -> StubResponse {
+    refused(400, "INVALID_ARGUMENT", "Transaction is invalid or closed.")
+}
+
+fn in_turn(replies: Vec<StubResponse>) -> StubRoute {
+    let turn = AtomicU32::new(0);
+    StubRoute::Handler(Arc::new(move |_, answer| {
+        let at = turn.fetch_add(1, Ordering::SeqCst) as usize;
+        answer.send(replies[at.min(replies.len() - 1)].clone());
+    }))
+}
+
+fn counted(update_time: &str) -> StubResponse {
+    let body = json!([{ "found": { "name": name_of("ui-n/a"), "updateTime": update_time } }]);
+    reply(200, body.to_string())
+}
+
+fn written_n(commit: &JsonValue) -> &str {
+    commit["writes"][0]["update"]["fields"]["n"]["integerValue"]
+        .as_str()
+        .unwrap()
+}
+
+#[test]
+fn an_offline_write_is_kept_and_sent_when_the_network_returns() {
+    let commits = in_turn(vec![
+        unreachable_reply(),
+        refused(503, "UNAVAILABLE", "later"),
+        reply(200, "{}"),
+    ]);
+    let mut run = Run::with(vec![(commit_url(), commits)]);
+    run.says("offline-write", "ok");
+    assert_eq!(run.sent(":commit").len(), 3);
+}
+
+#[test]
+fn a_first_write_with_nobody_signed_in_is_saved_while_the_server_is_unreachable() {
+    let commits = in_turn(vec![unreachable_reply(), reply(200, "{}")]);
+    let mut run = Run::with(vec![(commit_url(), commits)]);
+    run.says("restart-unreachable", "true");
+    let sent = run.sent(":commit");
+    let order: Vec<&str> = sent.iter().map(written_n).collect();
+    assert_eq!(order, ["1", "1", "2"]);
+}
+
+#[test]
+fn a_first_write_with_the_network_disabled_is_saved_and_sent_after_a_restart() {
+    let mut run = Run::with(vec![(commit_url(), in_turn(vec![reply(200, "{}")]))]);
+    run.says("restart-disabled", "true");
+    let sent = run.sent(":commit");
+    let order: Vec<&str> = sent.iter().map(written_n).collect();
+    assert_eq!(order, ["1", "2"]);
+}
+
+#[test]
+fn writes_reach_the_server_in_the_order_they_were_made() {
+    let commits = in_turn(vec![unreachable_reply(), reply(200, "{}")]);
+    let mut run = Run::with(vec![(commit_url(), commits)]);
+    run.says("two-writes", "ok");
+    let sent = run.sent(":commit");
+    let order: Vec<&str> = sent.iter().map(written_n).collect();
+    assert_eq!(order, ["1", "1", "2"]);
+}
+
+#[test]
+fn an_increment_whose_reply_was_lost_is_not_applied_twice() {
+    let mut run = Run::with(vec![
+        (commit_url(), in_turn(vec![unreachable_reply(), closed()])),
+        answers(begin_url(), json!({ "transaction": "dDE=" })),
+        (
+            lookup_url(),
+            in_turn(vec![
+                counted(UPDATED),
+                counted("2026-01-02T03:04:06.000000Z"),
+            ]),
+        ),
+    ]);
+    run.says("lost-increment", "ok");
+    let sent = run.sent(":commit");
+    assert_eq!(sent.len(), 2);
+    assert!(sent.iter().all(|commit| commit["transaction"] == "dDE="));
+}
+
+#[test]
+fn an_increment_that_never_reached_the_server_is_sent_again() {
+    let commits = in_turn(vec![unreachable_reply(), closed(), reply(200, "{}")]);
+    let mut run = Run::with(vec![
+        (commit_url(), commits),
+        answers(begin_url(), json!({ "transaction": "dDE=" })),
+        (lookup_url(), in_turn(vec![counted(UPDATED)])),
+    ]);
+    run.says("lost-increment", "ok");
+    assert_eq!(run.sent(":commit").len(), 3);
+    assert_eq!(run.sent(":beginTransaction").len(), 2);
+}
+
+#[test]
+fn a_saved_write_is_only_sent_for_the_user_who_made_it() {
+    let other_done = Arc::new(AtomicU32::new(0));
+    let done = Arc::clone(&other_done);
+    let commits = StubRoute::Handler(Arc::new(move |request, answer| {
+        let HttpBody::Bytes(bytes) = &request.body else {
+            panic!("a commit has a body");
+        };
+        let for_b = String::from_utf8_lossy(bytes).contains("ui-users/for-b");
+        if for_b {
+            done.store(1, Ordering::SeqCst);
+        }
+        answer.send(if for_b || done.load(Ordering::SeqCst) == 1 {
+            reply(200, "{}")
+        } else {
+            unreachable_reply()
+        });
+    }));
+    let mut run = Run::with(vec![(commit_url(), commits)]);
+    run.says("per-user", "ok");
+    for request in run.network.requests() {
+        let HttpBody::Bytes(bytes) = &request.body else {
+            continue;
+        };
+        let body = String::from_utf8_lossy(bytes);
+        let token = if body.contains("for-a") {
+            TOKEN_A
+        } else {
+            TOKEN_B
+        };
+        assert!(
+            request
+                .headers
+                .iter()
+                .any(|(name, value)| name == "Authorization" && *value == format!("Bearer {token}")),
+            "{body}"
+        );
+    }
+}
+
+#[test]
+fn data_saved_by_the_previous_version_is_read_and_its_writes_sent() {
+    let mut run = Run::with(vec![
+        (lookup_url(), unreachable_reply().into()),
+        answers(commit_url(), json!({})),
+    ]);
+    run.says("old-storage", "true true true");
+    assert_eq!(
+        run.sent(":commit")[0]["writes"][0]["update"]["name"],
+        name_of("ui-old/b")
+    );
+}
+
+#[test]
+fn a_listener_that_cannot_reach_the_server_gets_the_saved_document() {
+    let mut run = Run::with(vec![answers(commit_url(), json!({}))]);
+    run.says("listen-offline", "true");
 }

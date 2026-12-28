@@ -14,6 +14,10 @@ public final class InAppMessagingHandlers {
         return true;
     }
 
+    public static void install() {
+        InAppMessagingCalls.install();
+    }
+
     public static void handle(Context context, String name, JSONObject args, NshFirebaseReply reply)
             throws JSONException {
         InAppMessagingCalls.handle(name, args, reply);

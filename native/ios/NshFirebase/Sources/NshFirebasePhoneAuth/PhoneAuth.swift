@@ -35,18 +35,25 @@ public func nshfbPhoneAuthNotification(_ payload: UnsafePointer<CChar>) {
     enum PhoneAuthCalls {
         private static var apnsToken: Data?
         private static var forwardsLinks = false
+        private static var namedAuths: [String: Auth] = [:]
+
+        private static var auths: [Auth] {
+            (FirebaseApp.app() == nil ? [] : [Auth.auth()]) + Array(namedAuths.values)
+        }
 
         static var handlers: Handlers {
             var handlers = Handlers()
             handlers.on(.authVerifyPhone) { (args: AuthVerifyPhoneArgs, answer: Answer<AuthVerifyPhoneReply>) in
-                let app = try Bridge.app(nil)
+                let app = try Bridge.app(args.app)
                 // why: verifyPhoneNumber calls fatalError when Info.plist claims none of its callback schemes.
                 guard claimsCallbackScheme(app.options) else {
                     throw BridgeError(
                         "auth/missing-url-scheme", "the app claims no app-<app id> URL scheme for phone sign-in")
                 }
+                let auth = Auth.auth(app: app)
+                if app.name != FirebaseApp.app()?.name { namedAuths[app.name] = auth }
                 attach()
-                let provider = PhoneAuthProvider.provider(auth: Auth.auth(app: app))
+                let provider = PhoneAuthProvider.provider(auth: auth)
                 provider.verifyPhoneNumber(args.phoneNumber, uiDelegate: nil) { verificationID, error in
                     if let error {
                         answer.fail(failure(error))
@@ -80,22 +87,20 @@ public func nshfbPhoneAuthNotification(_ payload: UnsafePointer<CChar>) {
 
         @MainActor
         static func attach() {
-            guard FirebaseApp.app() != nil else { return }
-            if let apnsToken { Auth.auth().setAPNSToken(apnsToken, type: .unknown) }
+            guard !auths.isEmpty else { return }
+            if let apnsToken { auths.forEach { $0.setAPNSToken(apnsToken, type: .unknown) } }
             forwardLinks()
         }
 
         @MainActor
         static func setApnsToken(_ token: Data) {
             apnsToken = token
-            guard FirebaseApp.app() != nil else { return }
-            Auth.auth().setAPNSToken(token, type: .unknown)
+            auths.forEach { $0.setAPNSToken(token, type: .unknown) }
         }
 
         @MainActor
         static func notification(_ userInfo: [AnyHashable: Any]) {
-            guard FirebaseApp.app() != nil else { return }
-            _ = Auth.auth().canHandleNotification(userInfo)
+            _ = auths.contains { $0.canHandleNotification(userInfo) }
         }
 
         @MainActor
@@ -111,8 +116,8 @@ public func nshfbPhoneAuthNotification(_ payload: UnsafePointer<CChar>) {
             // why: NSH's scene delegate is the only place iOS hands links to, and it offers no observer.
             let forwarding: @convention(block) (AnyObject, UIScene, NSSet) -> Void = { owner, scene, contexts in
                 let rest = contexts.allObjects.filter { context in
-                    guard let url = (context as? UIOpenURLContext)?.url, FirebaseApp.app() != nil else { return true }
-                    return !Auth.auth().canHandle(url)
+                    guard let url = (context as? UIOpenURLContext)?.url else { return true }
+                    return !auths.contains { $0.canHandle(url) }
                 }
                 if !rest.isEmpty { original(owner, selector, scene, NSSet(array: rest)) }
             }

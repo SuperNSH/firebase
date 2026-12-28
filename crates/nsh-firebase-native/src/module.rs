@@ -72,6 +72,22 @@ impl FirebaseNative {
         let real = files::writable(&sys, &path)?;
         files::run(path, move || files::write_chunk(&real, offset, &bytes)).await
     }
+
+    pub async fn rename_file(from: String, to: String, sys: System) -> Result<(), JsError> {
+        let source = files::writable(&sys, &from)?;
+        let target = files::writable(&sys, &to)?;
+        files::run(to, move || std::fs::rename(source, target)).await
+    }
+
+    pub async fn remove_file(path: String, sys: System) -> Result<(), JsError> {
+        let real = files::writable(&sys, &path)?;
+        files::run(path, move || std::fs::remove_file(real)).await
+    }
+
+    pub async fn remove_copy(path: String) -> Result<(), JsError> {
+        let real = files::copy_to_remove(&path)?;
+        files::run(path, move || std::fs::remove_file(real)).await
+    }
 }
 
 fn js_error(error: NativeError) -> JsError {

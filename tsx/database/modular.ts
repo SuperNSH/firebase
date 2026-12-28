@@ -1,6 +1,8 @@
+import { platform } from "nsh";
 import { CODES, FirebaseError, onLog, setLogLevel } from "../core";
 import { Database, DatabaseReference } from "./database";
 import type { Done, EngineListener, EventType, SyncEngine } from "./engine";
+import { forceTransport } from "./long-poll";
 import { joinPath, type Path } from "./node";
 import { pushId } from "./push";
 import { type Json, type QueryParams, queryId, validateQuery } from "./query";
@@ -54,7 +56,7 @@ export interface EmulatorMockTokenOptions {
 type Bound = number | string | boolean | null;
 
 const MIN_CACHE_BYTES = 1_048_576;
-const MAX_CACHE_BYTES = 104_857_600;
+const MAX_CACHE_BYTES = 2 * 1024 * 1024;
 
 function operation(
   ref: DatabaseReference,
@@ -406,7 +408,7 @@ export async function setPersistenceEnabled(db: Database, enabled: boolean): Pro
 
 export async function setPersistenceCacheSizeBytes(db: Database, bytes: number): Promise<void> {
   if (!(bytes >= MIN_CACHE_BYTES && bytes <= MAX_CACHE_BYTES)) {
-    throw invalidArgument("the cache size is from 1 MB to 100 MB");
+    throw invalidArgument("the cache size is from 1 MB to 2 MB: NSH Storage holds 5 MiB for the whole app");
   }
   db.link.limitSaved(bytes);
 }
@@ -425,10 +427,16 @@ export function enableLogging(enabledOrLogger: boolean | ((message: string) => u
   setLogLevel(enabledOrLogger ? "debug" : "warn");
 }
 
-export function forceWebSockets(): void {}
+export function forceWebSockets(): void {
+  forceTransport(false);
+}
 
 export function forceLongPolling(): void {
-  throw new FirebaseError(CODES.unavailable, "the database uses WebSockets only");
+  if (platform.os === "web") {
+    // why: the official SDK long polls in browsers with script tags, not fetch.
+    throw new FirebaseError(CODES.unavailable, "long polling needs a native app");
+  }
+  forceTransport(true);
 }
 
 function mockToken(user: EmulatorMockTokenOptions, projectId: string): string {

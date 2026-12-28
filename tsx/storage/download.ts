@@ -1,5 +1,6 @@
 import { FirebaseError } from "../core/error";
-import { MAX_WRITE_BYTES, writeLocalFile } from "./files";
+import { nativeFiles, type NativeFiles } from "../core/native";
+import { discardLocalFile, MAX_WRITE_BYTES, moveLocalFile, writeLocalFile, writeLocalRange } from "./files";
 import type { StorageRef } from "./storage";
 import { StorageTask } from "./task";
 import { CANCELED, CHUNK_SIZE, INVALID_ARGUMENT, MAX_CHUNK_SIZE, UNKNOWN, type ObjectMetadata } from "./wire";
@@ -53,6 +54,11 @@ export class DownloadTask extends StorageTask {
   private readonly path: string;
   private readonly reader: RangeReader;
   private readonly parts: Uint8Array[] = [];
+  private written = 0;
+  private files: NativeFiles | null = null;
+  private partial = false;
+  private moved = false;
+  private work: Promise<unknown> = Promise.resolve();
 
   constructor(ref: StorageRef, path: string) {
     super(ref, 0);
@@ -61,31 +67,79 @@ export class DownloadTask extends StorageTask {
     this.start();
   }
 
-  protected async transfer(signal: AbortSignal): Promise<ObjectMetadata> {
+  protected transfer(signal: AbortSignal): Promise<ObjectMetadata> {
+    const download = this.work.then(() => this.download(signal));
+    this.work = download.catch(() => {});
+    return download;
+  }
+
+  protected canceled(): void {
+    this.work = this.work.then(() => this.discard());
+  }
+
+  private async download(signal: AbortSignal): Promise<ObjectMetadata> {
+    try {
+      return await this.write(signal);
+    } catch (thrown) {
+      if (!signal.aborted) await this.discard();
+      throw thrown;
+    }
+  }
+
+  private get part(): string {
+    return `${this.path}.part`;
+  }
+
+  private async discard(): Promise<void> {
+    if (!this.partial) return;
+    this.partial = false;
+    await discardLocalFile(this.files, this.part);
+  }
+
+  private async write(signal: AbortSignal): Promise<ObjectMetadata> {
     this.ref.assertObject();
     const metadata = await this.reader.open(signal);
-    if (signal.aborted) return metadata;
+    if (signal.aborted || this.moved) return metadata;
     const size = metadata.size ?? 0;
     this.metadata = metadata;
-    if (size > MAX_WRITE_BYTES) {
+    const files = nativeFiles();
+    this.files = files;
+    if (!files && size > MAX_WRITE_BYTES) {
       throw new FirebaseError(
         INVALID_ARGUMENT,
-        `an object over ${MAX_WRITE_BYTES} bytes cannot be written to a file from TypeScript`,
+        `an object over ${MAX_WRITE_BYTES} bytes needs the native module to be written to a file`,
       );
     }
     this.report(this.received(), size);
     while (!signal.aborted) {
-      const part = await this.reader.next(signal);
-      if (part === null) break;
-      this.parts.push(part);
+      const bytes = await this.reader.next(signal);
+      if (bytes === null) break;
+      if (files) {
+        this.partial = true;
+        await writeLocalRange(files, this.part, this.written, bytes);
+        this.written += bytes.length;
+      } else {
+        this.parts.push(bytes);
+      }
       if (!signal.aborted) this.report(this.received(), size);
     }
-    if (!signal.aborted) await writeLocalFile(this.path, joined(this.parts));
+    if (signal.aborted) return metadata;
+    if (!files) {
+      this.partial = true;
+      await writeLocalFile(this.part, joined(this.parts));
+    } else if (this.written === 0) {
+      this.partial = true;
+      await writeLocalRange(files, this.part, 0, new Uint8Array(0));
+    }
+    if (signal.aborted) return metadata;
+    await moveLocalFile(files, this.part, this.path);
+    this.partial = false;
+    this.moved = true;
     return metadata;
   }
 
   private received(): number {
-    return this.parts.reduce((total, part) => total + part.length, 0);
+    return this.parts.reduce((total, part) => total + part.length, this.written);
   }
 }
 

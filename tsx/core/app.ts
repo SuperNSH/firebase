@@ -107,6 +107,10 @@ export class FirebaseApp {
     this.tokens.authTokenChanged(token);
   }
 
+  announcedAuthToken(): string | null | undefined {
+    return this.tokens.announcedToken();
+  }
+
   async requestHeaders(options: RequestHeaderOptions = {}): Promise<Record<string, string>> {
     this.assertActive();
     const headers: Record<string, string> = restrictedKeyHeaders(await settledCapabilities());

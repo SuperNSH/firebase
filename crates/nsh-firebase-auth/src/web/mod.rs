@@ -2,9 +2,7 @@ use std::fmt;
 
 use nsh_core::prelude::app_url;
 use nsh_firebase_core::{
-    FirebaseError,
-    app::DEFAULT_APP,
-    call, default_host, get_app,
+    FirebaseError, call, default_host,
     wire_gen::{
         AuthOpenSession, AuthOpenSessionArgs, AuthRecaptcha, AuthRecaptchaArgs, AuthRecaptchaReply,
     },
@@ -12,7 +10,7 @@ use nsh_firebase_core::{
 use serde_json::{Value as JsonValue, json};
 
 use crate::{
-    auth::{Auth, get_auth},
+    auth::Auth,
     credentials::AuthCredential,
     error::{INVALID_RESPONSE, MISSING_CONTINUE_URI},
     providers::FederatedAuthProvider,
@@ -109,10 +107,10 @@ pub async fn popup_response(
 }
 
 pub(crate) async fn provider_credential(
+    auth: &Auth,
     provider: &FederatedAuthProvider,
 ) -> Result<AuthCredential, FirebaseError> {
-    let app = get_app(DEFAULT_APP)?;
-    let response = popup_response(&get_auth(&app), provider).await?;
+    let response = popup_response(auth, provider).await?;
     Ok(AuthCredential::Idp(response))
 }
 

@@ -19,6 +19,10 @@ class HostError extends Error {
 
 const fail = (code, message, nativeCode) => new HostError(code, message, nativeCode);
 
+const missing = (message) => () => {
+  throw fail("core/unavailable", message);
+};
+
 function sdkCode(error) {
   const code = error && typeof error.code === "string" ? error.code : undefined;
   return code && /^[a-z-]+\/[a-z-]+$/.test(code) ? code : undefined;
@@ -168,8 +172,6 @@ export function firebaseHost(player, options = {}) {
 
   const messagingOptions = options.messaging ?? {};
   const notifications = new Map();
-  let autoInit = true;
-  let deliveryMetrics = false;
 
   const messaging = once(async () => {
     if (!canPush()) throw fail("core/unavailable", "this browser has no push messaging");
@@ -354,6 +356,23 @@ export function firebaseHost(player, options = {}) {
     ],
     ["firebase.analytics.logEvent", ({ name, params }) => withAnalytics(name, (m, a) => m.logEvent(a, name, params ?? undefined))],
     ["firebase.analytics.setUserId", ({ userId }) => withAnalytics("setUserId", (m, a) => m.setUserId(a, userId))],
+    ["firebase.analytics.appInstanceId", missing("the Firebase JS SDK gives no app instance id")],
+    ["firebase.analytics.sessionId", missing("the Firebase JS SDK gives no session id")],
+    ["firebase.analytics.resetData", missing("the Firebase JS SDK cannot reset analytics data")],
+    ["firebase.analytics.setSessionTimeout", missing("the Firebase JS SDK has no session timeout setting")],
+    ["firebase.analytics.logTransaction", missing("StoreKit transactions are logged on iOS only")],
+    ["firebase.analytics.initiateOnDeviceConversion", missing("on-device conversion is measured on iOS only")],
+    [
+      "firebase.analytics.getGoogleAnalyticsClientId",
+      async () => {
+        const { module, instance } = await analytics();
+        try {
+          return { clientId: await module.getGoogleAnalyticsClientId(instance) };
+        } catch (error) {
+          throw wrapped(error, "analytics/invalid-argument", "getGoogleAnalyticsClientId");
+        }
+      },
+    ],
     [
       "firebase.analytics.setUserProperty",
       ({ name, value }) => withAnalytics("setUserProperty", (m, a) => m.setUserProperties(a, { [name]: value })),
@@ -467,7 +486,10 @@ export function firebaseHost(player, options = {}) {
     ["firebase.messaging.unregister", async () => (await (await registered())?.unregister(), {})],
     ["firebase.messaging.isRegisteredForRemoteMessages", async () => ({ registered: (await registered()) !== null })],
     ["firebase.messaging.initialMessage", () => ({ message: null })],
-    ["firebase.messaging.setForegroundPresentation", () => ({})],
+    [
+      "firebase.messaging.setForegroundPresentation",
+      missing("the browser shows no notification for a message while the page is in front"),
+    ],
     [
       "firebase.messaging.subscribe",
       () => {
@@ -480,22 +502,13 @@ export function firebaseHost(player, options = {}) {
         throw fail("core/unavailable", "topics on the web are unsubscribed by your server with the token");
       },
     ],
-    ["firebase.messaging.isAutoInitEnabled", () => ({ enabled: autoInit })],
-    [
-      "firebase.messaging.setAutoInitEnabled",
-      ({ enabled }) => {
-        autoInit = enabled;
-        return {};
-      },
-    ],
+    ["firebase.messaging.isAutoInitEnabled", () => ({ enabled: true })],
+    ["firebase.messaging.setAutoInitEnabled", missing("the Firebase JS SDK has no auto-init setting")],
     [
       "firebase.messaging.setDeliveryMetricsExport",
-      ({ enabled }) => {
-        deliveryMetrics = enabled;
-        return {};
-      },
+      missing("on the web, delivery metrics are exported from the messaging service worker"),
     ],
-    ["firebase.messaging.isDeliveryMetricsExport", () => ({ enabled: deliveryMetrics })],
+    ["firebase.messaging.isDeliveryMetricsExport", () => ({ enabled: false })],
     [
       "firebase.messaging.show",
       ({ id, title, body, silent }) => {

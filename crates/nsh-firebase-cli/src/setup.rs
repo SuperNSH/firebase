@@ -1,7 +1,7 @@
-use std::path::{Path, PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::{
     android,
@@ -86,7 +86,9 @@ pub(crate) fn run(arguments: &Arguments) -> Result<()> {
     if resources.is_none() && options.is_none() {
         eprintln!("warning: no google-services.json and no GoogleService-Info.plist");
     }
-    write_apple(&mut app, options, &features, &flags)?;
+    claim_sign_in_schemes(&mut app, resources.as_ref(), options.as_ref(), &features)?;
+    write_entitlements(&mut app, &features, &flags)?;
+    write_apple(&mut app, options, &flags)?;
     write_android(&mut app, &flags)?;
     if let Some(source) = &arguments.web_host {
         web::install(&mut app, source)?;
@@ -105,19 +107,55 @@ pub(crate) fn run(arguments: &Arguments) -> Result<()> {
     fetch_apple(&app, arguments)
 }
 
-fn write_apple(
+fn claim_sign_in_schemes(
     app: &mut App,
-    options: Option<Value>,
+    resources: Option<&BTreeMap<String, String>>,
+    options: Option<&Value>,
     features: &[String],
-    flags: &Flags,
 ) -> Result<()> {
-    if let Some(app_id) = options
-        .as_ref()
-        .and_then(|options| options["appId"].as_str())
-        && features.iter().any(|name| name == "phone-auth")
+    let listed = |feature: &str| features.iter().any(|name| name == feature);
+    let apple = options.and_then(|options| options["appId"].as_str());
+    let android = resources.and_then(|resources| resources.get("google_app_id"));
+    if let Some(app_id) = apple
+        && (listed("phone-auth") || listed("auth-session"))
     {
-        app.claim(&config::phone_auth_scheme(app_id))?;
+        app.claim(&config::app_id_scheme(app_id))?;
     }
+    if let Some(app_id) = android
+        && listed("auth-session")
+    {
+        app.claim(&config::app_id_scheme(app_id))?;
+    }
+    Ok(())
+}
+
+fn write_entitlements(app: &mut App, features: &[String], flags: &Flags) -> Result<()> {
+    if !features.iter().any(|name| name == "auth-ui") {
+        return Ok(());
+    }
+    for platform in ["ios", "macos"] {
+        let apple_sign_in = platform == "ios" || flags.macos_apple_sign_in;
+        if !apple_sign_in && !flags.game_center {
+            continue;
+        }
+        let entitlements = app.object(&[platform, "entitlements"])?;
+        if apple_sign_in {
+            entitlements.insert(config::APPLE_SIGN_IN.to_owned(), json!(["Default"]));
+        }
+        if flags.game_center {
+            entitlements.insert(config::GAME_CENTER.to_owned(), Value::Bool(true));
+        }
+    }
+    if flags.macos_apple_sign_in {
+        println!(
+            "macOS: added {}; the app launches only when signed with a provisioning profile that allows Sign in with Apple",
+            config::APPLE_SIGN_IN
+        );
+    }
+    Ok(())
+}
+
+fn write_apple(app: &mut App, options: Option<Value>, flags: &Flags) -> Result<()> {
     for platform in ["ios", "macos"] {
         let listed = app.config[platform].get("infoPlist").is_some();
         if options.is_none() && flags.apple.is_empty() && !listed {
@@ -168,10 +206,15 @@ fn fetch_apple(app: &App, arguments: &Arguments) -> Result<()> {
     }
     let lock = apple::lock()?;
     let root = apple::archives()?;
+    let native = match arguments.build_apple {
+        true => Some(app.native_dir()?.with_context(|| {
+            format!("--build-apple needs a checkout of nsh-firebase: the app has no {NATIVE}")
+        })?),
+        false => None,
+    };
     for triple in targets {
-        if arguments.build_apple {
-            let native = app.config["dependencies"][NATIVE]["path"].as_str();
-            apple::build(&app.dir, Path::new(native.unwrap_or_default()), triple)?;
+        if let Some(native) = &native {
+            apple::build(native, triple)?;
         } else if !apple::fetch(&lock, &root, triple)? {
             eprintln!(
                 "warning: no Firebase archives for {triple} are published; \

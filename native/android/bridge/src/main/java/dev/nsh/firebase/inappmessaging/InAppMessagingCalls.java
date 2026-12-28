@@ -11,6 +11,10 @@ import org.json.JSONObject;
 final class InAppMessagingCalls {
     private InAppMessagingCalls() {}
 
+    static void install() {
+        MessageDisplay.get().install(FirebaseInAppMessaging.getInstance());
+    }
+
     static void handle(String name, JSONObject json, NshFirebaseReply reply) throws JSONException {
         FirebaseInAppMessaging messaging = FirebaseInAppMessaging.getInstance();
         MessageDisplay display = MessageDisplay.get();

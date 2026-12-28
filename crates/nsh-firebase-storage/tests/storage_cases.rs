@@ -11,7 +11,10 @@ use std::{
 
 use nsh_core::{element::create_root, prelude::*};
 use nsh_engine::{Clock, EngineConfig, Root};
-use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
+use nsh_firebase_core::{
+    FirebaseError, FirebaseHost, FirebaseOptions, host::HostCallFuture, initialize_app,
+    set_default_host, wire::Capabilities,
+};
 use nsh_firebase_storage::{
     FirebaseStorage, ListOptions, MetadataField, ObjectMetadata, SettableMetadata, StorageRef,
     StringFormat, TaskState, UploadTask,
@@ -769,6 +772,34 @@ async fn changed_object() -> String {
     format!("{outcome} {}", scratch("changed.bin").exists())
 }
 
+async fn failed_download() -> String {
+    fs::write(scratch("old.txt"), "kept").unwrap();
+    let download = object("st/file.txt").write_to_file(&path("old.txt"));
+    let outcome = code(download.finished().await);
+    let kept = fs::read_to_string(scratch("old.txt")).unwrap();
+    format!("{outcome} {kept} {}", scratch("old.txt.part").exists())
+}
+
+#[test]
+fn a_failed_download_leaves_the_file_as_it_was() {
+    let server = with_file(&pattern(700_000));
+    server.once(
+        |seen| seen.header("Range").is_some(),
+        || reply(206, &[("ETag", "one")], pattern(262_144)),
+    );
+    server.once(
+        |seen| {
+            seen.header("Range")
+                .is_some_and(|range| !range.starts_with("bytes=0-"))
+        },
+        || reply(206, &[("ETag", "two")], pattern(100)),
+    );
+    assert_eq!(
+        case!(&server, failed_download()),
+        "storage/unknown kept false"
+    );
+}
+
 #[test]
 fn an_object_that_changes_while_it_downloads_is_refused() {
     let server = with_file(&pattern(700_000));
@@ -784,4 +815,44 @@ fn an_object_that_changes_while_it_downloads_is_refused() {
         || reply(206, &[("ETag", "two")], pattern(100)),
     );
     assert_eq!(case!(&server, changed_object()), "storage/unknown false");
+}
+
+struct Copying(String);
+
+impl FirebaseHost for Copying {
+    fn call(&self, name: &str, _args: serde_json::Value) -> HostCallFuture {
+        let reply = match name {
+            "firebase.storage.copyUri" => Ok(json!({ "path": self.0, "size": 5 })),
+            other => Err(FirebaseError::new("core/unavailable", other.to_owned())),
+        };
+        Box::pin(std::future::ready(reply))
+    }
+
+    fn post(&self, _name: &str, _args: serde_json::Value) -> Result<(), FirebaseError> {
+        Ok(())
+    }
+
+    fn capabilities(&self) -> Option<Capabilities> {
+        Some(Capabilities {
+            protocol: 2,
+            features: vec!["files".to_owned()],
+            ..Capabilities::default()
+        })
+    }
+}
+
+async fn uploaded_copy() -> String {
+    let copy = path("picked.bin");
+    fs::write(&copy, "bytes").unwrap();
+    set_default_host(Some(Arc::new(Copying(copy.clone()))));
+    let done = code_of(object("st/picked.bin").put_file("content://media/1", None)).await;
+    set_default_host(None);
+    format!("{done} {}", fs::metadata(copy).is_ok())
+}
+
+#[test]
+fn the_copy_of_a_picked_file_is_deleted_after_the_upload() {
+    let server = Server::new();
+    assert_eq!(case!(&server, uploaded_copy()), "none false");
+    assert_eq!(server.object("st/picked.bin"), b"bytes");
 }

@@ -1,7 +1,21 @@
 import { Storage } from "nsh";
-import { CODES, connectSocket, type FirebaseApp, FirebaseError, log, toFirebaseError, WIRE_CODES } from "../core";
-import { type Endpoint, isFirebaseHost, socketUrl } from "./endpoint";
+import {
+  cacheRoom,
+  CODES,
+  connectSocket,
+  type FirebaseApp,
+  FirebaseError,
+  log,
+  newestThatFit,
+  removeSavedWithoutWrites,
+  toFirebaseError,
+  tokenSubject,
+  utf8Length,
+  WIRE_CODES,
+} from "../core";
+import { type Endpoint, isFirebaseHost, longPollUrl, socketUrl } from "./endpoint";
 import { type Output, SyncEngine } from "./engine";
+import { longPollingForced, openLongPoll } from "./long-poll";
 import type { Node, Path } from "./node";
 import type { QueryParams } from "./query";
 
@@ -43,14 +57,13 @@ export function splitFrames(message: string): string[] {
   return [String(parts.length), ...parts];
 }
 
-export function tokenSubject(token: string | null): string {
-  try {
-    const payload = token?.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const { sub } = JSON.parse(atob(payload ?? "")) as { sub?: unknown };
-    return typeof sub === "string" ? sub : "";
-  } catch {
-    return "";
-  }
+export { tokenSubject };
+
+export function fittedText({ nodes, writes }: ReturnType<SyncEngine["save"]>, room: number): string {
+  const lengths = nodes.map((node) => utf8Length(JSON.stringify(node)));
+  const empty = utf8Length(JSON.stringify({ nodes: [], writes }));
+  const first = newestThatFit(lengths, Math.max(0, room - empty));
+  return JSON.stringify({ nodes: nodes.slice(first), writes });
 }
 
 export class DatabaseLink {
@@ -104,9 +117,7 @@ export class DatabaseLink {
   tokenChanged(token: string | null): void {
     const current = this.manualToken() ?? token;
     this.act((engine) => engine.changeAuth(current));
-    if (this.savedFor !== null && this.savedFor !== tokenSubject(current)) {
-      void this.save(false).then(() => this.load(current));
-    }
+    if (this.savedFor !== null && this.savedFor !== tokenSubject(current)) void this.switchUser(current);
   }
 
   goOffline(): void {
@@ -147,7 +158,7 @@ export class DatabaseLink {
     if (enabled === this.engine.remembers) return;
     this.engine.remembers = enabled;
     if (enabled) {
-      await this.load(await this.authToken(false).catch(() => null));
+      await this.load(await this.authToken(false).catch(() => this.app.announcedAuthToken() ?? null));
       return;
     }
     clearTimeout(this.saving);
@@ -249,6 +260,7 @@ export class DatabaseLink {
 
   private async openFatally(): Promise<DatabaseSocket> {
     try {
+      if (longPollingForced()) return openLongPoll(longPollUrl(this.endpoint, this.host));
       return await this.open(socketUrl(this.endpoint, this.host));
     } catch (error) {
       const reason = toFirebaseError(error);
@@ -335,10 +347,23 @@ export class DatabaseLink {
     if (token !== null && !this.disposed) this.act((engine) => engine.changeAppCheck(token));
   }
 
+  private storagePrefix(): string {
+    const { host, namespace } = this.endpoint;
+    return `nsh.firebase.database.${this.app.name}.${host}.${namespace ?? ""}.`;
+  }
+
   private storageKey(): string | null {
     if (this.savedFor === null) return null;
-    const { host, namespace } = this.endpoint;
-    return `nsh.firebase.database.${this.app.name}.${host}.${namespace ?? ""}.${this.savedFor}`;
+    return this.storagePrefix() + this.savedFor;
+  }
+
+  private async switchUser(token: string | null): Promise<void> {
+    const previous = this.storageKey();
+    await this.load(token);
+    const current = this.storageKey();
+    if (previous === null || current === null || previous === current) return;
+    await Storage.removeItem(previous);
+    await removeSavedWithoutWrites(this.storagePrefix(), current);
   }
 
   private async load(token: string | null): Promise<void> {
@@ -358,22 +383,16 @@ export class DatabaseLink {
     if (!this.engine.remembers || this.saving !== undefined || this.savedFor === null) return;
     this.saving = setTimeout(() => {
       this.saving = undefined;
-      void this.save(true);
+      void this.save();
     }, SAVE_DELAY_MS);
   }
 
-  private async save(withWrites: boolean): Promise<void> {
+  private async save(): Promise<void> {
     const key = this.storageKey();
     if (key === null) return;
-    const { nodes, writes } = this.engine.save();
-    const state = { nodes, writes: withWrites ? writes : [] };
-    let text = JSON.stringify(state);
-    while (text.length > this.maxSavedChars && state.nodes.length > 0) {
-      state.nodes.shift();
-      text = JSON.stringify(state);
-    }
+    const state = this.engine.save();
     try {
-      await Storage.setItem(key, text);
+      await Storage.setItem(key, fittedText(state, await cacheRoom(key, this.maxSavedChars)));
     } catch {
       log("warn", "database", "the data could not be saved on this device");
     }

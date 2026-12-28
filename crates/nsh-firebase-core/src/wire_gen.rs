@@ -886,6 +886,21 @@ impl WireCall for AnalyticsSessionId {
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AnalyticsGetGoogleAnalyticsClientIdReply {
+    #[serde(rename = "clientId")]
+    pub client_id: String,
+}
+
+pub struct AnalyticsGetGoogleAnalyticsClientId;
+
+impl WireCall for AnalyticsGetGoogleAnalyticsClientId {
+    const NAME: &'static str = "firebase.analytics.getGoogleAnalyticsClientId";
+    const TIMEOUT_MS: u64 = 30000;
+    type Args = Empty;
+    type Reply = AnalyticsGetGoogleAnalyticsClientIdReply;
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AnalyticsLogTransactionArgs {
     #[serde(rename = "transactionId")]
     pub transaction_id: String,
@@ -1791,6 +1806,15 @@ impl WireCall for AppDistributionCheckForUpdate {
     type Reply = AppDistributionCheckForUpdateReply;
 }
 
+pub struct AppDistributionUpdateIfNewReleaseAvailable;
+
+impl WireCall for AppDistributionUpdateIfNewReleaseAvailable {
+    const NAME: &'static str = "firebase.appDistribution.updateIfNewReleaseAvailable";
+    const TIMEOUT_MS: u64 = 0;
+    type Args = Empty;
+    type Reply = Empty;
+}
+
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PhoneNumberVerificationSupportInfoArgs {
     #[serde(rename = "simSlot", default, skip_serializing_if = "Option::is_none")]
@@ -1899,6 +1923,8 @@ impl WireCall for PhoneNumberVerificationExchangeCredential {
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuthVerifyPhoneArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
     #[serde(rename = "phoneNumber")]
     pub phone_number: String,
     #[serde(rename = "timeoutMs", default, skip_serializing_if = "Option::is_none")]
@@ -1946,6 +1972,18 @@ pub struct AuthAppleSignInReply {
     pub full_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    #[serde(rename = "namePrefix", default, skip_serializing_if = "Option::is_none")]
+    pub name_prefix: Option<String>,
+    #[serde(rename = "givenName", default, skip_serializing_if = "Option::is_none")]
+    pub given_name: Option<String>,
+    #[serde(rename = "middleName", default, skip_serializing_if = "Option::is_none")]
+    pub middle_name: Option<String>,
+    #[serde(rename = "familyName", default, skip_serializing_if = "Option::is_none")]
+    pub family_name: Option<String>,
+    #[serde(rename = "nameSuffix", default, skip_serializing_if = "Option::is_none")]
+    pub name_suffix: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
 }
 
 pub struct AuthAppleSignIn;
@@ -2001,7 +2039,7 @@ pub struct AuthGameCenter;
 
 impl WireCall for AuthGameCenter {
     const NAME: &'static str = "firebase.auth.gameCenter";
-    const TIMEOUT_MS: u64 = 0;
+    const TIMEOUT_MS: u64 = 300000;
     type Args = Empty;
     type Reply = AuthGameCenterReply;
 }
@@ -2051,6 +2089,47 @@ impl WireCall for AuthOpenSession {
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AuthProviderSignInArgs {
+    #[serde(rename = "providerId")]
+    pub provider_id: String,
+    #[serde(rename = "apiKey")]
+    pub api_key: String,
+    #[serde(rename = "authDomain")]
+    pub auth_domain: String,
+    #[serde(rename = "appId")]
+    pub app_id: String,
+    #[serde(rename = "bundleId", default, skip_serializing_if = "Option::is_none")]
+    pub bundle_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<Vec<String>>,
+    #[serde(rename = "customParameters", default, skip_serializing_if = "Option::is_none")]
+    pub custom_parameters: Option<JsonValue>,
+    #[serde(rename = "tenantId", default, skip_serializing_if = "Option::is_none")]
+    pub tenant_id: Option<String>,
+    #[serde(rename = "languageCode", default, skip_serializing_if = "Option::is_none")]
+    pub language_code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub emulator: Option<String>,
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct AuthProviderSignInReply {
+    #[serde(rename = "requestUri")]
+    pub request_uri: String,
+    #[serde(rename = "sessionId")]
+    pub session_id: String,
+}
+
+pub struct AuthProviderSignIn;
+
+impl WireCall for AuthProviderSignIn {
+    const NAME: &'static str = "firebase.auth.providerSignIn";
+    const TIMEOUT_MS: u64 = 300000;
+    type Args = AuthProviderSignInArgs;
+    type Reply = AuthProviderSignInReply;
+}
+
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuthRecaptchaArgs {
     #[serde(rename = "siteKey")]
     pub site_key: String,
@@ -2077,6 +2156,8 @@ impl WireCall for AuthRecaptcha {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuthSecureGetArgs {
     pub key: String,
+    #[serde(rename = "accessGroup", default, skip_serializing_if = "Option::is_none")]
+    pub access_group: Option<String>,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -2098,6 +2179,8 @@ impl WireCall for AuthSecureGet {
 pub struct AuthSecureSetArgs {
     pub key: String,
     pub value: String,
+    #[serde(rename = "accessGroup", default, skip_serializing_if = "Option::is_none")]
+    pub access_group: Option<String>,
 }
 
 pub struct AuthSecureSet;
@@ -2112,6 +2195,8 @@ impl WireCall for AuthSecureSet {
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct AuthSecureDeleteArgs {
     pub key: String,
+    #[serde(rename = "accessGroup", default, skip_serializing_if = "Option::is_none")]
+    pub access_group: Option<String>,
 }
 
 pub struct AuthSecureDelete;
@@ -2447,6 +2532,7 @@ opaque_debug!(
     AnalyticsSetDefaultEventParametersArgs,
     AnalyticsAppInstanceIdReply,
     AnalyticsSessionIdReply,
+    AnalyticsGetGoogleAnalyticsClientIdReply,
     AnalyticsLogTransactionArgs,
     AnalyticsInitiateOnDeviceConversionArgs,
     CrashlyticsLogArgs,
@@ -2527,6 +2613,8 @@ opaque_debug!(
     AuthPlayGamesReply,
     AuthOpenSessionArgs,
     AuthOpenSessionReply,
+    AuthProviderSignInArgs,
+    AuthProviderSignInReply,
     AuthRecaptchaArgs,
     AuthRecaptchaReply,
     AuthSecureGetArgs,
@@ -2609,6 +2697,7 @@ pub const CALLS: &[(&str, u64)] = &[
     ("firebase.analytics.setDefaultEventParameters", 30000),
     ("firebase.analytics.appInstanceId", 30000),
     ("firebase.analytics.sessionId", 30000),
+    ("firebase.analytics.getGoogleAnalyticsClientId", 30000),
     ("firebase.analytics.logTransaction", 30000),
     ("firebase.analytics.initiateOnDeviceConversion", 30000),
     ("firebase.crashlytics.log", 30000),
@@ -2663,6 +2752,7 @@ pub const CALLS: &[(&str, u64)] = &[
     ("firebase.appDistribution.signInTester", 0),
     ("firebase.appDistribution.signOutTester", 30000),
     ("firebase.appDistribution.checkForUpdate", 30000),
+    ("firebase.appDistribution.updateIfNewReleaseAvailable", 0),
     ("firebase.phoneNumberVerification.supportInfo", 30000),
     ("firebase.phoneNumberVerification.verifiedNumber", 0),
     ("firebase.phoneNumberVerification.enableTestSession", 30000),
@@ -2671,9 +2761,10 @@ pub const CALLS: &[(&str, u64)] = &[
     ("firebase.auth.verifyPhone", 120000),
     ("firebase.auth.appleSignIn", 0),
     ("firebase.auth.googleSignIn", 0),
-    ("firebase.auth.gameCenter", 0),
+    ("firebase.auth.gameCenter", 300000),
     ("firebase.auth.playGames", 0),
     ("firebase.auth.openSession", 300000),
+    ("firebase.auth.providerSignIn", 300000),
     ("firebase.auth.recaptcha", 120000),
     ("firebase.auth.secureGet", 30000),
     ("firebase.auth.secureSet", 30000),
@@ -2694,6 +2785,7 @@ pub const FEATURES: &[(&str, &str)] = &[
     ("firebase.auth.gameCenter", "auth-ui"),
     ("firebase.auth.playGames", "auth-ui"),
     ("firebase.auth.openSession", "session"),
+    ("firebase.auth.providerSignIn", "session"),
     ("firebase.auth.recaptcha", "recaptcha"),
     ("firebase.auth.secureGet", "secure-store"),
     ("firebase.auth.secureSet", "secure-store"),

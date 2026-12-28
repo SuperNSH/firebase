@@ -1,10 +1,14 @@
 import { mount, signal, Storage, Text, View } from "nsh";
 import {
   AppleAuthProvider,
+  FacebookAuthProvider,
   getAuth,
+  GithubAuthProvider,
   GoogleAuthProvider,
+  OAuthProvider,
   openSession,
   SecureStore,
+  signInWithPhoneNumber,
   signInWithPopup,
 } from "nsh-firebase/auth";
 import { demoOptions, FirebaseError, type FirebaseNativeModule, initializeApp, useNative } from "nsh-firebase/core";
@@ -14,13 +18,15 @@ type Handler = (args: Record<string, string>) => Promise<unknown>;
 const SESSION = { url: "https://accounts.example.test/authorize?state=fake", callbackScheme: "dev.nsh.demo" };
 const RETURNED = "dev.nsh.demo://done?code=fake";
 const KEY = "nsh.firebase.auth.[DEFAULT]";
+const APPLE_APP = "1:123456789012:ios:abc123def456";
+const HANDLER = "https://demo-nsh.firebaseapp.com/__/auth/handler?providerId=github.com&code=fake";
 
 const line = signal("running");
 const auth = getAuth(initializeApp(demoOptions()));
 const never: Handler = () => new Promise(() => {});
 const coded = (code: string) => new Error(`nshfb2:${JSON.stringify({ code, message: "refused" })}`);
 
-function native(handlers: Record<string, Handler>): string[] {
+function native(handlers: Record<string, Handler>, features = ["auth-ui", "session", "secure-store"]): string[] {
   const calls: string[] = [];
   const module: FirebaseNativeModule = {
     available: () => true,
@@ -29,7 +35,8 @@ function native(handlers: Record<string, Handler>): string[] {
         protocol: 2,
         platform: "ios",
         products: [],
-        features: ["auth-ui", "session", "secure-store"],
+        features,
+        applicationId: "dev.nsh.demo",
         configured: true,
       }),
     call: async (name, json) => {
@@ -120,6 +127,21 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     return roundTrip(new SecureStore());
   },
 
+  async accessGroup() {
+    native({
+      "firebase.auth.secureGet": async ({ accessGroup }) => {
+        if (accessGroup === "TEAM.other") throw coded("core/unavailable");
+        return { value: accessGroup === "TEAM.shared" ? "shared session" : "own session" };
+      },
+    });
+    const store = new SecureStore();
+    const own = await store.get(KEY);
+    await store.setAccessGroup("TEAM.shared");
+    const shared = await store.get(KEY);
+    const refused = await codeOf(store.setAccessGroup("TEAM.other"));
+    return [own, shared, refused, await store.get(KEY)];
+  },
+
   async brokenKeyring() {
     native({ "firebase.auth.secureGet": () => Promise.reject(coded("core/host-error")) });
     const store = new SecureStore();
@@ -127,11 +149,71 @@ const scenarios: Record<string, () => Promise<unknown>> = {
   },
 
   async apple() {
+    let nonce = "";
     const calls = native({
-      "firebase.auth.appleSignIn": async () => ({ idToken: "apple-id-token", fullName: "Ada Lovelace" }),
+      "firebase.auth.appleSignIn": async (args) => {
+        nonce = args.nonce ?? "";
+        return {
+          idToken: "apple-id-token",
+          authorizationCode: "apple-code",
+          fullName: "Ada Lovelace",
+          givenName: "Ada",
+          familyName: "Lovelace",
+        };
+      },
     });
     const result = await signInWithPopup(auth, new AppleAuthProvider());
-    return [result.user.uid, calls];
+    const credential = OAuthProvider.credentialFromResult(result);
+    return [result.user.uid, calls, nonce, credential?.toJSON() ?? null];
+  },
+
+  async github() {
+    let asked: unknown = null;
+    native(
+      {
+        "firebase.auth.providerSignIn": async (args) => {
+          asked = args;
+          return { requestUri: HANDLER, sessionId: "fake-session" };
+        },
+      },
+      ["session"],
+    );
+    const app = initializeApp({ ...demoOptions(), appId: APPLE_APP }, "browser-provider");
+    const result = await signInWithPopup(getAuth(app), new GithubAuthProvider().addScope("read:user"));
+    return [result.user.uid, asked];
+  },
+
+  async noSheets() {
+    const calls = native({}, ["session"]);
+    const refusal = async (work: Promise<unknown>) => {
+      try {
+        await work;
+        return "resolved";
+      } catch (error) {
+        return error instanceof FirebaseError ? [error.code, error.message.includes("not supported")] : String(error);
+      }
+    };
+    return [
+      await refusal(signInWithPopup(auth, new AppleAuthProvider())),
+      await refusal(signInWithPopup(auth, new FacebookAuthProvider())),
+      calls,
+    ];
+  },
+
+  async phone() {
+    const apps: unknown[] = [];
+    native(
+      {
+        "firebase.auth.verifyPhone": async (args) => {
+          apps.push(args.app);
+          return { verificationId: "fake-verification" };
+        },
+      },
+      ["phone-auth"],
+    );
+    const app = initializeApp({ apiKey: "fake-key", appId: APPLE_APP, projectId: "demo-nsh" }, "second-app");
+    await signInWithPhoneNumber(getAuth(app), "+15555550100");
+    return apps;
   },
 
   async googleWithoutClientId() {

@@ -108,3 +108,9 @@ test("the contract check fails when a finished product has no specs", () => {
   expect(exitCode).toBe(1);
   expect(output).toContain("crates/nsh-firebase-auth/tests/wire.rs");
 });
+
+test("no Android archive is committed", () => {
+  const listed = Bun.spawnSync(["git", "ls-files", "*.aar"], { cwd: join(import.meta.dir, "..") });
+  expect(listed.exitCode).toBe(0);
+  expect(listed.stdout.toString()).toBe("");
+});

@@ -9,10 +9,11 @@ import {
   type MessageInput,
   wireContent,
 } from "./content";
-import { BackendType, MediaResolution } from "./enums";
+import { BackendType, InferenceMode, MediaResolution } from "./enums";
 import { AIError, AIErrorCode } from "./error";
 import { answerFunctionCalls } from "./functions";
-import { type ApiSettings, callModel, type ModelCall, streamModel } from "./request";
+import { deviceAnswer, deviceRoute, unsupported as unsupportedOnDevice } from "./on-device";
+import { type ApiSettings, callModel, type ModelCall, streamModel, timeoutOf } from "./request";
 import type {
   CountTokensRequest,
   GenerateContentRequest,
@@ -87,12 +88,17 @@ function formatRequest<R extends { contents: GenerateContentRequest["contents"] 
   return { ...request, contents: request.contents.map(assignContentType) };
 }
 
+async function* one<T>(item: T): AsyncGenerator<T> {
+  yield item;
+}
+
 export class GenerativeModel extends AIModel {
   readonly generationConfig: GenerationConfig;
   readonly safetySettings: SafetySetting[];
   readonly tools: Tool[] | undefined;
   readonly toolConfig: ToolConfig | undefined;
   readonly systemInstruction: Content | undefined;
+  readonly mode: InferenceMode | undefined;
 
   constructor(
     ai: AI,
@@ -100,6 +106,7 @@ export class GenerativeModel extends AIModel {
     readonly requestOptions: RequestOptions = {},
   ) {
     super(ai, params.model);
+    this.mode = params.mode;
     this.generationConfig = params.generationConfig ?? {};
     this.safetySettings = params.safetySettings ?? [];
     this.tools = params.tools;
@@ -111,20 +118,29 @@ export class GenerativeModel extends AIModel {
     request: GenerateContentRequest | MessageInput,
     options?: SingleRequestOptions,
   ): Promise<GenerateContentResult> {
-    return (await this.generateAnswering(this.requestOf(request), this.merged(options))).result;
+    const full = this.requestOf(request);
+    const merged = this.merged(options);
+    const device = await this.onDevice(full, merged);
+    if (device) return { response: device };
+    return (await this.generateAnswering(full, merged)).result;
   }
 
   async generateContentStream(
     request: GenerateContentRequest | MessageInput,
     options?: SingleRequestOptions,
   ): Promise<GenerateContentStreamResult> {
-    return generateStream(this.api, this.call("streamGenerateContent", this.requestOf(request), this.merged(options)));
+    const full = this.requestOf(request);
+    const merged = this.merged(options);
+    const device = await this.onDevice(full, merged);
+    if (device) return { stream: one(device), response: Promise.resolve(device) };
+    return generateStream(this.api, this.call("streamGenerateContent", full, merged));
   }
 
   async countTokens(
     request: CountTokensRequest | MessageInput,
     options?: SingleRequestOptions,
   ): Promise<CountTokensResponse> {
+    this.cloudOnly("countTokens");
     const { contents, systemInstruction, ...rest }: CountTokensRequest = formatRequest(request);
     const instruction = formatSystemInstruction(systemInstruction);
     const counted = {
@@ -143,6 +159,7 @@ export class GenerativeModel extends AIModel {
   }
 
   startChat(params: StartChatParams = {}): ChatSession {
+    this.cloudOnly("a chat");
     const { history, ...own } = params;
     const base = { ...this.defaults(), ...own };
     return new ChatSession(this.model, params, this.requestOptions, {
@@ -176,6 +193,15 @@ export class GenerativeModel extends AIModel {
 
   private requestOf(request: GenerateContentRequest | MessageInput): GenerateContentRequest {
     return { ...this.defaults(), ...formatRequest(request) };
+  }
+
+  private async onDevice(request: GenerateContentRequest, options: SingleRequestOptions) {
+    const prompt = await deviceRoute(this.mode, () => contentBody(this.api, request));
+    return prompt && enhanceResponse(await deviceAnswer(prompt, timeoutOf(options), options.signal));
+  }
+
+  private cloudOnly(what: string): void {
+    if (this.mode === InferenceMode.ONLY_ON_DEVICE) throw unsupportedOnDevice(`${what} needs the model in the cloud`);
   }
 
   private merged(options: SingleRequestOptions | undefined): SingleRequestOptions {

@@ -223,6 +223,13 @@ async fn every_call_matches_its_vector() {
     covers!(
         module,
         covered,
+        "firebase.analytics.getGoogleAnalyticsClientId",
+        0,
+        analytics.get_google_analytics_client_id()
+    );
+    covers!(
+        module,
+        covered,
         "firebase.analytics.logTransaction",
         0,
         analytics.log_transaction("transactionId")

@@ -30,6 +30,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1
         with:
           gradle-version: "9.3.1"
+      - run: tools/fetch-nsh-embed.sh android
       - run: gradle -p native/android/unit-tests testDebugUnitTest --stacktrace
 
   swift:

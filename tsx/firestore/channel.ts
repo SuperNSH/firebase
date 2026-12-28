@@ -51,6 +51,7 @@ export function forwardBody(messages: WireObject[], offset: number): string {
 export interface ChannelHandler {
   message(message: WireObject): void;
   restarted(): void;
+  failed(): void;
   resumeToken(id: number): string | null;
 }
 
@@ -188,6 +189,7 @@ export class ListenChannel {
         if (this.closed) return;
         this.session = null;
         this.handler.restarted();
+        this.handler.failed();
         if (toFirebaseError(error).code === UNAUTHENTICATED && !this.forceRefresh) {
           this.forceRefresh = true;
           continue;

@@ -60,6 +60,11 @@ impl ListenStatus {
 
 pub trait ReconnectClock: Send + Sync {
     fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>);
+
+    fn schedule(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) -> bool {
+        self.after(delay_ms, fire);
+        true
+    }
 }
 
 pub struct EngineReconnect;
@@ -74,17 +79,22 @@ impl ReconnectClock for EngineReconnect {
 pub struct ThreadReconnect;
 
 impl ReconnectClock for ThreadReconnect {
-    #[cfg(target_arch = "wasm32")]
     fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) {
-        EngineReconnect.after(delay_ms, fire);
+        self.schedule(delay_ms, fire);
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    fn after(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) {
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(delay_ms));
-            fire();
-        });
+    fn schedule(&self, delay_ms: u64, fire: Box<dyn FnOnce() + Send>) -> bool {
+        if cfg!(target_arch = "wasm32") || engine_id().is_some() {
+            EngineReconnect.after(delay_ms, fire);
+            return true;
+        }
+        std::thread::Builder::new()
+            .name("nsh-firebase-reconnect".to_owned())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_millis(delay_ms));
+                fire();
+            })
+            .is_ok()
     }
 }
 
@@ -265,6 +275,9 @@ impl Listening {
         }
         let connection = Arc::new(Connection::default());
         self.watch(&connection);
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
         let sink: Arc<dyn StreamSink> = Arc::new(Sink {
             listening: Arc::clone(self),
             connection: Arc::clone(&connection),
@@ -281,11 +294,17 @@ impl Listening {
     }
 
     fn watch(self: &Arc<Self>, connection: &Arc<Connection>) {
-        let (listening, connection) = (Arc::clone(self), Arc::clone(connection));
-        self.clock.after(
-            QUIET_CHECK_MS,
-            Box::new(move || listening.submit(Step::Quiet(connection))),
-        );
+        let step = Step::Quiet(Arc::clone(connection));
+        self.wait(connection, QUIET_CHECK_MS, step);
+    }
+
+    fn wait(self: &Arc<Self>, connection: &Connection, delay_ms: u64, step: Step) {
+        let listening = Arc::clone(self);
+        let fire = Box::new(move || listening.submit(step));
+        if !self.clock.schedule(delay_ms, fire) {
+            self.revoke(connection);
+            self.report();
+        }
     }
 
     fn check_quiet(self: &Arc<Self>, connection: Arc<Connection>) {
@@ -346,11 +365,8 @@ impl Listening {
         *lock(&self.status) = ListenStatus::Reconnecting { attempt };
         self.report();
         let asked_ms = lock(&connection.retry_after).as_millis() as u64;
-        let listening = Arc::clone(self);
-        self.clock.after(
-            self.policy.delay_ms(attempt).max(asked_ms),
-            Box::new(move || listening.submit(Step::Connect)),
-        );
+        let delay_ms = self.policy.delay_ms(attempt).max(asked_ms);
+        self.wait(connection, delay_ms, Step::Connect);
     }
 
     fn revoke(&self, connection: &Connection) {
@@ -957,6 +973,56 @@ mod tests {
         clock.release_all();
         assert_eq!(transport.opens.load(Ordering::SeqCst), 2);
         handle.off();
+    }
+
+    struct Runs(AtomicU32);
+
+    impl ReconnectClock for Runs {
+        fn after(&self, _delay_ms: u64, _fire: Box<dyn FnOnce() + Send>) {}
+
+        fn schedule(&self, _delay_ms: u64, _fire: Box<dyn FnOnce() + Send>) -> bool {
+            self.0
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                })
+                .is_ok()
+        }
+    }
+
+    #[test]
+    fn a_listener_whose_wait_cannot_start_ends_as_revoked() {
+        for (waits, opens) in [(0, 0), (1, 1)] {
+            let transport = Answers::new(&[503]);
+            let seen = Seen::default();
+            let handle = start_listen(
+                || HttpRequest::get("http://127.0.0.1:19000/live.json"),
+                transport.clone(),
+                Arc::new(Runs(AtomicU32::new(waits))),
+                ReconnectPolicy::default(),
+                seen.clone().listener(),
+            );
+            assert_eq!(
+                seen.entries().last().map(|(_, status)| *status),
+                Some(ListenStatus::Revoked),
+                "{waits}"
+            );
+            assert_eq!(transport.opens.load(Ordering::SeqCst), opens, "{waits}");
+            handle.off();
+        }
+    }
+
+    #[test]
+    fn without_an_engine_the_thread_clock_fires_on_its_own_named_thread() {
+        let (sent, received) = std::sync::mpsc::channel();
+        assert!(ThreadReconnect.schedule(
+            1,
+            Box::new(move || {
+                sent.send(std::thread::current().name().map(str::to_owned))
+                    .unwrap();
+            }),
+        ));
+        let name = received.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(name.as_deref(), Some("nsh-firebase-reconnect"));
     }
 
     #[test]

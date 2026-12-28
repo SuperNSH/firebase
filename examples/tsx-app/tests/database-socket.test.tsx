@@ -6,7 +6,6 @@ import {
   endAt,
   FirebaseList,
   FirebaseSortedList,
-  forceLongPolling,
   get,
   getServerTime,
   goOffline,
@@ -225,7 +224,6 @@ describe("the database over its socket", () => {
       () => update(todo, { a: 1, "a/b": 2 }),
     ];
     for (const work of bad) expect(await codeOf(work)).toBe("database/invalid-argument");
-    expect(await codeOf(forceLongPolling)).toBe("core/unavailable");
     expect(sockets.length).toBe(0);
   });
 

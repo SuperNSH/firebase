@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use std::task::{Poll, Waker};
 use std::time::Duration;
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use nsh_core::element::engine_id;
 use nsh_core::prelude::{Owner, spawn, timer};
 use nsh_core::storage::Storage;
@@ -17,6 +16,7 @@ use nsh_firebase_core::{
     lock,
     logging::log,
     random_bytes,
+    saved::{cache_room, newest_that_fit, remove_saved_without_writes, token_subject},
     stream::{Connection, SocketMessage, StreamEvent, StreamRequest, StreamTransport},
     wire_gen::codes::database as codes,
 };
@@ -28,6 +28,7 @@ use crate::engine::{
     Done, EngineListener, EventType, GetDone, Output, PutAction, SavedNode, SavedWrite, SyncEngine,
     status_error,
 };
+use crate::long_poll;
 use crate::node::{Node, Path};
 use crate::query::QueryParams;
 
@@ -114,16 +115,6 @@ pub(crate) fn split_frames(message: String) -> Vec<String> {
     }
     parts.insert(0, parts.len().to_string());
     parts
-}
-
-fn token_subject(token: Option<&str>) -> String {
-    let subject = || {
-        let payload = token?.split('.').nth(1)?;
-        let bytes = URL_SAFE_NO_PAD.decode(payload).ok()?;
-        let claims: Json = serde_json::from_slice(&bytes).ok()?;
-        Some(claims["sub"].as_str()?.to_owned())
-    };
-    subject().unwrap_or_default()
 }
 
 fn random_fraction() -> f64 {
@@ -286,8 +277,12 @@ impl Link {
             .is_some_and(|known| *known != subject);
         self.act(|engine| engine.change_auth(current));
         if other {
-            self.save(false);
+            let previous = self.storage_key();
             self.load(subject);
+            if let (Some(previous), Some(current)) = (previous, self.storage_key()) {
+                Storage::remove_item(&previous);
+                remove_saved_without_writes(&self.storage_prefix(), &current);
+            }
         }
     }
 
@@ -355,7 +350,10 @@ impl Link {
         }
         self.engine.borrow_mut().remembers = enabled;
         if enabled {
-            let token = self.auth_token(false).await.ok().flatten();
+            let token = match self.auth_token(false).await {
+                Ok(token) => token,
+                Err(_) => self.app.announced_auth_token().flatten(),
+            };
             self.load(token_subject(token.as_deref()));
             return;
         }
@@ -482,8 +480,12 @@ impl Link {
         }
         self.force_token.set(false);
         self.engine.borrow_mut().set_credentials(auth, app_check);
-        let url = self.endpoint.socket_url(&self.host.borrow());
-        let mut connection = self.sockets.socket(StreamRequest::new("GET", &url));
+        let mut connection = if long_poll::forced() {
+            long_poll::connect(self.endpoint.long_poll_url(&self.host.borrow()))
+        } else {
+            let url = self.endpoint.socket_url(&self.host.borrow());
+            self.sockets.socket(StreamRequest::new("GET", &url))
+        };
         while let Some(event) = self.next(run, &mut connection).await {
             match event {
                 StreamEvent::Text(text) => self.received(run, &text),
@@ -623,16 +625,20 @@ impl Link {
         }
     }
 
-    fn storage_key(&self) -> Option<String> {
-        let subject = self.saved_for.borrow().clone()?;
+    fn storage_prefix(&self) -> String {
         let Endpoint {
             host, namespace, ..
         } = &self.endpoint;
         let namespace = namespace.as_deref().unwrap_or_default();
-        Some(format!(
-            "nsh.firebase.database.{}.{host}.{namespace}.{subject}",
+        format!(
+            "nsh.firebase.database.{}.{host}.{namespace}.",
             self.app.name
-        ))
+        )
+    }
+
+    fn storage_key(&self) -> Option<String> {
+        let subject = self.saved_for.borrow().clone()?;
+        Some(format!("{}{subject}", self.storage_prefix()))
     }
 
     fn load(self: &Rc<Self>, subject: String) {
@@ -664,24 +670,18 @@ impl Link {
             timer(SAVE_DELAY).await;
             if let Some(link) = link.upgrade() {
                 link.saving.set(false);
-                link.save(true);
+                link.save();
             }
         });
     }
 
-    fn save(&self, with_writes: bool) {
+    fn save(&self) {
         let Some(key) = self.storage_key() else {
             return;
         };
-        let (mut nodes, mut writes) = self.engine.borrow_mut().save();
-        if !with_writes {
-            writes.clear();
-        }
-        let mut text = state_text(&nodes, &writes);
-        while text.len() > self.max_saved_bytes.get() && !nodes.is_empty() {
-            nodes.remove(0);
-            text = state_text(&nodes, &writes);
-        }
+        let (nodes, writes) = self.engine.borrow_mut().save();
+        let room = cache_room(&key, self.max_saved_bytes.get());
+        let text = fitted_text(&nodes, &writes, room);
         if Storage::set_item(key, text).is_err() {
             log(
                 LogLevel::Warn,
@@ -692,11 +692,22 @@ impl Link {
     }
 }
 
-fn state_text(nodes: &[SavedNode], writes: &[SavedWrite]) -> String {
-    let nodes: Vec<Json> = nodes
+fn node_json(node: &SavedNode) -> Json {
+    json!({ "path": node.path, "id": node.id, "data": node.data })
+}
+
+fn fitted_text(nodes: &[SavedNode], writes: &[SavedWrite], room: usize) -> String {
+    let lengths: Vec<usize> = nodes
         .iter()
-        .map(|node| json!({ "path": node.path, "id": node.id, "data": node.data }))
+        .map(|node| node_json(node).to_string().len())
         .collect();
+    let empty = state_text(&[], writes).len();
+    let first = newest_that_fit(&lengths, room.saturating_sub(empty));
+    state_text(&nodes[first..], writes)
+}
+
+fn state_text(nodes: &[SavedNode], writes: &[SavedWrite]) -> String {
+    let nodes: Vec<Json> = nodes.iter().map(node_json).collect();
     let writes: Vec<Json> = writes
         .iter()
         .map(|write| {
@@ -746,11 +757,19 @@ mod tests {
     }
 
     #[test]
-    fn a_token_names_its_user() {
-        let token = format!("x.{}.y", URL_SAFE_NO_PAD.encode(r#"{"sub":"ada"}"#));
-        assert_eq!(token_subject(Some(&token)), "ada");
-        assert_eq!(token_subject(Some("owner")), "");
-        assert_eq!(token_subject(None), "");
+    fn only_the_newest_data_that_fits_is_saved() {
+        let nodes: Vec<SavedNode> = ["/old", "/new"]
+            .iter()
+            .map(|path| SavedNode {
+                path: (*path).to_owned(),
+                id: "default".to_owned(),
+                data: json!("x".repeat(100)),
+            })
+            .collect();
+        let whole = fitted_text(&nodes, &[], usize::MAX);
+        let kept = fitted_text(&nodes, &[], whole.len() - 1);
+        assert!(kept.contains("/new") && !kept.contains("/old"));
+        assert!(kept.len() < whole.len());
     }
 
     #[test]

@@ -149,7 +149,9 @@ pub(crate) async fn call_model(ai: &AI, call: ModelCall<'_>) -> Result<JsonValue
 
 pub(crate) async fn stream_model(ai: &AI, call: ModelCall<'_>) -> Result<Messages, AIError> {
     let (url, headers) = prepare(ai, &call, "?alt=sse").await?;
-    let mut request = StreamRequest::new("POST", &url).body(call.body.to_string());
+    let mut request = StreamRequest::new("POST", &url)
+        .body(call.body.to_string())
+        .idle_timeout(timeout_of(call.options));
     request.headers = headers;
     let mut messages = Messages {
         connection: ai.transport.http(request),

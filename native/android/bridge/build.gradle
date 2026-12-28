@@ -24,6 +24,7 @@ dependencies {
     compileOnly platform('com.google.firebase:firebase-bom:35.1.0')
     compileOnly 'com.google.firebase:firebase-analytics'
     compileOnly 'com.google.firebase:firebase-appcheck'
+    compileOnly 'com.google.firebase:firebase-appdistribution-api:16.0.0-beta21'
     compileOnly 'com.google.firebase:firebase-appcheck-debug'
     compileOnly 'com.google.firebase:firebase-appcheck-playintegrity'
     compileOnly 'com.google.firebase:firebase-appcheck-recaptcha'

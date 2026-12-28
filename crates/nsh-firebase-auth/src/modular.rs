@@ -6,14 +6,11 @@ use crate::{
     auth::{Auth, AuthUser, ToAuthCredential, UserCredential},
     constants::ActionCodeOperation,
     credentials::{AuthCredential, Credential},
-    error::{
-        INVALID_ARGUMENT, INVALID_RESPONSE, MISSING_RECAPTCHA_TOKEN, NO_CURRENT_USER,
-        NO_SUCH_PROVIDER,
-    },
+    error::{INVALID_ARGUMENT, INVALID_RESPONSE, NO_CURRENT_USER, NO_SUCH_PROVIDER},
     native,
     providers::{EmailAuthProvider, FederatedAuthProvider},
     web,
-    wire::{list_of, merged, text_of},
+    wire::merged,
 };
 
 pub async fn create_user_with_email_and_password(
@@ -76,7 +73,8 @@ impl Auth {
         &self,
         provider: &FederatedAuthProvider,
     ) -> Result<UserCredential, FirebaseError> {
-        self.sign_in(&provider_credential(provider).await?).await
+        self.sign_in(&self.provider_credential(provider).await?)
+            .await
     }
 
     pub async fn link_with_provider(
@@ -84,7 +82,7 @@ impl Auth {
         user: &AuthUser,
         provider: &FederatedAuthProvider,
     ) -> Result<UserCredential, FirebaseError> {
-        let credential = provider_credential(provider).await?;
+        let credential = self.provider_credential(provider).await?;
         self.link_with_credential(user, &credential).await
     }
 
@@ -93,7 +91,7 @@ impl Auth {
         user: &AuthUser,
         provider: &FederatedAuthProvider,
     ) -> Result<UserCredential, FirebaseError> {
-        let credential = provider_credential(provider).await?;
+        let credential = self.provider_credential(provider).await?;
         self.reauthenticate_with_credential(user, &credential).await
     }
 
@@ -198,25 +196,6 @@ impl Auth {
         let body = json!({ "providerId": "apple.com", "tokenType": token_type, "token": token });
         self.post_as(&user, "v2", "accounts:revokeToken", body)
             .await?;
-        Ok(())
-    }
-
-    pub async fn initialize_recaptcha_config(&self) -> Result<(), FirebaseError> {
-        let query = [
-            ("clientType", "CLIENT_TYPE_WEB"),
-            ("version", "RECAPTCHA_ENTERPRISE"),
-        ];
-        let reply = self.get("v2", "recaptchaConfig", &query).await?;
-        let enforced = list_of(&reply, "recaptchaEnforcementState").any(|state| {
-            text_of(state, "provider").is_some()
-                && text_of(state, "enforcementState").as_deref() == Some("ENFORCE")
-        });
-        if enforced {
-            return Err(FirebaseError::new(
-                MISSING_RECAPTCHA_TOKEN,
-                "the project enforces reCAPTCHA Enterprise, whose tokens this app cannot make",
-            ));
-        }
         Ok(())
     }
 
@@ -339,12 +318,17 @@ impl Auth {
     }
 }
 
-async fn provider_credential(
-    provider: &FederatedAuthProvider,
-) -> Result<AuthCredential, FirebaseError> {
-    if nsh_core::prelude::try_os() == Some(nsh_core::platform::Os::Web) {
-        web::provider_credential(provider).await
-    } else {
-        native::provider_credential(provider).await
+impl Auth {
+    async fn provider_credential(
+        &self,
+        provider: &FederatedAuthProvider,
+    ) -> Result<AuthCredential, FirebaseError> {
+        if nsh_core::prelude::try_os() == Some(nsh_core::platform::Os::Web) {
+            web::provider_credential(self, provider).await
+        } else if native::signs_in_through_browser(provider).await {
+            native::browser_credential(self, provider).await
+        } else {
+            native::provider_credential(provider).await
+        }
     }
 }

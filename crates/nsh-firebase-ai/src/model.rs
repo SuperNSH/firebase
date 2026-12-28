@@ -9,15 +9,16 @@ use crate::{
     chat::ChatSession,
     content::{Content, format_new_content},
     endpoint::{Endpoint, generate_stream, tool_references},
-    enums::{MediaResolution, Role},
+    enums::{InferenceMode, MediaResolution, Role},
     error::AIError,
+    on_device,
     requests::{
         ContentRequest, GenerateContentRequest, GenerationConfig, ModelParams, RequestOptions,
         StartChatParams,
     },
     response::{CountTokensResponse, GenerateContentResponse},
     stream::GenerateContentStreamResult,
-    transport::{ModelCall, call_model, read_message, require_options},
+    transport::{ModelCall, call_model, read_message, require_options, timeout_of},
 };
 
 pub(crate) fn model_name(ai: &AI, model: &str) -> Result<String, AIError> {
@@ -137,8 +138,11 @@ impl GenerativeModel {
         options: RequestOptions,
     ) -> Result<GenerateContentResponse, AIError> {
         let mut request = self.request_of(request.into())?;
-        let contents = std::mem::take(&mut request.contents);
         let options = options.over(&self.request_options);
+        if let Some(prompt) = self.on_device(&request).await? {
+            return on_device::generate(prompt, timeout_of(&options)).await;
+        }
+        let contents = std::mem::take(&mut request.contents);
         let endpoint = self.endpoint(request);
         Ok(endpoint.generate(&contents, &options).await?.result)
     }
@@ -149,6 +153,11 @@ impl GenerativeModel {
         options: RequestOptions,
     ) -> Result<GenerateContentStreamResult, AIError> {
         let request = self.request_of(request.into())?;
+        if let Some(prompt) = self.on_device(&request).await? {
+            let limit = timeout_of(&options.over(&self.request_options));
+            let response = on_device::generate(prompt, limit).await?;
+            return Ok(GenerateContentStreamResult::whole(response));
+        }
         let call = ModelCall {
             resource: &self.model,
             task: "streamGenerateContent",
@@ -163,6 +172,7 @@ impl GenerativeModel {
         request: impl Into<ContentRequest>,
         options: RequestOptions,
     ) -> Result<CountTokensResponse, AIError> {
+        self.cloud_only("countTokens")?;
         let counted = to_json(&with_roles(format_request(request.into())?))?;
         let body = if self.ai.backend().is_google_ai() {
             let mut request = json!({ "model": self.model });
@@ -183,6 +193,7 @@ impl GenerativeModel {
     }
 
     pub fn start_chat(&self, params: StartChatParams) -> Result<ChatSession, AIError> {
+        self.cloud_only("a chat")?;
         let defaults = self.defaults();
         let base = GenerateContentRequest {
             contents: Vec::new(),
@@ -221,6 +232,25 @@ impl GenerativeModel {
             tool_config: request.tool_config.or(defaults.tool_config),
             system_instruction: request.system_instruction.or(defaults.system_instruction),
         })
+    }
+
+    async fn on_device(
+        &self,
+        request: &GenerateContentRequest,
+    ) -> Result<Option<on_device::Prompt>, AIError> {
+        match &self.params.mode {
+            Some(mode) => on_device::route(mode, &content_body(&self.ai, request.clone())?).await,
+            None => Ok(None),
+        }
+    }
+
+    fn cloud_only(&self, what: &str) -> Result<(), AIError> {
+        if self.params.mode == Some(InferenceMode::OnlyOnDevice) {
+            return Err(on_device::unsupported(&format!(
+                "{what} needs the model in the cloud"
+            )));
+        }
+        Ok(())
     }
 
     fn endpoint(&self, base: GenerateContentRequest) -> Endpoint {

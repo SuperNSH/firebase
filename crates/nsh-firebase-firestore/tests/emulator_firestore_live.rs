@@ -6,14 +6,14 @@ use std::{
 
 use nsh_core::{prelude::*, time::unix_ms};
 use nsh_engine::{EngineConfig, Root, net::network};
-use nsh_firebase_core::{FirebaseError, FirebaseOptions, initialize_app};
+use nsh_firebase_core::{FirebaseError, FirebaseOptions, delete_app, initialize_app};
 use nsh_firebase_firestore::{
     DocumentChangeType, Firestore, QuerySnapshot, SnapshotListenOptions, Value, fields,
     get_firestore,
 };
 use nsh_testing::Headless;
 
-const CASES: [&str; 3] = ["two-clients", "offline", "unsubscribe"];
+const CASES: [&str; 4] = ["two-clients", "offline", "unsubscribe", "restart"];
 
 type Seen = Rc<RefCell<Vec<String>>>;
 
@@ -192,11 +192,36 @@ async fn unsubscribe(run: &str) -> Result<String, FirebaseError> {
     ))
 }
 
+async fn restart(run: &str) -> Result<String, FirebaseError> {
+    let path = format!("sandbox-live/{run}/restart/one");
+    let app = initialize_app(FirebaseOptions::demo(), "live-e")?;
+    let first = get_firestore(&app, None);
+    first.disable_network()?;
+    let target = first.doc(&path)?;
+    detached(async move {
+        let _ = target.set(&fields! { "n" => 7 }).await;
+    });
+    timer(Duration::from_millis(1_000)).await;
+    first.terminate();
+    delete_app(&app);
+    let second = client("live-e")?;
+    second.doc(&path)?.get().await?;
+    let other = client("live-f")?.doc(&path)?;
+    for _ in 0..200 {
+        if let Some(Value::Integer(n)) = other.get().await?.get("n")? {
+            return Ok(n.to_string());
+        }
+        timer(Duration::from_millis(50)).await;
+    }
+    Ok("lost".to_owned())
+}
+
 async fn run(name: &str) -> Result<String, FirebaseError> {
     let run = format!("rust-{name}-{}", unix_ms() as i64);
     match name {
         "two-clients" => two_clients(&run).await,
         "offline" => offline(&run).await,
+        "restart" => restart(&run).await,
         _ => unsubscribe(&run).await,
     }
 }
@@ -243,6 +268,12 @@ fn two_clients_see_each_others_writes() {
 #[test]
 fn an_offline_write_shows_at_once_and_reaches_the_server_on_reconnect() {
     says("offline", "false true 1/s/n 1");
+}
+
+#[ignore = "sandbox: needs emulator suite"]
+#[test]
+fn a_write_made_offline_survives_a_restart_and_reaches_the_server() {
+    says("restart", "7");
 }
 
 #[ignore = "sandbox: needs emulator suite"]

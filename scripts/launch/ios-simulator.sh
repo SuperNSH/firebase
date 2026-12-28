@@ -12,17 +12,20 @@ udid=$(xcrun simctl list devices available -j | jq -r '
 xcrun simctl boot "$udid" 2> /dev/null || true
 xcrun simctl bootstatus "$udid" -b > /dev/null
 xcrun simctl uninstall "$udid" "$id" || true
-xcrun simctl install "$udid" "$app"
+xcrun simctl install "$udid" "$app" >&2 || { echo "simctl install failed" >&2; exit 1; }
+echo "simctl install: ok" >&2
 xcrun simctl spawn "$udid" log stream --style compact --level debug \
   --predicate "subsystem == \"$id\" OR subsystem BEGINSWITH \"com.google\" OR (process == \"$(basename "$app" .app)\" AND messageType >= error)" \
   > "$log.unified" 2>&1 &
 stream=$!
+# why: bash runs this trap with the redirection of the command that failed, so it names stderr itself.
+trap '{ kill "$stream" 2> /dev/null || true; xcrun simctl terminate "$udid" "$id" 2> /dev/null || true; for f in "$log" "$log.unified"; do if [ -e "$f" ]; then echo "== $f"; tail -200 "$f"; else echo "== $f was not created"; fi; done; find "$HOME/Library/Logs/DiagnosticReports" -name "$(basename "$app" .app)*" -exec head -c 12000 {} \;; } >&2' EXIT
 sleep 3
-app_pid=$(xcrun simctl launch --stdout="$log" --stderr="$log.stderr" "$udid" "$id" | awk '{print $NF}')
-trap 'kill "$stream" 2> /dev/null || true; xcrun simctl terminate "$udid" "$id" 2> /dev/null || true; for f in "$log" "$log.stderr" "$log.unified"; do echo "== $f"; tail -200 "$f"; done; find "$HOME/Library/Logs/DiagnosticReports" -name "$(basename "$app" .app)*" -exec head -c 12000 {} \;' EXIT
-alive() { kill -0 "$app_pid" 2> /dev/null; }
+xcrun simctl launch --console "$udid" "$id" > "$log" 2>&1 &
+console=$!
+alive() { kill -0 "$console" 2> /dev/null; }
 
-wait_for_result alive "$log" "$log.stderr" "$log.unified"
+wait_for_result alive "$log"
 stays_alive alive
-no_fatal_lines "$log" "$log.stderr" "$log.unified"
-print_result "$log" "$log.stderr" "$log.unified" > "$result"
+no_fatal_lines "$log" "$log.unified"
+print_result "$log" > "$result"

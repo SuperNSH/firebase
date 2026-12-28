@@ -17,6 +17,7 @@ use crate::database::{Database, DatabaseReference};
 use crate::endpoint::decode_component;
 use crate::engine::{DisconnectAction, EngineListener, EventType, Update};
 use crate::link::{Registration, offline};
+use crate::long_poll;
 use crate::node::{Node, PRIORITY, Path};
 use crate::push::push_id;
 use crate::query::QueryParams;
@@ -28,7 +29,7 @@ use crate::validate::{
 pub type Query = DatabaseReference;
 
 const MIN_CACHE_BYTES: usize = 1_048_576;
-const MAX_CACHE_BYTES: usize = 104_857_600;
+const MAX_CACHE_BYTES: usize = 2 * 1024 * 1024;
 
 static DATABASES: Mutex<Vec<KnownDatabase>> = Mutex::new(Vec::new());
 
@@ -647,7 +648,9 @@ pub async fn set_persistence_enabled(db: &Database, enabled: bool) -> Result<(),
 
 pub fn set_persistence_cache_size_bytes(db: &Database, bytes: usize) -> Result<(), FirebaseError> {
     if !(MIN_CACHE_BYTES..=MAX_CACHE_BYTES).contains(&bytes) {
-        return Err(invalid_argument("the cache size is from 1 MB to 100 MB"));
+        return Err(invalid_argument(
+            "the cache size is from 1 MB to 2 MB: NSH Storage holds 5 MiB for the whole app",
+        ));
     }
     db.link()?.limit_saved(bytes);
     Ok(())
@@ -665,11 +668,18 @@ pub fn enable_logging(enabled: bool) {
     });
 }
 
-pub fn force_web_sockets() {}
+pub fn force_web_sockets() {
+    long_poll::force(false);
+}
 
 pub fn force_long_polling() -> Result<(), FirebaseError> {
-    Err(FirebaseError::new(
-        UNAVAILABLE,
-        "the database uses WebSockets only",
-    ))
+    if cfg!(target_arch = "wasm32") {
+        // why: the official SDK long polls in browsers with script tags, not fetch.
+        return Err(FirebaseError::new(
+            UNAVAILABLE,
+            "long polling needs a native app",
+        ));
+    }
+    long_poll::force(true);
+    Ok(())
 }

@@ -47,6 +47,7 @@ native='{
     "gone": {"value": {"value": null}}
   },
   "stream": {"http": "opened 204", "socket": "opened 101"},
+  "extras": {"copyUri": {"copied": {"size": 3}}},
   "files": {"gap": {"code": "ERR"}, "size": {"value": 5}, "read": {"value": [2, 3, 4]}},
   "authNative": {
     "features": ["auth-ui", "phone-auth", "secure-store", "session"],
@@ -69,6 +70,7 @@ stub=$(jq '.os = "linux" | .available = false | .configured = false | .capabilit
     .permission, .crashed, .analytics, .secure[]) = {code: "core/unavailable"}
   | .authNative.persistence.memoryOnly = true' <<< "$native")
 macos=$(jq '.os = "macos" | .capabilities.products = ["analytics", "crashlytics"] | .native.value.products = .capabilities.products
+  | .capabilities.features = ["auth-ui", "secure-store", "session"]
   | .calls.messaging[] = {code: "core/unavailable"} | (.fid, .permission, .secure[]) = {code: "core/unavailable"}' <<< "$native")
 ios=$(jq '.os = "ios" | .authNative.unclaimed = {code: "core/cancelled"}
   | .calls.auth["firebase.auth.verifyPhone"] = {code: "auth/missing-url-scheme"}' <<< "$native")
@@ -94,6 +96,7 @@ expect pass "a complete stub result" verify_stub .
 expect pass "a complete macOS result" verify_macos .
 expect fail "a macOS app that lists a product with no macOS SDK" verify_macos '.capabilities.products += ["perf"] | .native.value.products += ["perf"]'
 expect fail "a macOS app that lists installations without an id" verify_macos '.capabilities.products += ["installations"] | .native.value.products += ["installations"]'
+expect fail "a macOS app without the Apple sheets" verify_macos '.capabilities.features = ["secure-store", "session"]'
 expect fail "a macOS app without Crashlytics" verify_macos '.capabilities.products = ["analytics"] | .native.value.products = ["analytics"]'
 expect fail "a result without the auth probe" verify 'del(.authNative)'
 expect fail "an auth session that hangs" verify '.authNative.cancelled = {code: "probe/hung"}'
@@ -139,6 +142,10 @@ expect fail "a log without a result" has_result "$work/none.log" "$work/native.j
 } > "$work/parts.log"
 joins_parts() { [ "$(print_result "$work/parts.log" | jq -cS .)" = '{"calls":{"core":{"b":2},"perf":{"a":1}},"os":"web"}' ]; }
 expect pass "a result in parts" joins_parts
+expect pass "a result printed beside a log that does not exist" print_result "$work/none.log" "$work/parts.log"
+echo 'panicked at src/lib.rs' > "$work/fatal.log"
+expect fail "a failure line beside a log that does not exist" no_fatal_lines "$work/none.log" "$work/fatal.log"
+expect pass "no failure line beside a log that does not exist" no_fatal_lines "$work/none.log" "$work/parts.log"
 
 page() {
   local name=$1
@@ -148,7 +155,7 @@ page() {
 web() { ALIVE=10 "$here/web.sh" "$work/$1" "$work/$1.log" "$work/$1.json"; }
 crashing_web() {
   (
-    until has_result "$work/crash.log"; do sleep 1; done
+    wait_for_result true "$work/crash.log" || exit
     sleep 2
     node "$here/devtools.mjs" 9333 Page.crash || true
   ) &

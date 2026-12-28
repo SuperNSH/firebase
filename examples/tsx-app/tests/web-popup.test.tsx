@@ -43,11 +43,11 @@ const network = {
 
 type OpenSession = (args: { url: string; callbackScheme: string }) => unknown;
 
-function start(scenario: string, openSession: OpenSession): Promise<App> {
+function start(scenario: string, openSession: OpenSession, routes: Record<string, object> = network): Promise<App> {
   return open(ENTRY, {
     platform: "web",
     modules: { nsh: { "UrlScheme.url": PAGE } },
-    network,
+    network: routes,
     storage: { scenario },
     host: {
       handlers: {
@@ -88,6 +88,16 @@ describe("web popup sign-in", () => {
     expect(bodies(app, "accounts:signInWithIdp")).toEqual([
       { requestUri: RETURNED, sessionId: "session-1", returnIdpCredential: true, returnSecureToken: true },
     ]);
+  });
+
+  test("a popup on a second app runs against that app's project", async () => {
+    const second = Object.fromEntries(
+      Object.entries(network).map(([route, reply]) => [route.replace("demo-nsh-fake-api-key", "demo-nsh-second-api-key"), reply]),
+    );
+    const app = await start("secondary", returns, second);
+    expect(await outcome(app)).toEqual({ uid: "uid-google", operation: "signIn", provider: "google.com" });
+    const asked = app.requests().filter((request) => request.url.includes("accounts:createAuthUri"));
+    expect(asked.map((request) => request.url.endsWith("?key=demo-nsh-second-api-key"))).toEqual([true]);
   });
 
   test("the redirect form runs the same popup", async () => {

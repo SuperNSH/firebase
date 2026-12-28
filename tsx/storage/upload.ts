@@ -24,7 +24,8 @@ export type UploadAuth = TokenProvider;
 export interface UploadSource {
   size: number;
   contentType: string | null;
-  slice(start: number, end: number): Uint8Array | Blob;
+  slice(start: number, end: number): Uint8Array | Blob | Promise<Uint8Array>;
+  release?(): Promise<void>;
 }
 
 export interface UploadJob {
@@ -44,6 +45,7 @@ export class UploadTask extends StorageTask {
   private session: string | null;
   private chunkSize = CHUNK_SIZE;
   private backoff = new Backoff();
+  private dropped = false;
 
   constructor(ref: StorageRef, job: UploadJob) {
     super(ref, job.size);
@@ -59,8 +61,20 @@ export class UploadTask extends StorageTask {
   }
 
   protected async transfer(signal: AbortSignal): Promise<ObjectMetadata> {
+    try {
+      const metadata = await this.sendAll(signal);
+      if (!signal.aborted) await this.release();
+      return metadata;
+    } catch (thrown) {
+      if (!signal.aborted) await this.release();
+      throw thrown;
+    }
+  }
+
+  private async sendAll(signal: AbortSignal): Promise<ObjectMetadata> {
     this.ref.assertObject();
     const source = (this.source ??= await this.job.open());
+    if (this.dropped) await this.release();
     if (signal.aborted) return this.metadata;
     this.report(this.snapshot.bytesTransferred, source.size);
     this.backoff = new Backoff();
@@ -77,7 +91,13 @@ export class UploadTask extends StorageTask {
     }
   }
 
+  private async release(): Promise<void> {
+    await this.source?.release?.();
+  }
+
   protected override canceled(): void {
+    this.dropped = true;
+    void this.release();
     if (this.session === null) return;
     this.send({ url: this.session, command: "cancel" }).catch(() => {});
   }
@@ -106,7 +126,7 @@ export class UploadTask extends StorageTask {
         command,
         signal,
         headers: { "X-Goog-Upload-Offset": String(offset), "Content-Type": "application/octet-stream" },
-        body: offset === end ? undefined : slice(source, offset, end),
+        body: offset === end ? undefined : await slice(source, offset, end),
       });
       if (uploadStatus(response, last ? ["final"] : ["active", "final"]) === "final") {
         return parseObjectMetadata(jsonOf(response));
@@ -169,9 +189,9 @@ export class UploadTask extends StorageTask {
   }
 }
 
-function slice(source: UploadSource, start: number, end: number): Uint8Array | Blob {
+async function slice(source: UploadSource, start: number, end: number): Promise<Uint8Array | Blob> {
   try {
-    return source.slice(start, end);
+    return await source.slice(start, end);
   } catch {
     throw new FirebaseError(CANNOT_SLICE_BLOB, "the data to upload could not be read");
   }

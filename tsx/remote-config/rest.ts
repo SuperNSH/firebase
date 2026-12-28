@@ -1,4 +1,4 @@
-import { locale, localeSettings } from "nsh";
+import { appInfo, locale, localeSettings, platform } from "nsh";
 import { FirebaseError, requestText, SDK_VERSION } from "../core";
 import type { FirebaseApp } from "../core";
 import { getInstallations } from "../installations";
@@ -33,10 +33,15 @@ export function namespaceUrl(app: FirebaseApp, service: "remoteConfig" | "remote
 function deviceFields(): Record<string, string> {
   const language = locale();
   const region = language.split("-").slice(1).find((part) => part.length !== 4);
+  const { id, version, build } = appInfo();
   return {
     language_code: language,
     time_zone: localeSettings().timeZone,
     ...(region ? { country_code: region } : {}),
+    ...(version ? { app_version: version } : {}),
+    ...(build === null ? {} : { app_build: String(build) }),
+    ...(id ? { package_name: id } : {}),
+    ...(platform.version === "0.0" ? {} : { platform_version: platform.version }),
   };
 }
 

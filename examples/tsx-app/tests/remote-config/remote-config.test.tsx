@@ -83,6 +83,9 @@ describe("remote config over REST", () => {
       language_code: "en-US",
       country_code: "US",
       time_zone: "UTC",
+      app_version: "0.1.0",
+      app_build: "1",
+      package_name: "dev.nsh.firebase.remoteconfig",
     });
     await app.press("id:values");
     await app.waitFor("text:3 greeting=default/default count=3/default on=true/default");

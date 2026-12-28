@@ -1,5 +1,8 @@
 use std::collections::BTreeMap;
+use std::future::ready;
 use std::sync::Mutex;
+
+use futures_util::future::LocalBoxFuture;
 
 use nsh_firebase_core::{FirebaseError, error::UNAVAILABLE, lock};
 use serde_json::{Value as JsonValue, json};
@@ -20,6 +23,14 @@ pub trait KeyValueStore: Send + Sync {
             UNAVAILABLE,
             "this persistence has no access groups",
         ))
+    }
+
+    fn use_access_group<'a>(
+        &'a self,
+        group: Option<&'a str>,
+        _key: &'a str,
+    ) -> LocalBoxFuture<'a, Result<(), FirebaseError>> {
+        Box::pin(ready(self.set_access_group(group)))
     }
 }
 

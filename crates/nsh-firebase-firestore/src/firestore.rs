@@ -13,13 +13,16 @@ use nsh_core::{
 };
 use nsh_firebase_core::{
     AuthScheme, EmulatedService, EmulatorEndpoint, FirebaseApp, FirebaseError, FirebaseService,
-    LogLevel, RequestHeaderOptions, lock, logging::log, send,
+    LogLevel, RequestHeaderOptions, Subscription, lock,
+    logging::log,
+    saved::{cache_room, remove_saved_except, token_subject},
+    send,
 };
 use serde_json::{Value as JsonValue, json};
 
 use crate::{
     bundle::LoadBundleTask,
-    cache::{LocalCache, Overlaid, unchanged, wire_doc},
+    cache::{LocalCache, Overlaid, Unsent, unchanged, wire_doc},
     codec::{decode_fields, fields_from_json, fields_to_json, value_from_json},
     engine::ViewDoc,
     index_manager::{PersistentCacheIndexManager, parse_index_text},
@@ -28,13 +31,15 @@ use crate::{
     mock_token::MockUserToken,
     pipeline::PipelineSource,
     query::{Direction, Query, WhereOp},
+    queue::offline,
     reference::{CollectionReference, DocumentReference},
     snapshot::StoredDocument,
     transaction::{Transaction, TransactionOptions, run_transaction},
     wire::{
-        DEFAULT_DATABASE, FAILED_PRECONDITION, Object, UNAVAILABLE, emulator_base, encode_path,
-        encode_segment, ensure_ok, invalid_argument, invalid_response, is_missing_document,
-        parse_body, parse_stream, path_from_name, split_collection_path, split_doc_path,
+        CANCELLED, DEFAULT_DATABASE, FAILED_PRECONDITION, Object, UNAVAILABLE, emulator_base,
+        encode_path, encode_segment, ensure_ok, invalid_argument, invalid_response,
+        is_missing_document, parse_body, parse_stream, path_from_name, split_collection_path,
+        split_doc_path,
     },
     write::{SetOptions, WriteBatch},
 };
@@ -90,6 +95,8 @@ struct State {
     terminated: bool,
     memory_only: bool,
     index_auto_creation: bool,
+    user: Option<String>,
+    cache_bytes: Option<usize>,
 }
 
 #[derive(Default)]
@@ -97,6 +104,12 @@ struct CacheSlot {
     cache: Option<LocalCache>,
     save_scheduled: bool,
 }
+
+thread_local! {
+    static USER_WATCHES: RefCell<Vec<(Firestore, Subscription)>> = const { RefCell::new(Vec::new()) };
+}
+
+const MIN_CACHE_BYTES: i64 = 1_048_576;
 
 struct Inner {
     app: Arc<FirebaseApp>,
@@ -253,6 +266,25 @@ impl Firestore {
 
     pub fn set_auth_token(&self, token: Option<String>) {
         lock(&self.inner.state).auth_token = token;
+        self.follow_user();
+    }
+
+    pub fn set_cache_size_bytes(&self, bytes: i64) -> Result<(), FirebaseError> {
+        if bytes != -1 && bytes < MIN_CACHE_BYTES {
+            return Err(invalid_argument(format!(
+                "the cache size is at least {MIN_CACHE_BYTES} bytes, or -1 for no limit of its own"
+            )));
+        }
+        let limit = usize::try_from(bytes).ok();
+        if limit.is_some_and(|limit| limit > MAX_SAVED_BYTES) {
+            log(
+                LogLevel::Warn,
+                "firestore",
+                "the cache on this device never grows past 2 MiB",
+            );
+        }
+        lock(&self.inner.state).cache_bytes = limit;
+        Ok(())
     }
 
     pub fn terminate(&self) {
@@ -260,6 +292,8 @@ impl Firestore {
         if let Some(live) = forget_live(self) {
             live.terminate();
         }
+        USER_WATCHES.with_borrow_mut(|watches| watches.retain(|(known, _)| known != self));
+        self.save_writes();
         self.save_cache();
     }
 
@@ -316,8 +350,10 @@ impl Firestore {
             ));
         }
         lock(&self.inner.cache).cache = None;
-        if let Some(key) = self.storage_key() {
-            Storage::remove_item(&key);
+        if let Some(scope) = self.storage_scope() {
+            Storage::remove_item(&format!("nsh.firebase.firestore.{scope}"));
+            remove_saved_except(&format!("nsh.firebase.firestore.{scope}.user."), "");
+            remove_saved_except(&format!("nsh.firebase.firestore-writes.{scope}.user."), "");
         }
         Ok(())
     }
@@ -326,47 +362,153 @@ impl Firestore {
         existing_live(self).is_some_and(|live| !live.network_enabled())
     }
 
-    fn storage_key(&self) -> Option<String> {
+    fn storage_scope(&self) -> Option<String> {
         if !self.persistence_enabled() || engine_id().is_none() {
             return None;
         }
         Some(format!(
-            "nsh.firebase.firestore.{}.{}.{}",
+            "{}.{}.{}",
             self.inner.app.name,
             self.rest_base(),
             self.database_name()
         ))
     }
 
-    fn load_cache(&self) -> (LocalCache, Vec<Vec<JsonValue>>) {
-        let mut cache = LocalCache::new(&self.database_name());
-        let Some(text) = self.storage_key().and_then(|key| Storage::get_item(&key)) else {
-            return (cache, Vec::new());
-        };
-        match serde_json::from_str::<JsonValue>(&text) {
-            Ok(saved) => cache.restore(&saved),
-            Err(_) => log(
-                LogLevel::Warn,
-                "firestore",
-                "the saved cache could not be read",
-            ),
+    pub(crate) fn user(&self) -> Option<String> {
+        lock(&self.inner.state).user.clone()
+    }
+
+    fn known_user(&self) -> Option<String> {
+        let manual = lock(&self.inner.state).auth_token.clone();
+        match manual {
+            Some(token) => Some(token_subject(Some(&token))),
+            None => self
+                .inner
+                .app
+                .announced_auth_token()
+                .map(|token| token_subject(token.as_deref())),
         }
-        let writes = cache.take_saved_writes();
-        (cache, writes)
+    }
+
+    pub(crate) fn follow_user(&self) {
+        self.watch_user();
+        if let Some(user) = self.known_user() {
+            self.set_user(user);
+        }
+    }
+
+    pub(crate) async fn settle_user(&self) {
+        self.follow_user();
+        if self.known_user().is_none()
+            && let Ok(token) = self.inner.app.auth_token(false).await
+        {
+            self.set_user(token_subject(token.as_deref()));
+        }
+    }
+
+    fn watch_user(&self) {
+        if engine_id().is_none() || self.is_terminated() {
+            return;
+        }
+        if USER_WATCHES.with_borrow(|watches| watches.iter().any(|(known, _)| known == self)) {
+            return;
+        }
+        let firestore = self.clone();
+        let watch = self.inner.app.on_auth_token_changed(move |_| {
+            let firestore = firestore.clone();
+            detached(async move { firestore.follow_user() });
+        });
+        USER_WATCHES.with_borrow_mut(|watches| watches.push((self.clone(), watch)));
+    }
+
+    fn set_user(&self, user: String) {
+        let previous = {
+            let mut state = lock(&self.inner.state);
+            if state.user.as_deref() == Some(user.as_str()) {
+                return;
+            }
+            state.user.replace(user.clone())
+        };
+        let held = lock(&self.inner.cache).cache.take();
+        let Some(previous) = previous else {
+            if let Some(held) = held {
+                self.update_cache(|cache| cache.merge(held));
+                self.save_writes();
+            }
+            return;
+        };
+        if let Some(scope) = self.storage_scope() {
+            if let Some(held) = held {
+                write_saved(
+                    format!("nsh.firebase.firestore-writes.{scope}.user.{previous}"),
+                    held.writes_text(),
+                );
+            }
+            remove_saved_except(
+                &format!("nsh.firebase.firestore.{scope}.user."),
+                &format!("nsh.firebase.firestore.{scope}.user.{user}"),
+            );
+        }
+        if let Some(live) = existing_live(self) {
+            live.cancel_waiters();
+            let firestore = self.clone();
+            detached(async move {
+                if let Some(live) = existing_live(&firestore) {
+                    live.user_changed();
+                }
+            });
+        }
+    }
+
+    fn load_cache(&self) -> LocalCache {
+        let mut cache = LocalCache::new(&self.database_name());
+        let (Some(scope), Some(user)) = (self.storage_scope(), self.user()) else {
+            return cache;
+        };
+        let key = format!("nsh.firebase.firestore.{scope}.user.{user}");
+        let writes_key = format!("nsh.firebase.firestore-writes.{scope}.user.{user}");
+        let legacy_key = format!("nsh.firebase.firestore.{scope}");
+        let current = Storage::get_item(&key);
+        let legacy = Storage::get_item(&legacy_key);
+        let migrated = current.is_none() && legacy.is_some();
+        if let Some(text) = current.or(legacy) {
+            match serde_json::from_str::<JsonValue>(&text) {
+                Ok(saved) => cache.restore(&saved),
+                Err(_) => log(
+                    LogLevel::Warn,
+                    "firestore",
+                    "the saved cache could not be read",
+                ),
+            }
+        }
+        if let Some(saved) = Storage::get_item(&writes_key)
+            .and_then(|text| serde_json::from_str::<JsonValue>(&text).ok())
+        {
+            cache.restore_writes(&saved);
+        }
+        Storage::remove_item(&legacy_key);
+        if migrated {
+            write_saved(writes_key, cache.writes_text());
+            write_saved(key, Some(cache.documents_text(MAX_SAVED_BYTES)));
+        }
+        cache
     }
 
     pub(crate) fn with_cache<R>(&self, change: impl FnOnce(&mut LocalCache) -> R) -> R {
-        let mut saved_writes = Vec::new();
-        let result = {
+        let (result, unsent) = {
             let mut slot = lock(&self.inner.cache);
-            let cache = slot.cache.get_or_insert_with(|| {
-                let (cache, writes) = self.load_cache();
-                saved_writes = writes;
-                cache
-            });
-            change(cache)
+            let cache = slot.cache.get_or_insert_with(|| self.load_cache());
+            let result = change(cache);
+            (result, cache.has_unsent())
         };
-        self.resend(saved_writes);
+        if unsent && engine_id().is_some() && !self.is_terminated() {
+            let firestore = self.clone();
+            detached(async move {
+                if !firestore.is_terminated() {
+                    live_of(&firestore).adopt();
+                }
+            });
+        }
         result
     }
 
@@ -375,20 +517,33 @@ impl Firestore {
         self.schedule_save();
     }
 
-    fn resend(&self, writes: Vec<Vec<JsonValue>>) {
-        if writes.is_empty() || engine_id().is_none() || self.is_terminated() {
+    pub(crate) fn take_unsent(&self) -> Vec<Unsent> {
+        let mut slot = lock(&self.inner.cache);
+        slot.cache
+            .get_or_insert_with(|| self.load_cache())
+            .take_unsent()
+    }
+
+    pub(crate) fn forget_unsent(&self, user: &str, key: &str) {
+        let Some(scope) = self.storage_scope() else {
             return;
-        }
-        for batch in writes {
-            let firestore = self.clone();
-            detached(async move {
-                let _ = firestore.write(batch).await;
-            });
-        }
+        };
+        let writes_key = format!("nsh.firebase.firestore-writes.{scope}.user.{user}");
+        let Some(saved) = Storage::get_item(&writes_key)
+            .and_then(|text| serde_json::from_str::<JsonValue>(&text).ok())
+        else {
+            return;
+        };
+        let mut cache = LocalCache::new(&self.database_name());
+        cache.restore_writes(&saved);
+        let mut unsent = cache.take_unsent();
+        unsent.retain(|(_, meta)| meta.key != key);
+        cache.keep_unsent(unsent);
+        write_saved(writes_key, cache.writes_text());
     }
 
     pub(crate) fn schedule_save(&self) {
-        if self.storage_key().is_none() {
+        if self.storage_scope().is_none() {
             return;
         }
         if std::mem::replace(&mut lock(&self.inner.cache).save_scheduled, true) {
@@ -403,20 +558,94 @@ impl Firestore {
     }
 
     fn save_cache(&self) {
-        let Some(key) = self.storage_key() else {
+        let (Some(scope), Some(user)) = (self.storage_scope(), self.user()) else {
+            return;
+        };
+        let key = format!("nsh.firebase.firestore.{scope}.user.{user}");
+        let limit = lock(&self.inner.state)
+            .cache_bytes
+            .map_or(MAX_SAVED_BYTES, |bytes| bytes.min(MAX_SAVED_BYTES));
+        let room = cache_room(&key, limit);
+        let text = match &lock(&self.inner.cache).cache {
+            Some(cache) => cache.documents_text(room),
+            None => return,
+        };
+        write_saved(key, Some(text));
+    }
+
+    pub(crate) fn save_writes(&self) {
+        let (Some(scope), Some(user)) = (self.storage_scope(), self.user()) else {
             return;
         };
         let text = match &lock(&self.inner.cache).cache {
-            Some(cache) => cache.trimmed(MAX_SAVED_BYTES),
+            Some(cache) => cache.writes_text(),
             None => return,
         };
-        if Storage::set_item(key, text).is_err() {
-            log(
-                LogLevel::Warn,
-                "firestore",
-                "the cache could not be saved on this device",
-            );
+        write_saved(
+            format!("nsh.firebase.firestore-writes.{scope}.user.{user}"),
+            text,
+        );
+    }
+
+    pub(crate) fn cached_docs(&self, target: &LiveTarget) -> Vec<LiveDoc> {
+        self.with_cache(|cache| match target {
+            LiveTarget::Document(path) => {
+                cache.lookup(path).flatten().cloned().into_iter().collect()
+            }
+            LiveTarget::Query { .. } => cache
+                .query(target, &unchanged, &[])
+                .into_iter()
+                .map(|view| view.doc)
+                .collect(),
+        })
+    }
+
+    pub(crate) async fn begin_transaction(
+        &self,
+        user: Option<&str>,
+    ) -> Result<String, FirebaseError> {
+        let response = self
+            .request_as(":beginTransaction", Some(&json!({})), user)
+            .await?;
+        let answer = parse_body(&ensure_ok(response)?.text())?;
+        answer["transaction"]
+            .as_str()
+            .map(str::to_owned)
+            .ok_or_else(|| invalid_response("the server began a transaction without a name"))
+    }
+
+    pub(crate) async fn update_times(&self, paths: &[String]) -> Result<JsonValue, FirebaseError> {
+        let results = self
+            .stream("batchGet", &[], json!({ "documents": paths }))
+            .await?;
+        let mut times = Object::new();
+        for result in &results {
+            if let Some(name) = result.get("missing").and_then(JsonValue::as_str) {
+                times.insert(name.to_owned(), JsonValue::Null);
+            }
+            if let Some(found) = result.get("found")
+                && let Some(name) = found["name"].as_str()
+            {
+                times.insert(name.to_owned(), found["updateTime"].clone());
+            }
         }
+        Ok(JsonValue::Object(times))
+    }
+
+    pub(crate) async fn commit_as(
+        &self,
+        user: Option<&str>,
+        writes: Vec<JsonValue>,
+        transaction: Option<&str>,
+    ) -> Result<Option<String>, FirebaseError> {
+        self.assert_running()?;
+        let mut body = json!({ "writes": writes });
+        if let Some(transaction) = transaction {
+            body["transaction"] = json!(transaction);
+        }
+        let response = ensure_ok(self.request_as(":commit", Some(&body), user).await?)?;
+        let answer: JsonValue = serde_json::from_str(&response.text()).unwrap_or_default();
+        Ok(answer["commitTime"].as_str().map(str::to_owned))
     }
 
     fn overlay(&self, path: &str, doc: Option<LiveDoc>) -> Overlaid {
@@ -428,11 +657,13 @@ impl Firestore {
 
     pub(crate) fn cached_document(&self, path: &str) -> Result<Option<Overlaid>, FirebaseError> {
         self.assert_running()?;
+        self.follow_user();
         Ok(self.with_cache(|cache| cache.read(path, &|path, doc| self.overlay(path, doc))))
     }
 
     pub(crate) fn cached_query(&self, target: &LiveTarget) -> Result<Vec<ViewDoc>, FirebaseError> {
         self.assert_running()?;
+        self.follow_user();
         let written = existing_live(self)
             .map(|live| live.written_paths())
             .unwrap_or_default();
@@ -484,7 +715,30 @@ impl Firestore {
     }
 
     pub async fn get_doc(&self, path: &str) -> Result<DocSnapshot, FirebaseError> {
-        let path = format!("/{}", encode_path(&split_doc_path(path)?));
+        let segments = split_doc_path(path)?;
+        match self.get_doc_from_server(&segments).await {
+            Err(error) if offline(&error) => {
+                let cached = self.cached_document(&segments.join("/"))?;
+                let Some(cached) = cached else {
+                    return Err(error);
+                };
+                let data = cached
+                    .doc
+                    .map(|doc| StoredDocument::from_live(&doc, self))
+                    .transpose()?;
+                Ok(DocSnapshot {
+                    exists: data.is_some(),
+                    data: data
+                        .map(|stored| fields_to_json(&stored.fields))
+                        .transpose()?,
+                })
+            }
+            result => result,
+        }
+    }
+
+    async fn get_doc_from_server(&self, segments: &[String]) -> Result<DocSnapshot, FirebaseError> {
+        let path = format!("/{}", encode_path(segments));
         let response = self.request(&path, None).await?;
         if is_missing_document(&response) {
             return Ok(DocSnapshot {
@@ -556,6 +810,7 @@ impl Firestore {
         &self,
         references: &[&DocumentReference],
     ) -> Result<Vec<Option<StoredDocument>>, FirebaseError> {
+        self.settle_user().await;
         let names: Vec<String> = references
             .iter()
             .map(|reference| reference.name())
@@ -599,6 +854,7 @@ impl Firestore {
         parent: &[String],
         structured_query: JsonValue,
     ) -> Result<Vec<StoredDocument>, FirebaseError> {
+        self.settle_user().await;
         let body = json!({ "structuredQuery": structured_query });
         let results = self.stream("runQuery", parent, body).await?;
         self.update_cache(|cache| {
@@ -644,10 +900,7 @@ impl Firestore {
         if writes.is_empty() {
             return Ok(None);
         }
-        let body = json!({ "writes": writes });
-        let response = ensure_ok(self.request(":commit", Some(&body)).await?)?;
-        let answer: JsonValue = serde_json::from_str(&response.text()).unwrap_or_default();
-        Ok(answer["commitTime"].as_str().map(str::to_owned))
+        self.commit_as(None, writes, None).await
     }
 
     pub(crate) async fn listen_headers(
@@ -694,6 +947,15 @@ impl Firestore {
         path: &str,
         body: Option<&JsonValue>,
     ) -> Result<HttpResponse, FirebaseError> {
+        self.request_as(path, body, None).await
+    }
+
+    async fn request_as(
+        &self,
+        path: &str,
+        body: Option<&JsonValue>,
+        user: Option<&str>,
+    ) -> Result<HttpResponse, FirebaseError> {
         self.assert_running()?;
         if existing_live(self).is_some_and(|live| !live.network_enabled()) {
             return Err(FirebaseError::new(UNAVAILABLE, "the network is disabled"));
@@ -707,9 +969,9 @@ impl Firestore {
         ]);
         let base = self.rest_base();
         let url = format!("{}/v1/{documents}{path}", base.trim_end_matches('/'));
-        let (response, renewable) = self.attempt(&url, body, false).await?;
+        let (response, renewable) = self.attempt(&url, body, user, false).await?;
         if response.status() == 401 && renewable {
-            return Ok(self.attempt(&url, body, true).await?.0);
+            return Ok(self.attempt(&url, body, user, true).await?.0);
         }
         Ok(response)
     }
@@ -718,6 +980,7 @@ impl Firestore {
         &self,
         url: &str,
         body: Option<&JsonValue>,
+        user: Option<&str>,
         force_refresh: bool,
     ) -> Result<(HttpResponse, bool), FirebaseError> {
         let own_token = lock(&self.inner.state).auth_token.clone();
@@ -731,6 +994,20 @@ impl Firestore {
             })
             .await?;
         let renewable = headers.iter().any(|(name, _)| name == "Authorization");
+        if let Some(user) = user {
+            let sent = token_subject(own_token.as_deref().or_else(|| {
+                headers
+                    .iter()
+                    .find(|(name, _)| name == "Authorization")
+                    .and_then(|(_, value)| value.strip_prefix("Bearer "))
+            }));
+            if sent != user {
+                if self.known_user().is_none() {
+                    self.set_user(sent);
+                }
+                return Err(FirebaseError::new(CANCELLED, "the signed-in user changed"));
+            }
+        }
         let mut request = match body {
             Some(body) => HttpRequest::post(url, body.to_string().into_bytes())
                 .header("Content-Type", "application/json"),
@@ -753,5 +1030,19 @@ impl Firestore {
             ));
         }
         Ok(())
+    }
+}
+
+fn write_saved(key: String, text: Option<String>) {
+    let Some(text) = text else {
+        Storage::remove_item(&key);
+        return;
+    };
+    if Storage::set_item(key, text).is_err() {
+        log(
+            LogLevel::Warn,
+            "firestore",
+            "the cache could not be saved on this device",
+        );
     }
 }

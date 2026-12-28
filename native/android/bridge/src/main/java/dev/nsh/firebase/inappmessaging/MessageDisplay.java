@@ -2,8 +2,10 @@ package dev.nsh.firebase.inappmessaging;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.graphics.Bitmap;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.ImageView;
 
 import com.google.firebase.inappmessaging.FirebaseInAppMessaging;
 import com.google.firebase.inappmessaging.FirebaseInAppMessagingDisplay;
@@ -41,8 +43,8 @@ final class MessageDisplay implements FirebaseInAppMessagingDisplay {
     }
 
     private final Map<String, Shown> shown = new HashMap<>();
-    private boolean installed;
-    private boolean custom;
+    private FirebaseInAppMessaging installedOn;
+    private volatile boolean custom;
 
     private MessageDisplay() {}
 
@@ -50,10 +52,10 @@ final class MessageDisplay implements FirebaseInAppMessagingDisplay {
         return INSTANCE;
     }
 
-    void install(FirebaseInAppMessaging messaging) {
-        if (installed) return;
+    synchronized void install(FirebaseInAppMessaging messaging) {
+        if (installedOn == messaging) return;
         messaging.setMessageDisplayComponent(this);
-        installed = true;
+        installedOn = messaging;
     }
 
     void setCustom(boolean enabled) {
@@ -88,13 +90,32 @@ final class MessageDisplay implements FirebaseInAppMessagingDisplay {
     }
 
     private void present(String id, MessageContent content) {
+        if (content.imageUrl == null) {
+            open(id, content, null);
+            return;
+        }
+        new Thread(() -> {
+            Bitmap image = MessageImage.fetch(content.imageUrl);
+            MAIN.post(() -> {
+                if (!shown.containsKey(id)) return;
+                if (image == null
+                        && !MessageImage.worthShowingWithoutImage(content.imageOnly, content.title, content.body)) {
+                    reportQuietly(id, "error", "imageFetch");
+                } else {
+                    open(id, content, image);
+                }
+            });
+        }, "nsh-firebase-message-image").start();
+    }
+
+    private void open(String id, MessageContent content, Bitmap image) {
         Activity activity = NshFirebaseActivities.current();
         if (activity == null) {
             reportQuietly(id, "error", null);
             return;
         }
         AlertDialog.Builder builder = new AlertDialog.Builder(activity)
-                .setTitle(content.title)
+                .setTitle(image != null && content.imageOnly ? null : content.title)
                 .setMessage(content.body)
                 .setNegativeButton("Close", (dialog, which) -> reportQuietly(id, "dismiss", "clickedCancel"))
                 .setOnCancelListener(dialog -> reportQuietly(id, "dismiss", "unknown"));
@@ -105,6 +126,12 @@ final class MessageDisplay implements FirebaseInAppMessagingDisplay {
         }
         if (secondary != null) {
             builder.setNeutralButton(secondary.title, (dialog, which) -> reportQuietly(id, "click", secondary.id));
+        }
+        if (image != null) {
+            ImageView picture = new ImageView(activity);
+            picture.setImageBitmap(image);
+            picture.setAdjustViewBounds(true);
+            builder.setView(picture);
         }
         AlertDialog dialog = builder.create();
         dialog.setOnShowListener(shownDialog -> reportQuietly(id, "impression", null));

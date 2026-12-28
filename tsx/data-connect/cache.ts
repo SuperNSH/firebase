@@ -1,5 +1,6 @@
 import { platform, Storage } from "nsh";
 import { log } from "../core/log";
+import { cacheRoom, utf8Length } from "../core/saved";
 import type { ServerResponse } from "./stream";
 import { canonicalJson } from "./values";
 
@@ -120,16 +121,22 @@ function entitiesOf(node: Node): string[] {
   return [...(node.entity === undefined ? [] : [node.entity]), ...children.flatMap(entitiesOf)];
 }
 
-function evictOldest(state: State): boolean {
-  const [oldest] = Object.entries(state.trees).sort(([, a], [, b]) => a.accessedAt - b.accessedAt);
-  if (!oldest) return false;
-  delete state.trees[oldest[0]];
+function evictOldest(state: State, excess: number): boolean {
+  const oldest = Object.entries(state.trees).sort(([, a], [, b]) => a.accessedAt - b.accessedAt);
+  const gone = new Set<string>();
+  let freed = 0;
+  for (const [query, tree] of oldest) {
+    if (freed >= excess) break;
+    freed += utf8Length(JSON.stringify(tree)) + utf8Length(query);
+    delete state.trees[query];
+    gone.add(query);
+  }
   const used = new Set(Object.values(state.trees).flatMap((tree) => entitiesOf(tree.root)));
   for (const [id, entity] of Object.entries(state.entities)) {
-    if (used.has(id)) entity.queries = entity.queries.filter((query) => query !== oldest[0]);
+    if (used.has(id)) entity.queries = entity.queries.filter((query) => !gone.has(query));
     else delete state.entities[id];
   }
-  return true;
+  return gone.size > 0;
 }
 
 export class QueryCache {
@@ -198,10 +205,18 @@ export class QueryCache {
   }
 
   private async save(user: string | null, state: State): Promise<void> {
-    let text = JSON.stringify(state);
-    while (text.length > STORED_LIMIT && evictOldest(state)) text = JSON.stringify(state);
+    const key = this.key(user);
+    const own = `nsh.firebase.data-connect.${this.scope}.`;
     try {
-      await Storage.setItem(this.key(user), text);
+      for (const known of await Storage.keys()) {
+        if (known === key || !known.startsWith(own)) continue;
+        const rest = known.slice(own.length);
+        if (rest === "anonymous" || rest.startsWith("user.")) await Storage.removeItem(known);
+      }
+      const room = await cacheRoom(key, STORED_LIMIT);
+      let text = JSON.stringify(state);
+      while (utf8Length(text) > room && evictOldest(state, utf8Length(text) - room)) text = JSON.stringify(state);
+      await Storage.setItem(key, text);
     } catch {
       log("warn", "data-connect", "the cache could not be stored");
     }

@@ -14,8 +14,8 @@ const network = {
   [LOOKUP]: { body: { users: [{ localId: "uid-native" }] } },
 };
 
-async function run(scenario: string): Promise<{ app: App; value: unknown }> {
-  const app = await open(ENTRY, { platform: "ios", network, storage: { scenario } });
+async function run(scenario: string, routes = network): Promise<{ app: App; value: unknown }> {
+  const app = await open(ENTRY, { platform: "ios", network: routes, storage: { scenario } });
   await app.waitUntil(() => app.texts().some((text) => /^(done|failed) /.test(text)));
   const text = app.texts().find((shown) => /^(done|failed) /.test(shown)) as string;
   if (text.startsWith("failed ")) throw new Error(text);
@@ -56,18 +56,59 @@ describe("secure persistence", () => {
     expect(await outcome("keyring")).toEqual([false, "fake-session", null]);
   });
 
+  test("an access group reads the session shared in it", async () => {
+    expect(await outcome("accessGroup")).toEqual(["own session", "shared session", "core/unavailable", "shared session"]);
+  });
+
   test("a keyring that fails is not mistaken for a missing one", async () => {
     expect(await outcome("brokenKeyring")).toEqual(["core/host-error", false]);
   });
 });
 
 describe("native sign-in sheets", () => {
-  test("an Apple sheet signs in with its identity token", async () => {
+  test("an Apple sheet signs in with its identity token and a nonce", async () => {
     const { app, value } = await run("apple");
-    expect(value).toEqual(["uid-native", ["firebase.auth.appleSignIn"]]);
+    const [uid, calls, nonce, credential] = value as [string, string[], string, Record<string, unknown>];
+    expect([uid, calls]).toEqual(["uid-native", ["firebase.auth.appleSignIn"]]);
+    expect(nonce.length).toBe(64);
+    expect(credential.authorizationCode).toBe("apple-code");
     const [body] = idpBodies(app);
     expect(body.postBody).toContain("id_token=apple-id-token");
     expect(body.postBody).toContain("providerId=apple.com");
+    expect(body.postBody).toContain(`nonce=${nonce}`);
+    expect(decodeURIComponent(body.postBody)).toContain('"firstName":"Ada","lastName":"Lovelace"');
+  });
+
+  test("the Apple authorization code stays on the credential of the reply", async () => {
+    const reply = { ...network[IDP].body, providerId: "apple.com", oauthIdToken: "apple-id-token" };
+    const { value } = await run("apple", { ...network, [IDP]: { body: reply } });
+    const [, , , credential] = value as [string, string[], string, Record<string, unknown>];
+    expect(credential.authorizationCode).toBe("apple-code");
+  });
+
+  test("a provider without a sheet signs in through the browser", async () => {
+    const { app, value } = await run("github");
+    const [uid, asked] = value as [string, Record<string, unknown>];
+    expect(uid).toBe("uid-native");
+    expect([asked.providerId, asked.appId, asked.bundleId, asked.authDomain, asked.scopes, asked.emulator]).toEqual([
+      "github.com",
+      "1:123456789012:ios:abc123def456",
+      "dev.nsh.demo",
+      "demo-nsh.firebaseapp.com",
+      ["read:user"],
+      "127.0.0.1:19099",
+    ]);
+    const [body] = idpBodies(app);
+    expect(body.sessionId).toBe("fake-session");
+    expect(body.requestUri).toContain("code=fake");
+  });
+
+  test("Apple without a sheet and Facebook are refused before a browser opens", async () => {
+    expect(await outcome("noSheets")).toEqual([["core/unavailable", true], ["core/unavailable", true], []]);
+  });
+
+  test("phone verification runs on the app of the auth that asked", async () => {
+    expect(await outcome("phone")).toEqual(["second-app"]);
   });
 
   test("a Google sheet without a client id is refused before it opens", async () => {

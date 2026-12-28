@@ -414,6 +414,12 @@ export interface WireCalls {
       id?: string;
     };
   };
+  "firebase.analytics.getGoogleAnalyticsClientId": {
+    args: Record<string, never>;
+    reply: {
+      clientId: string;
+    };
+  };
   "firebase.analytics.logTransaction": {
     args: {
       transactionId: string;
@@ -801,6 +807,10 @@ export interface WireCalls {
       release: WireAppRelease | null;
     };
   };
+  "firebase.appDistribution.updateIfNewReleaseAvailable": {
+    args: Record<string, never>;
+    reply: Record<string, never>;
+  };
   "firebase.phoneNumberVerification.supportInfo": {
     args: {
       simSlot?: number;
@@ -849,6 +859,7 @@ export interface WireCalls {
   };
   "firebase.auth.verifyPhone": {
     args: {
+      app?: string;
       phoneNumber: string;
       timeoutMs?: number;
       resendToken?: string;
@@ -870,6 +881,12 @@ export interface WireCalls {
       authorizationCode?: string;
       fullName?: string;
       email?: string;
+      namePrefix?: string;
+      givenName?: string;
+      middleName?: string;
+      familyName?: string;
+      nameSuffix?: string;
+      nickname?: string;
     };
   };
   "firebase.auth.googleSignIn": {
@@ -912,6 +929,24 @@ export interface WireCalls {
       url: string;
     };
   };
+  "firebase.auth.providerSignIn": {
+    args: {
+      providerId: string;
+      apiKey: string;
+      authDomain: string;
+      appId: string;
+      bundleId?: string;
+      scopes?: Array<string>;
+      customParameters?: unknown;
+      tenantId?: string;
+      languageCode?: string;
+      emulator?: string;
+    };
+    reply: {
+      requestUri: string;
+      sessionId: string;
+    };
+  };
   "firebase.auth.recaptcha": {
     args: {
       siteKey: string;
@@ -925,6 +960,7 @@ export interface WireCalls {
   "firebase.auth.secureGet": {
     args: {
       key: string;
+      accessGroup?: string;
     };
     reply: {
       value: string | null;
@@ -934,12 +970,14 @@ export interface WireCalls {
     args: {
       key: string;
       value: string;
+      accessGroup?: string;
     };
     reply: Record<string, never>;
   };
   "firebase.auth.secureDelete": {
     args: {
       key: string;
+      accessGroup?: string;
     };
     reply: Record<string, never>;
   };
@@ -1087,13 +1125,15 @@ export const WIRE_TIMEOUTS: Partial<Record<keyof WireCalls, number>> = {
   "firebase.remote-config.fetchAndActivate": 70000,
   "firebase.remote-config.fetch": 70000,
   "firebase.appDistribution.signInTester": 0,
+  "firebase.appDistribution.updateIfNewReleaseAvailable": 0,
   "firebase.phoneNumberVerification.verifiedNumber": 0,
   "firebase.auth.verifyPhone": 120000,
   "firebase.auth.appleSignIn": 0,
   "firebase.auth.googleSignIn": 0,
-  "firebase.auth.gameCenter": 0,
+  "firebase.auth.gameCenter": 300000,
   "firebase.auth.playGames": 0,
   "firebase.auth.openSession": 300000,
+  "firebase.auth.providerSignIn": 300000,
   "firebase.auth.recaptcha": 120000,
 };
 
@@ -1104,6 +1144,7 @@ export const WIRE_FEATURES: Partial<Record<keyof WireCalls, string>> = {
   "firebase.auth.gameCenter": "auth-ui",
   "firebase.auth.playGames": "auth-ui",
   "firebase.auth.openSession": "session",
+  "firebase.auth.providerSignIn": "session",
   "firebase.auth.recaptcha": "recaptcha",
   "firebase.auth.secureGet": "secure-store",
   "firebase.auth.secureSet": "secure-store",
@@ -1129,6 +1170,7 @@ export const WIRE_REQUIRED: Partial<Record<keyof WireCalls, string[]>> = {
   "firebase.messaging.isNotificationDelegation": ["enabled"],
   "firebase.messaging.show": ["shown"],
   "firebase.messaging.setBadge": ["applied"],
+  "firebase.analytics.getGoogleAnalyticsClientId": ["clientId"],
   "firebase.crashlytics.didCrashDuringPreviousExecution": ["crashed"],
   "firebase.crashlytics.isCollectionEnabled": ["enabled"],
   "firebase.crashlytics.checkForUnsentReports": ["unsent"],
@@ -1157,6 +1199,7 @@ export const WIRE_REQUIRED: Partial<Record<keyof WireCalls, string[]>> = {
   "firebase.auth.gameCenter": ["playerId","publicKeyUrl","signature","salt","timestamp"],
   "firebase.auth.playGames": ["serverAuthCode"],
   "firebase.auth.openSession": ["url"],
+  "firebase.auth.providerSignIn": ["requestUri","sessionId"],
   "firebase.auth.recaptcha": ["token"],
   "firebase.auth.secureGet": ["value"],
   "firebase.storage.copyUri": ["path","size"],

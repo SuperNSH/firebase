@@ -3,10 +3,10 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 use futures_util::future::FutureExt;
 use nsh_firebase_ai::{
     AI, AIError, AIOptions, Content, ContentRequest, FunctionDeclaration, FunctionReference,
-    FunctionResponse, GenerateContentRequest, GenerateContentResponse, GenerativeModel, JsonSchema,
-    ModelParams, Part, RequestOptions, Role, SchemaParams, ServerErrorKind,
-    StartTemplateChatParams, TemplateFunctionDeclaration, TemplateTool, Tool, get_ai,
-    get_generative_model, get_template_generative_model, vertexai,
+    FunctionResponse, GenerateContentRequest, GenerateContentResponse, GenerativeModel,
+    InferenceMode, JsonSchema, ModelParams, Part, RequestOptions, Role, SchemaParams,
+    ServerErrorKind, StartChatParams, StartTemplateChatParams, TemplateFunctionDeclaration,
+    TemplateTool, Tool, get_ai, get_generative_model, get_template_generative_model, vertexai,
 };
 use nsh_firebase_core::FirebaseOptions;
 use serde_json::{Map, Value as JsonValue, json};
@@ -164,6 +164,49 @@ fn every_response_vector_reads_the_same() {
     for (vector, result) in list(&vectors("responses")).iter().zip(results) {
         assert_eq!(result, vector["expect"], "{}", name_of(vector));
     }
+}
+
+fn in_mode(mode: InferenceMode) -> GenerativeModel {
+    let params = ModelParams {
+        model: "gemini-x".to_owned(),
+        mode: Some(mode),
+        ..ModelParams::default()
+    };
+    get_generative_model(&AI::google_ai(&demo_app()), params, plain()).unwrap()
+}
+
+#[test]
+fn without_an_on_device_model_the_mode_decides_between_the_cloud_and_a_refusal() {
+    let (answers, sent) = run(vec![said("from the cloud")], || async {
+        let cloud = in_mode(InferenceMode::PreferOnDevice);
+        let cloud = cloud.generate_content("hi", plain()).await;
+        let only = in_mode(InferenceMode::OnlyOnDevice);
+        vec![
+            cloud.unwrap().text().unwrap(),
+            only.generate_content("hi", plain()).await.unwrap_err().code,
+            only.generate_content_stream("hi", plain())
+                .await
+                .err()
+                .unwrap()
+                .code,
+            only.count_tokens("hi", plain()).await.unwrap_err().code,
+            only.start_chat(StartChatParams::default())
+                .err()
+                .unwrap()
+                .code,
+        ]
+    });
+    assert_eq!(
+        answers,
+        [
+            "from the cloud",
+            "ai/unsupported",
+            "ai/unsupported",
+            "ai/unsupported",
+            "ai/unsupported"
+        ]
+    );
+    assert_eq!(sent.len(), 1);
 }
 
 #[test]

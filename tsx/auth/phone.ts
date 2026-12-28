@@ -90,6 +90,7 @@ async function sendCode(
   const tokens = resendTokens.get(auth) ?? new Map<string, string>();
   resendTokens.set(auth, tokens);
   const { verificationId, resendToken } = await verifyPhone({
+    app: auth.app.name,
     phoneNumber,
     timeoutMs,
     resendToken: forceResend ? tokens.get(phoneNumber) : undefined,

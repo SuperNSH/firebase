@@ -237,6 +237,7 @@ impl Functions {
         options: HttpsCallableOptions,
     ) -> Result<CallableStream, FunctionsError> {
         let mut request = StreamRequest::new("POST", url)
+            .idle_timeout(options.timeout)
             .header("Accept", "text/event-stream")
             .body(request_body(&data));
         for (name, value) in within(options.timeout, self.headers(url, options)).await? {

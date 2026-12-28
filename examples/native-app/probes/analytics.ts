@@ -12,6 +12,7 @@ export const analytics: Probe<"analytics"> = {
   "firebase.analytics.setDefaultEventParameters": { params: null },
   "firebase.analytics.appInstanceId": {},
   "firebase.analytics.sessionId": {},
+  "firebase.analytics.getGoogleAnalyticsClientId": {},
   "firebase.analytics.logTransaction": { transactionId: "0" },
   "firebase.analytics.initiateOnDeviceConversion": { kind: "email", value: "probe@example.com" },
 };

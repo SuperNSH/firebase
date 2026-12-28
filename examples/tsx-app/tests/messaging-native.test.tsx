@@ -99,7 +99,7 @@ describe("without a native module", () => {
   test("every call is unavailable and every subscription is a no-op", async () => {
     const run = await results("./messaging-unavailable-app.tsx");
     const codes = run.calls as Record<string, string>;
-    expect(Object.keys(codes).length).toBe(40);
+    expect(Object.keys(codes).length).toBe(41);
     expect(Object.entries(codes).filter(([, code]) => code !== "core/unavailable")).toEqual([]);
     expect(run.subscriptions).toEqual(Array(19).fill("answered"));
     expect(run.supported).toEqual([false, false, false, false]);

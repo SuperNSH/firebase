@@ -16,7 +16,10 @@ nsh-firebase-core = { workspace = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 serde_json = { workspace = true }
 
-[dev-dependencies]
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 nsh-engine = { workspace = true }
 nsh-testing = { workspace = true }
 tokio = { version = "1", features = ["macros", "rt"] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "=0.3.79"

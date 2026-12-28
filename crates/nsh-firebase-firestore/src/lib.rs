@@ -22,6 +22,7 @@ mod pipeline;
 mod pipeline_vectors;
 pub mod pipelines;
 mod query;
+mod queue;
 mod reference;
 mod snapshot;
 mod transaction;

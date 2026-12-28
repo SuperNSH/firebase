@@ -372,11 +372,17 @@ fn serve_once(mut client: TcpStream) -> Option<()> {
 fn failing_emulator() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    thread::spawn(move || {
-        for client in listener.incoming().flatten() {
-            thread::spawn(move || serve_once(client));
-        }
-    });
+    thread::Builder::new()
+        .name("failing-emulator".to_owned())
+        .spawn(move || {
+            for client in listener.incoming().flatten() {
+                thread::Builder::new()
+                    .name("failing-emulator-client".to_owned())
+                    .spawn(move || serve_once(client))
+                    .expect("a thread serves the client");
+            }
+        })
+        .expect("a thread accepts the clients");
     port
 }
 

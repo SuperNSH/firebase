@@ -614,17 +614,25 @@ fn off_during_the_backoff_stops_the_reconnecting() {
     );
 }
 
+fn on_the_network(work: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new()
+        .name("network".to_owned())
+        .spawn(work)
+        .expect("a thread stands in for the network")
+        .join()
+        .expect("the network thread ends");
+}
+
 struct ThreadTransport;
 
 impl StreamTransport for ThreadTransport {
     fn open(&self, _request: HttpRequest, sink: Arc<dyn StreamSink>) -> Box<dyn StreamTask> {
-        let from_the_network = std::thread::spawn(move || {
+        on_the_network(move || {
             sink.head(200);
             sink.data(frames(&[
                 "event: put\ndata: {\"path\":\"/\",\"data\":{\"a\":1}}\n\n",
             ]));
         });
-        let _ = from_the_network.join();
         Box::new(NoTask)
     }
 }
@@ -710,21 +718,19 @@ fn a_listener_outlives_the_component_that_started_it() {
 
     let sink = LEFT_SINKS.lock().unwrap()[0].clone();
     let reader = Arc::clone(&sink);
-    std::thread::spawn(move || {
+    on_the_network(move || {
         reader.head(200);
         reader.data(frames(&[
             "event: put\ndata: {\"path\":\"/\",\"data\":{\"a\":1}}\n\n",
         ]));
-    })
-    .join()
-    .unwrap();
+    });
     app.run_for(Duration::from_millis(50)).unwrap();
     assert_eq!(
         LEFT_SEEN.lock().unwrap().last().map(String::as_str),
         Some(r#"live {"a":1}"#)
     );
 
-    std::thread::spawn(move || sink.end()).join().unwrap();
+    on_the_network(move || sink.end());
     app.run_for(Duration::from_millis(50)).unwrap();
     app.run_for(Duration::from_millis(1_500)).unwrap();
     assert_eq!(LEFT_SINKS.lock().unwrap().len(), 2);

@@ -46,6 +46,14 @@ impl Endpoint {
         format!("{scheme}://{host}/.ws?v=5{namespace}")
     }
 
+    pub(crate) fn long_poll_url(&self, host: &str) -> String {
+        let scheme = if self.secure { "https" } else { "http" };
+        let namespace = self
+            .namespace_param(host)
+            .map_or_else(String::new, |param| format!("&{param}"));
+        format!("{scheme}://{host}/.lp?v=5{namespace}")
+    }
+
     pub(crate) fn rest_url(&self, path: &[String], params: &[(String, String)]) -> String {
         let path = path
             .iter()
@@ -117,6 +125,10 @@ mod tests {
         assert_eq!(
             endpoint.socket_url(&endpoint.host),
             "ws://127.0.0.1:19000/.ws?v=5&ns=demo-nsh"
+        );
+        assert_eq!(
+            endpoint.long_poll_url(&endpoint.host),
+            "http://127.0.0.1:19000/.lp?v=5&ns=demo-nsh"
         );
         let path = ["a b".to_owned(), "c".to_owned()];
         let params = [("orderBy".to_owned(), "x".to_owned())];

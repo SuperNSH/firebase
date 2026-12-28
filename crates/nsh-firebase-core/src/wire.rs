@@ -35,13 +35,20 @@ pub async fn call<C: WireCall>(
     host: &dyn FirebaseHost,
     args: &C::Args,
 ) -> Result<C::Reply, FirebaseError> {
+    call_within::<C>(host, args, Duration::from_millis(C::TIMEOUT_MS)).await
+}
+
+pub async fn call_within<C: WireCall>(
+    host: &dyn FirebaseHost,
+    args: &C::Args,
+    timeout: Duration,
+) -> Result<C::Reply, FirebaseError> {
     let args = serde_json::to_value(args).map_err(|_| {
         FirebaseError::new(
             INVALID_ARGUMENT,
             format!("the arguments of {} are not JSON", C::NAME),
         )
     })?;
-    let timeout = Duration::from_millis(C::TIMEOUT_MS);
     let reply = within(C::NAME, timeout, host.call(C::NAME, args)).await?;
     let reply = match reply {
         JsonValue::Null => JsonValue::Object(Map::new()),

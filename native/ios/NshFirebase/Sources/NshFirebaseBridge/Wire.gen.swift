@@ -97,6 +97,7 @@ public enum WireCall: String, CaseIterable, Sendable {
     case authAppleSignIn = "firebase.auth.appleSignIn"
     case authGameCenter = "firebase.auth.gameCenter"
     case authOpenSession = "firebase.auth.openSession"
+    case authProviderSignIn = "firebase.auth.providerSignIn"
     case authSecureGet = "firebase.auth.secureGet"
     case authSecureSet = "firebase.auth.secureSet"
     case authSecureDelete = "firebase.auth.secureDelete"
@@ -1316,13 +1317,15 @@ public struct AppDistributionCheckForUpdateReply: Codable, Sendable {
 }
 
 public struct AuthVerifyPhoneArgs: Codable, Sendable {
+    public var app: String?
     public var phoneNumber: String
     public var timeoutMs: Int64?
     public var resendToken: String?
     public var forceRecaptcha: Bool?
     public var testSmsCode: String?
 
-    public init(phoneNumber: String, timeoutMs: Int64? = nil, resendToken: String? = nil, forceRecaptcha: Bool? = nil, testSmsCode: String? = nil) {
+    public init(app: String? = nil, phoneNumber: String, timeoutMs: Int64? = nil, resendToken: String? = nil, forceRecaptcha: Bool? = nil, testSmsCode: String? = nil) {
+        self.app = app
         self.phoneNumber = phoneNumber
         self.timeoutMs = timeoutMs
         self.resendToken = resendToken
@@ -1356,12 +1359,24 @@ public struct AuthAppleSignInReply: Codable, Sendable {
     public var authorizationCode: String?
     public var fullName: String?
     public var email: String?
+    public var namePrefix: String?
+    public var givenName: String?
+    public var middleName: String?
+    public var familyName: String?
+    public var nameSuffix: String?
+    public var nickname: String?
 
-    public init(idToken: String, authorizationCode: String? = nil, fullName: String? = nil, email: String? = nil) {
+    public init(idToken: String, authorizationCode: String? = nil, fullName: String? = nil, email: String? = nil, namePrefix: String? = nil, givenName: String? = nil, middleName: String? = nil, familyName: String? = nil, nameSuffix: String? = nil, nickname: String? = nil) {
         self.idToken = idToken
         self.authorizationCode = authorizationCode
         self.fullName = fullName
         self.email = email
+        self.namePrefix = namePrefix
+        self.givenName = givenName
+        self.middleName = middleName
+        self.familyName = familyName
+        self.nameSuffix = nameSuffix
+        self.nickname = nickname
     }
 }
 
@@ -1407,11 +1422,49 @@ public struct AuthOpenSessionReply: Codable, Sendable {
     }
 }
 
+public struct AuthProviderSignInArgs: Codable, Sendable {
+    public var providerId: String
+    public var apiKey: String
+    public var authDomain: String
+    public var appId: String
+    public var bundleId: String?
+    public var scopes: [String]?
+    public var customParameters: WireJSON?
+    public var tenantId: String?
+    public var languageCode: String?
+    public var emulator: String?
+
+    public init(providerId: String, apiKey: String, authDomain: String, appId: String, bundleId: String? = nil, scopes: [String]? = nil, customParameters: WireJSON? = nil, tenantId: String? = nil, languageCode: String? = nil, emulator: String? = nil) {
+        self.providerId = providerId
+        self.apiKey = apiKey
+        self.authDomain = authDomain
+        self.appId = appId
+        self.bundleId = bundleId
+        self.scopes = scopes
+        self.customParameters = customParameters
+        self.tenantId = tenantId
+        self.languageCode = languageCode
+        self.emulator = emulator
+    }
+}
+
+public struct AuthProviderSignInReply: Codable, Sendable {
+    public var requestUri: String
+    public var sessionId: String
+
+    public init(requestUri: String, sessionId: String) {
+        self.requestUri = requestUri
+        self.sessionId = sessionId
+    }
+}
+
 public struct AuthSecureGetArgs: Codable, Sendable {
     public var key: String
+    public var accessGroup: String?
 
-    public init(key: String) {
+    public init(key: String, accessGroup: String? = nil) {
         self.key = key
+        self.accessGroup = accessGroup
     }
 }
 
@@ -1426,18 +1479,22 @@ public struct AuthSecureGetReply: Codable, Sendable {
 public struct AuthSecureSetArgs: Codable, Sendable {
     public var key: String
     public var value: String
+    public var accessGroup: String?
 
-    public init(key: String, value: String) {
+    public init(key: String, value: String, accessGroup: String? = nil) {
         self.key = key
         self.value = value
+        self.accessGroup = accessGroup
     }
 }
 
 public struct AuthSecureDeleteArgs: Codable, Sendable {
     public var key: String
+    public var accessGroup: String?
 
-    public init(key: String) {
+    public init(key: String, accessGroup: String? = nil) {
         self.key = key
+        self.accessGroup = accessGroup
     }
 }
 
@@ -1628,5 +1685,124 @@ public struct AuthCodeAutoRetrievalTimeoutEvent: Codable, Sendable {
 
     public init(verificationId: String) {
         self.verificationId = verificationId
+    }
+}
+
+extension WireCall {
+    public var product: FirebaseProduct {
+        switch self {
+        case .coreCapabilities,
+            .coreConfigure,
+            .coreSetAutomaticDataCollectionEnabled:
+            return .core
+        case .messagingToken,
+            .messagingDeleteToken,
+            .messagingPermission,
+            .messagingRequestPermission,
+            .messagingRegisterForRemoteMessages,
+            .messagingUnregisterForRemoteMessages,
+            .messagingIsRegisteredForRemoteMessages,
+            .messagingGetApnsToken,
+            .messagingSetApnsToken,
+            .messagingInitialMessage,
+            .messagingSetForegroundPresentation,
+            .messagingSubscribe,
+            .messagingUnsubscribe,
+            .messagingIsAutoInitEnabled,
+            .messagingSetAutoInitEnabled,
+            .messagingRegister,
+            .messagingUnregister,
+            .messagingSetDeliveryMetricsExport,
+            .messagingIsDeliveryMetricsExport,
+            .messagingBackgroundDone,
+            .messagingShow,
+            .messagingClose,
+            .messagingSetBadge:
+            return .messaging
+        case .analyticsLogEvent,
+            .analyticsSetUserId,
+            .analyticsSetUserProperty,
+            .analyticsLogScreenView,
+            .analyticsSetConsent,
+            .analyticsSetCollectionEnabled,
+            .analyticsSetSessionTimeout,
+            .analyticsResetData,
+            .analyticsSetDefaultEventParameters,
+            .analyticsAppInstanceId,
+            .analyticsSessionId,
+            .analyticsLogTransaction,
+            .analyticsInitiateOnDeviceConversion:
+            return .analytics
+        case .crashlyticsLog,
+            .crashlyticsSetUserId,
+            .crashlyticsSetCustomKey,
+            .crashlyticsSendUnsentReports,
+            .crashlyticsDidCrashDuringPreviousExecution,
+            .crashlyticsRecordError,
+            .crashlyticsCrash,
+            .crashlyticsSetCollectionEnabled,
+            .crashlyticsIsCollectionEnabled,
+            .crashlyticsCheckForUnsentReports,
+            .crashlyticsDeleteUnsentReports:
+            return .crashlytics
+        case .perfStartTrace,
+            .perfStopTrace,
+            .perfStartHttpMetric,
+            .perfStopHttpMetric,
+            .perfSetCollectionEnabled,
+            .perfIsCollectionEnabled,
+            .perfSetInstrumentationEnabled,
+            .perfRecordHttpMetric:
+            return .perf
+        case .remoteConfigSetDefaults,
+            .remoteConfigGetDefaults,
+            .remoteConfigGet,
+            .remoteConfigFetchAndActivate,
+            .remoteConfigConfigure,
+            .remoteConfigFetch,
+            .remoteConfigActivate,
+            .remoteConfigEnsureInitialized,
+            .remoteConfigGetAll,
+            .remoteConfigInfo,
+            .remoteConfigSetCustomSignals,
+            .remoteConfigSetDefaultsFromResource,
+            .remoteConfigStartUpdates,
+            .remoteConfigStopUpdates:
+            return .remoteConfig
+        case .installationsGetId,
+            .installationsGetToken,
+            .installationsDelete:
+            return .installations
+        case .appCheckActivate,
+            .appCheckGetToken,
+            .appCheckSetAutoRefresh:
+            return .appCheck
+        case .inAppMessagingTriggerEvent,
+            .inAppMessagingSetSuppressed,
+            .inAppMessagingSetDataCollectionEnabled,
+            .inAppMessagingStatus,
+            .inAppMessagingSetCustomDisplay,
+            .inAppMessagingReport:
+            return .inAppMessaging
+        case .appDistributionIsTesterSignedIn,
+            .appDistributionSignInTester,
+            .appDistributionSignOutTester,
+            .appDistributionCheckForUpdate:
+            return .appDistribution
+        case .authVerifyPhone:
+            return .phoneAuth
+        case .authAppleSignIn,
+            .authGameCenter:
+            return .authUi
+        case .authOpenSession,
+            .authProviderSignIn:
+            return .session
+        case .authSecureGet,
+            .authSecureSet,
+            .authSecureDelete:
+            return .secureStore
+        case .storageCopyUri:
+            return .files
+        }
     }
 }

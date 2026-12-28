@@ -40,18 +40,22 @@ pub(crate) fn products() -> Vec<String> {
 }
 
 fn is_wanted(product: &str) -> bool {
-    match product {
-        "installations" => true,
-        "analytics" => cfg!(feature = "analytics"),
-        "appCheck" => cfg!(feature = "app-check"),
-        "crashlytics" => cfg!(feature = "crashlytics"),
-        "inAppMessaging" => cfg!(feature = "in-app-messaging"),
-        "messaging" => cfg!(feature = "messaging"),
-        "perf" => cfg!(feature = "perf"),
-        "phoneNumberVerification" => cfg!(feature = "phone-number-verification"),
-        "remote-config" => cfg!(feature = "remote-config"),
-        _ => false,
-    }
+    [
+        ("installations", true),
+        ("analytics", cfg!(feature = "analytics")),
+        ("appCheck", cfg!(feature = "app-check")),
+        ("appDistribution", cfg!(feature = "app-distribution")),
+        ("crashlytics", cfg!(feature = "crashlytics")),
+        ("inAppMessaging", cfg!(feature = "in-app-messaging")),
+        ("messaging", cfg!(feature = "messaging")),
+        ("perf", cfg!(feature = "perf")),
+        (
+            "phoneNumberVerification",
+            cfg!(feature = "phone-number-verification"),
+        ),
+        ("remote-config", cfg!(feature = "remote-config")),
+    ]
+    .contains(&(product, true))
 }
 
 pub(crate) fn features() -> Vec<String> {

@@ -65,6 +65,7 @@ struct TargetState {
     view: Option<Vec<ViewDoc>>,
     from_cache: bool,
     has_pending_writes: bool,
+    seeded: BTreeMap<String, LiveDoc>,
 }
 
 struct RemoteEntry {
@@ -239,6 +240,7 @@ pub(crate) struct LiveEngine {
     remote: BTreeMap<String, RemoteEntry>,
     batches: Vec<Batch>,
     online: bool,
+    unreachable: bool,
 }
 
 impl LiveEngine {
@@ -249,16 +251,32 @@ impl LiveEngine {
             remote: BTreeMap::new(),
             batches: Vec::new(),
             online: true,
+            unreachable: false,
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn listen(
         &mut self,
         id: i64,
         target: LiveTarget,
         include_metadata_changes: bool,
     ) -> Outcome {
+        self.listen_seeded(id, target, include_metadata_changes, Vec::new())
+    }
+
+    pub(crate) fn listen_seeded(
+        &mut self,
+        id: i64,
+        target: LiveTarget,
+        include_metadata_changes: bool,
+        seeded: Vec<LiveDoc>,
+    ) -> Outcome {
         let state = TargetState {
+            seeded: seeded
+                .into_iter()
+                .map(|doc| (doc.path.clone(), doc))
+                .collect(),
             target,
             include_metadata_changes,
             current: false,
@@ -270,6 +288,19 @@ impl LiveEngine {
             has_pending_writes: false,
         };
         self.targets.insert(id, state);
+        self.raise(Some(&[id]))
+    }
+
+    pub(crate) fn seed(&mut self, id: i64, docs: Vec<LiveDoc>) -> Outcome {
+        match self.targets.get_mut(&id) {
+            Some(state) if !state.current => {
+                state.seeded = docs
+                    .into_iter()
+                    .map(|doc| (doc.path.clone(), doc))
+                    .collect();
+            }
+            _ => return Outcome::default(),
+        }
         self.raise(Some(&[id]))
     }
 
@@ -314,6 +345,41 @@ impl LiveEngine {
             .iter()
             .flat_map(|batch| batch.writes.iter().map(|(path, _)| path.clone()))
             .collect()
+    }
+
+    pub(crate) fn set_unreachable(&mut self, unreachable: bool) -> Option<Outcome> {
+        if self.unreachable == unreachable {
+            return None;
+        }
+        self.unreachable = unreachable;
+        Some(self.raise(None))
+    }
+
+    pub(crate) fn change_user(&mut self) -> Outcome {
+        self.remote.clear();
+        self.batches.clear();
+        for state in self.targets.values_mut() {
+            state.current = false;
+            state.resume_token = None;
+            state.members.clear();
+            state.incoming = None;
+            state.seeded.clear();
+        }
+        self.raise(None)
+    }
+
+    pub(crate) fn replace_batches(&mut self, batches: Vec<(u64, Vec<JsonValue>)>) -> Outcome {
+        self.batches = batches
+            .into_iter()
+            .map(|(id, writes)| Batch {
+                id,
+                writes: writes
+                    .into_iter()
+                    .map(|write| (write_path(&write), write))
+                    .collect(),
+            })
+            .collect();
+        self.raise(None)
     }
 
     pub(crate) fn set_online(&mut self, online: bool) -> Outcome {
@@ -531,10 +597,11 @@ impl LiveEngine {
             }
         }
         for state in self.targets.values_mut() {
-            if state.current
-                && let Some(incoming) = state.incoming.take()
-            {
-                state.members = incoming;
+            if state.current {
+                state.seeded.clear();
+                if let Some(incoming) = state.incoming.take() {
+                    state.members = incoming;
+                }
             }
         }
         self.prune();
@@ -564,6 +631,7 @@ impl LiveEngine {
             }
             LiveTarget::Query { .. } => {
                 candidates.extend(state.members.iter().cloned());
+                candidates.extend(state.seeded.keys().cloned());
                 let local = self.remote.iter().filter(|(_, entry)| entry.local);
                 candidates.extend(local.map(|(path, _)| path.clone()));
                 let written = self.batches.iter().flat_map(|batch| &batch.writes);
@@ -572,11 +640,13 @@ impl LiveEngine {
         }
         let mut docs = Vec::new();
         for path in candidates {
-            let mut doc = self
-                .remote
-                .get(&path)
-                .filter(|entry| entry.local || state.members.contains(&path))
-                .and_then(|entry| entry.doc.clone());
+            let known = self.remote.get(&path).filter(|entry| {
+                entry.local || entry.doc.is_none() || state.members.contains(&path)
+            });
+            let mut doc = match known {
+                Some(entry) => entry.doc.clone(),
+                None => state.seeded.get(&path).cloned(),
+            };
             let mut pending = false;
             for (written, write) in self.batches.iter().flat_map(|batch| &batch.writes) {
                 if *written == path {
@@ -614,13 +684,14 @@ impl LiveEngine {
         let has_pending_writes = docs.iter().any(|doc| doc.pending);
         let compare = comparator(&state.target, &self.database_name);
         let online = self.online;
+        let unreachable = self.unreachable;
         let state = self.targets.get_mut(&id)?;
         let (changes, initial) = match state.view.take() {
             Some(view) => {
                 let include = state.include_metadata_changes;
                 (diff(&view, &docs, &compare, include), false)
             }
-            None if from_cache && online => return None,
+            None if from_cache && online && !unreachable => return None,
             None => {
                 let added = docs
                     .iter()

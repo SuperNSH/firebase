@@ -21,7 +21,7 @@ android {
 }
 
 dependencies {
-    implementation files('libs/nsh.aar')
+    implementation files("${System.getenv('NSH_EMBED_ANDROID') ?: "$projectDir/../../../.nsh-embed/0.11.1/android"}/nsh.aar")
     implementation project(':nshfirebase')
     implementation platform('com.google.firebase:firebase-bom:35.1.0')
     implementation 'com.google.firebase:firebase-appcheck-recaptcha'

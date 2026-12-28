@@ -18,7 +18,16 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["macros", "sync"] }
 
-[dev-dependencies]
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+js-sys = "0.3"
+wasm-bindgen-test = "=0.3.79"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 nsh-engine = { workspace = true }
 nsh-testing = { workspace = true }

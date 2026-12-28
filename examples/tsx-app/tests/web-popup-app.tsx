@@ -49,6 +49,11 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     return shape(await reauthenticateWithRedirect(user, google()));
   },
 
+  async secondary() {
+    const second = initializeApp({ ...demoOptions(), apiKey: "demo-nsh-second-api-key" }, "second");
+    return shape(await signInWithPopup(getAuth(second), google()));
+  },
+
   async refused() {
     return codeOf(signInWithPopup(auth, google()));
   },

@@ -553,6 +553,13 @@ const scenarios: Record<string, () => Promise<unknown>> = {
     return signedOut;
   },
 
+  async enterprise() {
+    const auth = freshAuth();
+    await signInWithEmailAndPassword(auth, "demo@demo-nsh.test", PASSWORD);
+    await signInWithEmailAndPassword(auth, "demo@demo-nsh.test", PASSWORD);
+    return "signed in";
+  },
+
   async recaptchaConfig() {
     return codeOf(initializeRecaptchaConfig(freshAuth()));
   },

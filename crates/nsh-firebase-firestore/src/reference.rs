@@ -7,6 +7,7 @@ use crate::{
     field_path::FieldPath,
     firestore::Firestore,
     query::Query,
+    queue::offline,
     snapshot::{DocumentSnapshot, SnapshotMetadata, StoredDocument},
     value::{Fields, Value},
     wire::UNAVAILABLE,
@@ -71,7 +72,10 @@ impl DocumentReference {
         if self.firestore.offline() {
             return self.get_from_cache().await;
         }
-        self.get_from_server().await
+        match self.get_from_server().await {
+            Err(error) if offline(&error) => self.get_from_cache().await.map_err(|_| error),
+            result => result,
+        }
     }
 
     pub async fn get_from_server(&self) -> Result<DocumentSnapshot, FirebaseError> {

@@ -7,6 +7,7 @@ pub mod logging;
 pub mod options;
 mod random;
 pub mod redact;
+pub mod saved;
 pub mod stream;
 pub mod subscription;
 pub mod sync;
@@ -38,5 +39,5 @@ pub use crate::{
     tiered::{call_or, default_host, is_native_supported, set_default_host},
     tokens::{AppCheckTokenRequest, TokenFuture, TokenResult},
     transport::{join_url, send, send_within, socket_request},
-    wire::{Capabilities, WireCall, call},
+    wire::{Capabilities, WireCall, call, call_within},
 };

@@ -1,3 +1,5 @@
+import { newestThatFit, utf8Length } from "../core/saved";
+import { autoId } from "./auto-id";
 import { arrange, matches, type LiveDoc, type QueryTarget } from "./matcher";
 import { applyWrite, writePath } from "./mutation";
 import { compareTimes } from "./order";
@@ -24,11 +26,39 @@ export interface SavedDocument {
   missing?: boolean;
 }
 
+export interface BatchMeta {
+  key: string;
+  transaction: string | null;
+  sent: boolean;
+  baseline: WireObject | null;
+}
+
+export type Unsent = [WireObject[], BatchMeta];
+
 export interface SavedCache {
   documents: SavedDocument[];
   namedQueries: NamedQueryRecord[];
   bundles: BundleRecord[];
   writes: WireObject[][];
+  batches: BatchMeta[];
+}
+
+export function newBatchMeta(): BatchMeta {
+  return { key: autoId(), transaction: null, sent: false, baseline: null };
+}
+
+function metaOf(saved: unknown): BatchMeta {
+  if (!isObject(saved) || typeof saved.key !== "string") return newBatchMeta();
+  return {
+    key: saved.key,
+    transaction: typeof saved.transaction === "string" ? saved.transaction : null,
+    sent: saved.sent === true,
+    baseline: isObject(saved.baseline) ? saved.baseline : null,
+  };
+}
+
+function list(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
 }
 
 export interface Overlaid {
@@ -73,8 +103,8 @@ export class LocalCache {
   private readonly documents = new Map<string, LiveDoc | null>();
   private readonly namedQueries = new Map<string, NamedQueryRecord>();
   private readonly bundles = new Map<string, BundleRecord>();
-  private readonly pending = new Map<number, WireObject[]>();
-  private saved: WireObject[][] = [];
+  private readonly pending = new Map<number, Unsent>();
+  private saved: Unsent[] = [];
 
   constructor(
     readonly databaseName: string,
@@ -136,7 +166,16 @@ export class LocalCache {
   }
 
   addPending(id: number, writes: WireObject[]): void {
-    this.pending.set(id, writes);
+    this.pending.set(id, [writes, newBatchMeta()]);
+  }
+
+  setMeta(id: number, meta: BatchMeta): void {
+    const batch = this.pending.get(id);
+    if (batch) batch[1] = { ...meta };
+  }
+
+  dropPending(): void {
+    this.pending.clear();
   }
 
   removePending(id: number): void {
@@ -144,13 +183,33 @@ export class LocalCache {
   }
 
   pendingWrites(): WireObject[][] {
-    return [...this.pending.values()];
+    return [...this.pending.values()].map(([writes]) => writes);
   }
 
   takeSavedWrites(): WireObject[][] {
+    return this.takeUnsent().map(([writes]) => writes);
+  }
+
+  takeUnsent(): Unsent[] {
     const saved = this.saved;
     this.saved = [];
     return saved;
+  }
+
+  get hasUnsent(): boolean {
+    return this.saved.length > 0;
+  }
+
+  keepUnsent(unsent: Unsent[]): void {
+    this.saved = unsent;
+  }
+
+  merge(held: LocalCache): void {
+    for (const [path, doc] of held.documents) this.remember(path, doc);
+    for (const [name, record] of held.namedQueries) this.namedQueries.set(name, record);
+    for (const [id, record] of held.bundles) this.bundles.set(id, record);
+    for (const [id, batch] of held.pending) this.pending.set(id, batch);
+    this.saved.push(...held.saved);
   }
 
   saveNamedQuery(record: NamedQueryRecord): void {
@@ -177,19 +236,36 @@ export class LocalCache {
     this.saved = [];
   }
 
+  private unsent(): { writes: WireObject[][]; batches: BatchMeta[] } {
+    const all = [...this.saved, ...this.pending.values()];
+    return { writes: all.map(([writes]) => writes), batches: all.map(([, meta]) => meta) };
+  }
+
   save(): SavedCache {
     return {
       documents: [...this.documents].map(([path, doc]) => savedOf(path, doc)),
       namedQueries: [...this.namedQueries.values()],
       bundles: [...this.bundles.values()],
-      writes: [...this.saved, ...this.pending.values()],
+      ...this.unsent(),
     };
+  }
+
+  writesText(): string | null {
+    const unsent = this.unsent();
+    return unsent.writes.length === 0 ? null : JSON.stringify(unsent);
+  }
+
+  documentsText(maxBytes: number): string {
+    const state: SavedCache = { ...this.save(), writes: [], batches: [] };
+    const lengths = state.documents.map((document) => utf8Length(JSON.stringify(document)));
+    const empty = utf8Length(JSON.stringify({ ...state, documents: [] }));
+    state.documents = state.documents.slice(newestThatFit(lengths, Math.max(0, maxBytes - empty)));
+    return JSON.stringify(state);
   }
 
   restore(saved: unknown): void {
     this.clear();
     if (!isObject(saved)) return;
-    const list = (value: unknown) => (Array.isArray(value) ? value : []);
     for (const entry of list(saved.documents)) {
       const found = docOf(entry);
       if (found) this.documents.set(found[0], found[1]);
@@ -210,16 +286,21 @@ export class LocalCache {
         this.saveBundle({ id: entry.id, createTime: typeof entry.createTime === "string" ? entry.createTime : null });
       }
     }
-    this.saved = list(saved.writes).filter((writes): writes is WireObject[] => Array.isArray(writes) && writes.every(isObject));
+    this.restoreWrites(saved);
+  }
+
+  restoreWrites(saved: unknown): void {
+    if (!isObject(saved)) return;
+    const batches = list(saved.batches);
+    this.saved = list(saved.writes).flatMap((writes, index): Unsent[] =>
+      Array.isArray(writes) && writes.every(isObject) ? [[writes, metaOf(batches[index])]] : [],
+    );
   }
 
   trimmed(maxChars: number): string {
-    const state = this.save();
-    let text = JSON.stringify(state);
-    while (text.length > maxChars && state.documents.length > 0) {
-      state.documents.shift();
-      text = JSON.stringify(state);
-    }
-    return text;
+    const { writes, batches } = this.unsent();
+    const extra = utf8Length(JSON.stringify({ writes, batches }));
+    const state: SavedCache = JSON.parse(this.documentsText(Math.max(0, maxChars - extra)));
+    return JSON.stringify({ ...state, writes, batches });
   }
 }

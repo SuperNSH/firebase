@@ -41,23 +41,42 @@ pub(crate) async fn answer(name: String, json: String) -> Reply {
     answer_from(store(), &name, &json).await
 }
 
+fn call_options(access_group: Option<String>) -> Result<CallOptions, NativeError> {
+    let mut call = CallOptions::default();
+    if let Some(group) = access_group {
+        if !cfg!(any(target_os = "ios", target_os = "macos")) {
+            return Err(NativeError::new(
+                "core/unavailable",
+                "access groups belong to the Apple keychain",
+            ));
+        }
+        let mut platform = options().platform;
+        platform.ios.apple.group_id = Some(group.clone());
+        platform.macos.apple.group_id = Some(group);
+        call.platform = Some(platform);
+    }
+    Ok(call)
+}
+
 async fn answer_from(store: SecureStorage, name: &str, json: &str) -> Reply {
-    let options = CallOptions::default();
     match name {
         AuthSecureGet::NAME => {
             let args: AuthSecureGetArgs = arguments(name, json)?;
+            let options = call_options(args.access_group)?;
             let value = store.read(&args.key, &options).await.map_err(failure)?;
             let value = value.as_ref().map(|value| value.as_str());
             Ok(json!({ "value": value }).to_string())
         }
         AuthSecureSet::NAME => {
             let args: AuthSecureSetArgs = arguments(name, json)?;
+            let options = call_options(args.access_group)?;
             let stored = store.write(&args.key, Some(&args.value), &options).await;
             stored.map_err(failure)?;
             Ok("{}".to_owned())
         }
         AuthSecureDelete::NAME => {
             let args: AuthSecureDeleteArgs = arguments(name, json)?;
+            let options = call_options(args.access_group)?;
             store.delete(&args.key, &options).await.map_err(failure)?;
             Ok("{}".to_owned())
         }
@@ -114,6 +133,19 @@ mod tests {
                 .unwrap_err();
             assert_eq!(error.code, "core/invalid-argument", "{json}");
         }
+    }
+
+    #[test]
+    fn an_access_group_reaches_only_the_apple_keychain() {
+        let grouped = call_options(Some("TEAM.shared".to_owned()));
+        if cfg!(any(target_os = "ios", target_os = "macos")) {
+            let platform = grouped.unwrap().platform.unwrap();
+            assert_eq!(platform.ios.apple.group_id.as_deref(), Some("TEAM.shared"));
+            assert_eq!(platform.ios.apple.account_name, ACCOUNT);
+        } else {
+            assert_eq!(grouped.unwrap_err().code, "core/unavailable");
+        }
+        assert!(call_options(None).unwrap().platform.is_none());
     }
 
     #[test]

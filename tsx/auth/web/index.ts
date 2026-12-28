@@ -2,7 +2,7 @@ import { UrlScheme } from "nsh";
 
 import { type CallOptions, getApp, nativeCall, type WireCalls } from "../../core";
 import { Auth, authOf } from "../auth";
-import { AuthCredential, type Exchange, type ExchangeMode } from "../credentials";
+import { type AuthCredential, IdpResponseCredential } from "../credentials";
 import { authError } from "../error";
 import { type AuthProvider, FederatedAuthProvider } from "../providers";
 import { textOf } from "../wire";
@@ -15,34 +15,12 @@ export function recaptcha(args: Recaptcha["args"], options?: CallOptions): Promi
   return nativeCall("firebase.auth.recaptcha", args, options);
 }
 
-class IdpResponseCredential extends AuthCredential {
-  constructor(
-    providerId: string,
-    readonly requestUri: string,
-    readonly sessionId: string,
-  ) {
-    super(providerId, providerId);
-  }
-
-  exchange(mode: ExchangeMode, idToken: string | null): Exchange {
-    const body = {
-      requestUri: this.requestUri,
-      sessionId: this.sessionId,
-      returnIdpCredential: true,
-      returnSecureToken: true,
-      ...(mode === "reauthenticate" ? { autoCreate: false } : {}),
-      ...(idToken === null ? {} : { idToken }),
-    };
-    return { operation: "accounts:signInWithIdp", body };
-  }
-}
-
 function callbackUrl(page: string | null): string | null {
   const origin = page === null ? null : /^(https?:\/\/[^/?#]+)/i.exec(page)?.[1];
   return origin ? `${origin}${CALLBACK_PATH}` : null;
 }
 
-export async function webProviderCredential(provider: AuthProvider): Promise<AuthCredential> {
+export async function webProviderCredential(provider: AuthProvider, auth?: Auth): Promise<AuthCredential> {
   const continueUri = callbackUrl(UrlScheme.url());
   if (continueUri === null) {
     throw authError("missingContinueUri", "the page has no address for the sign-in window to return to");
@@ -50,8 +28,8 @@ export async function webProviderCredential(provider: AuthProvider): Promise<Aut
   const federated = provider instanceof FederatedAuthProvider;
   const scopes = federated ? provider.getScopes() : [];
   const customParameter = federated ? provider.getCustomParameters() : {};
-  const app = getApp();
-  const reply = await (authOf(app) ?? new Auth(app)).post("accounts:createAuthUri", {
+  const app = auth ? auth.app : getApp();
+  const reply = await (auth ?? authOf(app) ?? new Auth(app)).post("accounts:createAuthUri", {
     providerId: provider.providerId,
     continueUri,
     ...(scopes.length > 0 ? { oauthScope: scopes.join(",") } : {}),

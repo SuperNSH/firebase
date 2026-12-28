@@ -4,6 +4,7 @@ import android.content.Context;
 
 import dev.nsh.firebase.analytics.AnalyticsHandlers;
 import dev.nsh.firebase.appcheck.AppCheckHandlers;
+import dev.nsh.firebase.appdistribution.AppDistributionHandlers;
 import dev.nsh.firebase.auth.AuthHandlers;
 import dev.nsh.firebase.crashlytics.CrashlyticsHandlers;
 import dev.nsh.firebase.inappmessaging.InAppMessagingHandlers;
@@ -47,6 +48,7 @@ public final class NshFirebaseHandlers {
         SDK_CLASSES.put("remote-config", "com.google.firebase.remoteconfig.FirebaseRemoteConfig");
         SDK_CLASSES.put("appCheck", "com.google.firebase.appcheck.FirebaseAppCheck");
         SDK_CLASSES.put("inAppMessaging", "com.google.firebase.inappmessaging.FirebaseInAppMessaging");
+        SDK_CLASSES.put("appDistribution", "com.google.firebase.appdistribution.FirebaseAppDistribution");
         SDK_CLASSES.put("phoneNumberVerification", "com.google.firebase.pnv.FirebasePhoneNumberVerification");
 
         anytime(Wire.CORE_CAPABILITIES, NshFirebaseCore::capabilities);
@@ -208,6 +210,11 @@ public final class NshFirebaseHandlers {
                 Wire.IN_APP_MESSAGING_SET_CUSTOM_DISPLAY, Wire.IN_APP_MESSAGING_REPORT}) {
             configured(name, (context, args, reply) -> InAppMessagingHandlers.handle(context, name, args, reply));
         }
+        for (String name : new String[] {Wire.APP_DISTRIBUTION_IS_TESTER_SIGNED_IN,
+                Wire.APP_DISTRIBUTION_SIGN_IN_TESTER, Wire.APP_DISTRIBUTION_SIGN_OUT_TESTER,
+                Wire.APP_DISTRIBUTION_CHECK_FOR_UPDATE, Wire.APP_DISTRIBUTION_UPDATE_IF_NEW_RELEASE_AVAILABLE}) {
+            configured(name, (context, args, reply) -> AppDistributionHandlers.handle(name, reply));
+        }
         for (String name : new String[] {Wire.PHONE_NUMBER_VERIFICATION_SUPPORT_INFO,
                 Wire.PHONE_NUMBER_VERIFICATION_VERIFIED_NUMBER, Wire.PHONE_NUMBER_VERIFICATION_ENABLE_TEST_SESSION,
                 Wire.PHONE_NUMBER_VERIFICATION_DIGITAL_CREDENTIAL_PAYLOAD,
@@ -216,7 +223,8 @@ public final class NshFirebaseHandlers {
                     PhoneNumberVerificationHandlers.handle(context, name, args, reply));
         }
         for (String name : new String[] {Wire.AUTH_VERIFY_PHONE, Wire.AUTH_GOOGLE_SIGN_IN, Wire.AUTH_PLAY_GAMES,
-                Wire.AUTH_OPEN_SESSION, Wire.AUTH_SECURE_GET, Wire.AUTH_SECURE_SET, Wire.AUTH_SECURE_DELETE}) {
+                Wire.AUTH_OPEN_SESSION, Wire.AUTH_PROVIDER_SIGN_IN, Wire.AUTH_SECURE_GET, Wire.AUTH_SECURE_SET,
+                Wire.AUTH_SECURE_DELETE}) {
             anytime(name, (context, args, reply) -> AuthHandlers.handle(context, name, args, reply));
         }
         anytime(Wire.STORAGE_COPY_URI, (context, args, reply) -> StorageHandlers.copyUri(context, args, reply));
@@ -304,6 +312,7 @@ public final class NshFirebaseHandlers {
             case "appCheck": return "app-check/token-error";
             case "inAppMessaging": return "in-app-messaging/sdk-error";
             case "phoneNumberVerification": return "pnv/unknown";
+            case "appDistribution": return "app-distribution/sdk-error";
             default: return "core/host-error";
         }
     }

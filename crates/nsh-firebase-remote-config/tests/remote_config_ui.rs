@@ -74,6 +74,7 @@ fn started(root: Root, fetch: StubRoute) -> (Headless, Arc<StubNetwork>) {
         (format!("POST {FETCH_URL}"), fetch),
     ]);
     let network = Arc::new(network.with_clock(clock.clone()));
+    let root = root.app_info_json(r#"{"id":"dev.nsh.test","version":"1.2.3","build":7}"#);
     let mut config = EngineConfig::new(root);
     config.clock = clock;
     config.network = Some(Arc::clone(&network) as _);
@@ -171,6 +172,9 @@ scenario!(
                 "language_code": "en-US",
                 "country_code": "US",
                 "time_zone": "UTC",
+                "app_version": "1.2.3",
+                "app_build": "7",
+                "package_name": "dev.nsh.test",
             })
         );
     },

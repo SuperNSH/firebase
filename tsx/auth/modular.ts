@@ -4,6 +4,7 @@ import { type FirebaseApp, getApp } from "../core";
 import { type ActionCodeInfo, actionCodeInfo, type ActionCodeSettings, ActionCodeURL, settingsBody } from "./action";
 import { type AdditionalUserInfo, Auth, authOf, type NextOrObserver, type Unsubscribe, type UserCredential } from "./auth";
 import { type AuthCredential, type PhoneAuthCredential, toAuthCredential } from "./credentials";
+import { canSolve } from "./enterprise";
 import { authError } from "./error";
 import { resolverOf } from "./failure";
 import { type MultiFactorResolver, MultiFactorUser } from "./mfa";
@@ -13,7 +14,7 @@ import { type AuthProvider, EmailAuthProvider } from "./providers";
 import { type KeyValueStore, type Persistence, StorageStore } from "./store";
 import type { Credential, IdTokenResult, User } from "./user";
 import { webProviderCredential } from "./web";
-import { listOf, type Reply, textOf } from "./wire";
+import type { Reply } from "./wire";
 
 export interface AuthDependencies {
   persistence?: Persistence | Persistence[] | KeyValueStore;
@@ -143,20 +144,22 @@ export function reauthenticateWithPhoneNumber(
   return sendConfirmation(auth, phoneNumber, verifier, false, (credential) => auth.reauthenticate(user, credential));
 }
 
-function providerCredential(provider: AuthProvider): Promise<AuthCredential> {
-  return platform.os === "web" ? webProviderCredential(provider) : nativeProviderCredential(provider);
+function providerCredential(auth: Auth, provider: AuthProvider): Promise<AuthCredential> {
+  return platform.os === "web" ? webProviderCredential(provider, auth) : nativeProviderCredential(auth, provider);
 }
 
 export async function signInWithProvider(auth: Auth, provider: AuthProvider): Promise<UserCredential> {
-  return auth.signIn(await providerCredential(provider));
+  return auth.signIn(await providerCredential(auth, provider));
 }
 
 export async function linkWithProvider(user: User, provider: AuthProvider): Promise<UserCredential> {
-  return authFor(user).link(user, await providerCredential(provider));
+  const auth = authFor(user);
+  return auth.link(user, await providerCredential(auth, provider));
 }
 
 export async function reauthenticateWithProvider(user: User, provider: AuthProvider): Promise<UserCredential> {
-  return authFor(user).reauthenticate(user, await providerCredential(provider));
+  const auth = authFor(user);
+  return auth.reauthenticate(user, await providerCredential(auth, provider));
 }
 
 export const signInWithPopup = signInWithProvider;
@@ -224,14 +227,12 @@ async function revoke(auth: Auth, tokenType: string, token: string): Promise<voi
 }
 
 export async function initializeRecaptchaConfig(auth: Auth): Promise<void> {
-  const query = { clientType: "CLIENT_TYPE_WEB", version: "RECAPTCHA_ENTERPRISE" };
-  const reply = await auth.get("recaptchaConfig", query, "v2");
-  const enforced = listOf(reply, "recaptchaEnforcementState").some(
-    (state) => state.enforcementState === "ENFORCE" && textOf(state, "provider") !== null,
-  );
-  if (enforced) {
+  const { siteKey, passwordChecked, passwordEnforced, othersEnforced } = await auth.recaptchaConfig();
+  const solvable = siteKey !== null && (await canSolve());
+  if (othersEnforced || (passwordEnforced && !solvable)) {
     throw authError("missingRecaptchaToken", "the project enforces reCAPTCHA Enterprise, whose tokens this app cannot make");
   }
+  if (solvable && passwordChecked) auth.recaptchaKey = { tenant: auth.tenantId, key: siteKey };
 }
 
 export function getMultiFactorResolver(_auth: Auth, error: unknown): MultiFactorResolver {

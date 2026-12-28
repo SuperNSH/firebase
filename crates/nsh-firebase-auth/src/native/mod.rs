@@ -8,32 +8,37 @@ use std::{
     time::Duration,
 };
 
-use futures_util::future::{Either, select};
+use futures_util::future::{Either, LocalBoxFuture, select};
 use nsh_core::prelude::{spawn, timer, try_os};
 use nsh_firebase_core::{
-    FirebaseError, WireCall, call, default_host,
+    FirebaseError, WireCall, call, call_within, default_host,
     error::{CANCELLED, TIMEOUT, UNAVAILABLE},
     is_native_supported, lock,
     logging::{LogLevel, log},
+    random_bytes,
     wire_gen::{
         AuthAppleSignIn, AuthAppleSignInArgs, AuthAppleSignInReply, AuthGameCenter,
         AuthGameCenterReply, AuthGoogleSignIn, AuthGoogleSignInArgs, AuthGoogleSignInReply,
         AuthOpenSession, AuthOpenSessionArgs, AuthOpenSessionReply, AuthPlayGames,
-        AuthPlayGamesArgs, AuthPlayGamesReply, AuthSecureDelete, AuthSecureDeleteArgs,
-        AuthSecureGet, AuthSecureGetArgs, AuthSecureSet, AuthSecureSetArgs, AuthVerifyPhone,
-        AuthVerifyPhoneArgs, AuthVerifyPhoneReply, Empty,
+        AuthPlayGamesArgs, AuthPlayGamesReply, AuthProviderSignIn, AuthProviderSignInArgs,
+        AuthProviderSignInReply, AuthSecureDelete, AuthSecureDeleteArgs, AuthSecureGet,
+        AuthSecureGetArgs, AuthSecureSet, AuthSecureSetArgs, AuthVerifyPhone, AuthVerifyPhoneArgs,
+        AuthVerifyPhoneReply, Empty,
     },
 };
+use serde_json::json;
 use tokio::sync::oneshot;
 
 use crate::{
+    auth::Auth,
     credentials::{AppleFullPersonName, AuthCredential},
     error::INVALID_ARGUMENT,
     providers::{
-        AppleAuthProvider, FederatedAuthProvider, GameCenterAuthProvider, GoogleAuthProvider,
-        PlayGamesAuthProvider,
+        AppleAuthProvider, FacebookAuthProvider, FederatedAuthProvider, GameCenterAuthProvider,
+        GoogleAuthProvider, PlayGamesAuthProvider,
     },
     store::{KeyValueStore, MemoryStore, store_key},
+    web::IdpResponse,
 };
 
 pub const SESSION_DEADLINE: Duration = Duration::from_millis(AuthOpenSession::TIMEOUT_MS);
@@ -44,7 +49,9 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 pub async fn verify_phone(
     args: &AuthVerifyPhoneArgs,
 ) -> Result<AuthVerifyPhoneReply, FirebaseError> {
-    call::<AuthVerifyPhone>(&*default_host(), args).await
+    let asked = args.timeout_ms.and_then(|ms| u64::try_from(ms).ok());
+    let timeout = Duration::from_millis(asked.unwrap_or(0).max(AuthVerifyPhone::TIMEOUT_MS));
+    call_within::<AuthVerifyPhone>(&*default_host(), args, timeout).await
 }
 
 pub async fn apple_sign_in(
@@ -87,6 +94,15 @@ pub async fn open_session_within(
     let (_turn, replaced) = begin_session();
     let host = default_host();
     session_outcome(call::<AuthOpenSession>(&*host, args), replaced, deadline).await
+}
+
+pub async fn provider_sign_in(
+    args: &AuthProviderSignInArgs,
+) -> Result<AuthProviderSignInReply, FirebaseError> {
+    let (_turn, replaced) = begin_session();
+    let host = default_host();
+    let session = call::<AuthProviderSignIn>(&*host, args);
+    session_outcome(session, replaced, SESSION_DEADLINE).await
 }
 
 struct SessionTurn(u64);
@@ -134,24 +150,39 @@ async fn session_outcome<T>(
 }
 
 pub async fn secure_get(key: &str) -> Result<Option<String>, FirebaseError> {
+    get_in(key, None).await
+}
+
+pub async fn secure_set(key: &str, value: &str) -> Result<(), FirebaseError> {
+    set_in(key, value, None).await
+}
+
+pub async fn secure_delete(key: &str) -> Result<(), FirebaseError> {
+    delete_in(key, None).await
+}
+
+async fn get_in(key: &str, access_group: Option<String>) -> Result<Option<String>, FirebaseError> {
     let args = AuthSecureGetArgs {
         key: key.to_owned(),
+        access_group,
     };
     Ok(call::<AuthSecureGet>(&*default_host(), &args).await?.value)
 }
 
-pub async fn secure_set(key: &str, value: &str) -> Result<(), FirebaseError> {
+async fn set_in(key: &str, value: &str, access_group: Option<String>) -> Result<(), FirebaseError> {
     let args = AuthSecureSetArgs {
         key: key.to_owned(),
         value: value.to_owned(),
+        access_group,
     };
     call::<AuthSecureSet>(&*default_host(), &args).await?;
     Ok(())
 }
 
-pub async fn secure_delete(key: &str) -> Result<(), FirebaseError> {
+async fn delete_in(key: &str, access_group: Option<String>) -> Result<(), FirebaseError> {
     let args = AuthSecureDeleteArgs {
         key: key.to_owned(),
+        access_group,
     };
     call::<AuthSecureDelete>(&*default_host(), &args).await?;
     Ok(())
@@ -160,6 +191,7 @@ pub async fn secure_delete(key: &str) -> Result<(), FirebaseError> {
 pub struct SecureStore {
     cache: MemoryStore,
     memory_only: AtomicBool,
+    group: Mutex<Option<String>>,
 }
 
 impl SecureStore {
@@ -168,6 +200,7 @@ impl SecureStore {
         let store = Self {
             cache: MemoryStore::new(),
             memory_only: AtomicBool::new(false),
+            group: Mutex::new(None),
         };
         match secure_get(&key).await {
             Ok(Some(value)) => store.cache.set(&key, value),
@@ -196,10 +229,11 @@ impl SecureStore {
             return;
         }
         let key = key.to_owned();
+        let group = lock(&self.group).clone();
         spawn(async move {
             let stored = match value {
-                Some(value) => secure_set(&key, &value).await,
-                None => secure_delete(&key).await,
+                Some(value) => set_in(&key, &value, group).await,
+                None => delete_in(&key, group).await,
             };
             if let Err(error) = stored {
                 log(
@@ -226,6 +260,29 @@ impl KeyValueStore for SecureStore {
         self.cache.remove(key);
         self.persist(key, None);
     }
+
+    fn use_access_group<'a>(
+        &'a self,
+        group: Option<&'a str>,
+        key: &'a str,
+    ) -> LocalBoxFuture<'a, Result<(), FirebaseError>> {
+        Box::pin(async move {
+            if self.is_memory_only() {
+                return Err(FirebaseError::new(
+                    UNAVAILABLE,
+                    "sessions are only in memory here",
+                ));
+            }
+            let group = group.map(str::to_owned);
+            let kept = get_in(key, group.clone()).await?;
+            *lock(&self.group) = group;
+            match kept {
+                Some(value) => self.cache.set(key, value),
+                None => self.cache.remove(key),
+            }
+            Ok(())
+        })
+    }
 }
 
 async fn server_client_id(
@@ -251,22 +308,95 @@ async fn server_client_id(
         })
 }
 
+pub(crate) async fn signs_in_through_browser(provider: &FederatedAuthProvider) -> bool {
+    match provider.provider_id() {
+        AppleAuthProvider::PROVIDER_ID
+        | FacebookAuthProvider::PROVIDER_ID
+        | GameCenterAuthProvider::PROVIDER_ID
+        | PlayGamesAuthProvider::PROVIDER_ID => return false,
+        GoogleAuthProvider::PROVIDER_ID if is_native_supported(AuthGoogleSignIn::NAME).await => {
+            return false;
+        }
+        _ => {}
+    }
+    is_native_supported(AuthProviderSignIn::NAME).await
+}
+
+pub(crate) async fn browser_credential(
+    auth: &Auth,
+    provider: &FederatedAuthProvider,
+) -> Result<AuthCredential, FirebaseError> {
+    let options = &auth.app().options;
+    let scopes = provider.scopes();
+    let parameters = provider.custom_parameters();
+    let host = default_host();
+    let args = AuthProviderSignInArgs {
+        provider_id: provider.provider_id().to_owned(),
+        api_key: options.api_key.clone(),
+        auth_domain: auth.get_custom_auth_domain(),
+        app_id: options.app_id.clone(),
+        bundle_id: host
+            .capabilities()
+            .and_then(|capabilities| capabilities.application_id),
+        scopes: (!scopes.is_empty()).then(|| scopes.to_vec()),
+        custom_parameters: (!parameters.is_empty()).then(|| json!(parameters)),
+        tenant_id: auth.tenant_id(),
+        language_code: auth.language_code(),
+        emulator: auth
+            .emulator_config()
+            .map(|emulator| format!("{}:{}", emulator.host, emulator.port)),
+    };
+    let reply = provider_sign_in(&args).await?;
+    Ok(AuthCredential::Idp(IdpResponse {
+        provider_id: args.provider_id,
+        request_uri: reply.request_uri,
+        session_id: reply.session_id,
+    }))
+}
+
+fn apple_nonce() -> String {
+    let mut bytes = [0_u8; 32];
+    random_bytes(&mut bytes);
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn apple_name(reply: &AuthAppleSignInReply) -> Option<AppleFullPersonName> {
+    let name = AppleFullPersonName {
+        name_prefix: reply.name_prefix.clone(),
+        given_name: reply.given_name.clone(),
+        middle_name: reply.middle_name.clone(),
+        family_name: reply.family_name.clone(),
+        name_suffix: reply.name_suffix.clone(),
+        nickname: reply.nickname.clone(),
+    };
+    if name != AppleFullPersonName::default() {
+        return Some(name);
+    }
+    reply.full_name.clone().map(|full| AppleFullPersonName {
+        given_name: Some(full),
+        ..AppleFullPersonName::default()
+    })
+}
+
 pub(crate) async fn provider_credential(
     provider: &FederatedAuthProvider,
 ) -> Result<AuthCredential, FirebaseError> {
     match provider.provider_id() {
         AppleAuthProvider::PROVIDER_ID => {
+            if !is_native_supported(AuthAppleSignIn::NAME).await {
+                return Err(not_supported(provider.provider_id()));
+            }
             let scopes = provider.scopes();
+            let nonce = apple_nonce();
             let args = AuthAppleSignInArgs {
-                nonce: None,
+                nonce: Some(nonce.clone()),
                 scopes: (!scopes.is_empty()).then(|| scopes.to_vec()),
             };
             let reply = apple_sign_in(&args).await?;
-            let full_name = reply.full_name.map(|name| AppleFullPersonName {
-                given_name: Some(name),
-                ..AppleFullPersonName::default()
-            });
-            let credential = AppleAuthProvider::credential(&reply.id_token, None, full_name);
+            let full_name = apple_name(&reply);
+            let mut credential =
+                AppleAuthProvider::credential(&reply.id_token, Some(&nonce), full_name);
+            credential.authorization_code = reply.authorization_code;
             Ok(AuthCredential::OAuth(credential))
         }
         GameCenterAuthProvider::PROVIDER_ID => {
@@ -291,6 +421,7 @@ pub(crate) async fn provider_credential(
             let credential = PlayGamesAuthProvider::credential(&reply.server_auth_code);
             Ok(AuthCredential::OAuth(credential))
         }
+        FacebookAuthProvider::PROVIDER_ID => Err(not_supported(FacebookAuthProvider::PROVIDER_ID)),
         other => Err(cannot_show(other)),
     }
 }
@@ -299,6 +430,15 @@ fn cannot_show(provider_id: &str) -> FirebaseError {
     FirebaseError::new(
         UNAVAILABLE,
         format!("this build cannot show the {provider_id} sign-in"),
+    )
+}
+
+fn not_supported(provider_id: &str) -> FirebaseError {
+    FirebaseError::new(
+        UNAVAILABLE,
+        format!(
+            "{provider_id} sign-in is not supported here: Firebase's sign-in page does not serve it to native apps"
+        ),
     )
 }
 
@@ -314,13 +454,21 @@ mod tests {
 
     struct Sheets;
 
+    static APPLE_ARGS: std::sync::Mutex<Option<JsonValue>> = std::sync::Mutex::new(None);
+
     impl FirebaseHost for Sheets {
-        fn call(&self, name: &str, _args: JsonValue) -> HostCallFuture {
+        fn call(&self, name: &str, args: JsonValue) -> HostCallFuture {
             let reply: Result<JsonValue, FirebaseError> = match name {
-                "firebase.auth.appleSignIn" => Ok(json!({
-                    "idToken": "apple-id-token",
-                    "fullName": "Ada Lovelace",
-                })),
+                "firebase.auth.appleSignIn" => {
+                    *APPLE_ARGS.lock().unwrap() = Some(args);
+                    Ok(json!({
+                        "idToken": "apple-id-token",
+                        "authorizationCode": "apple-code",
+                        "fullName": "Ada Lovelace",
+                        "givenName": "Ada",
+                        "familyName": "Lovelace",
+                    }))
+                }
                 "firebase.auth.googleSignIn" => Ok(json!({ "idToken": "google-id-token" })),
                 "firebase.auth.playGames" => Ok(json!({ "serverAuthCode": "fake-code" })),
                 _ => Err(FirebaseError::new(UNAVAILABLE, "no sheet")),
@@ -358,14 +506,21 @@ mod tests {
 
     #[tokio::test]
     async fn native_sheets_become_provider_credentials() {
+        let _turn = super::access_group_tests::HOST_TURN.lock().await;
         set_default_host(None);
         let hostless = refusal(&GoogleAuthProvider::provider()).await;
         assert_eq!(hostless, UNAVAILABLE);
         set_default_host(Some(Arc::new(Sheets) as Arc<dyn FirebaseHost>));
         let apple = oauth(&AppleAuthProvider::provider()).await;
         assert_eq!(apple.id_token.as_deref(), Some("apple-id-token"));
-        let name = apple.full_name.and_then(|name| name.given_name);
-        assert_eq!(name.as_deref(), Some("Ada Lovelace"));
+        let nonce = apple.raw_nonce.clone().unwrap_or_default();
+        assert_eq!(nonce.len(), 64, "the Apple sign-in carries no nonce");
+        let asked = APPLE_ARGS.lock().unwrap().take().unwrap();
+        assert_eq!(asked["nonce"], json!(nonce));
+        assert_eq!(apple.to_json()["authorizationCode"], "apple-code");
+        let name = apple.full_name.unwrap_or_default();
+        assert_eq!(name.given_name.as_deref(), Some("Ada"));
+        assert_eq!(name.family_name.as_deref(), Some("Lovelace"));
         let client = BTreeMap::from([("client_id".to_owned(), "fake-web-client".to_owned())]);
         let google = GoogleAuthProvider::provider().set_custom_parameters(client.clone());
         let google = oauth(&google).await;
@@ -377,6 +532,60 @@ mod tests {
         assert_eq!(unnamed, INVALID_ARGUMENT);
         let other = refusal(&FederatedAuthProvider::new("github.com")).await;
         assert_eq!(other, UNAVAILABLE);
+        set_default_host(None);
+    }
+}
+
+#[cfg(test)]
+mod access_group_tests {
+    use std::{future::ready, sync::Arc};
+
+    use nsh_firebase_core::{Capabilities, FirebaseHost, host::HostCallFuture, set_default_host};
+    use serde_json::{Value as JsonValue, json};
+
+    use super::*;
+
+    struct Keychain;
+
+    pub static HOST_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    impl FirebaseHost for Keychain {
+        fn call(&self, _name: &str, args: JsonValue) -> HostCallFuture {
+            let reply = match args["accessGroup"].as_str() {
+                Some("TEAM.shared") => Ok(json!({ "value": "shared session" })),
+                Some(_) => Err(FirebaseError::new(UNAVAILABLE, "no entitlement")),
+                None => Ok(json!({ "value": "own session" })),
+            };
+            Box::pin(ready(reply))
+        }
+
+        fn post(&self, _name: &str, _args: JsonValue) -> Result<(), FirebaseError> {
+            Ok(())
+        }
+
+        fn capabilities(&self) -> Option<Capabilities> {
+            Some(Capabilities {
+                features: vec!["secure-store".to_owned()],
+                ..Capabilities::default()
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_access_group_reads_the_session_shared_in_it() {
+        let _turn = HOST_TURN.lock().await;
+        set_default_host(Some(Arc::new(Keychain)));
+        let store = SecureStore::load("app").await;
+        let key = store_key("app");
+        assert_eq!(store.get(&key).as_deref(), Some("own session"));
+        store
+            .use_access_group(Some("TEAM.shared"), &key)
+            .await
+            .unwrap();
+        assert_eq!(store.get(&key).as_deref(), Some("shared session"));
+        let refused = store.use_access_group(Some("TEAM.other"), &key).await;
+        assert_eq!(refused.unwrap_err().code, UNAVAILABLE);
+        assert_eq!(store.get(&key).as_deref(), Some("shared session"));
         set_default_host(None);
     }
 }

@@ -122,7 +122,7 @@ async function written(spec: Case): Promise<unknown> {
   const sent: unknown[] = [];
   const batch = new WriteBatch(
     Object.assign(Object.create(firestore) as Firestore, {
-      commit: async (batched: unknown[]) => void sent.push(...batched),
+      write: async (batched: unknown[]) => void sent.push(...batched),
     }),
   );
   const reference = batch.firestore.doc(spec.path);
