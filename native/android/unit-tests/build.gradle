@@ -28,7 +28,7 @@ android {
 
 dependencies {
     def firebase = platform('com.google.firebase:firebase-bom:35.1.0')
-    def nshEmbed = System.getenv('NSH_EMBED_ANDROID') ?: "$projectDir/../../../.nsh-embed/0.11.1/android"
+    def nshEmbed = System.getenv('NSH_EMBED_ANDROID') ?: "$projectDir/../../../.nsh-embed/0.12.0/android"
     compileOnly files("$nshEmbed/nsh.aar")
     implementation firebase
     compileOnly firebase

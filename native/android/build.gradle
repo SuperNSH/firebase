@@ -17,7 +17,7 @@ android {
 }
 
 dependencies {
-    compileOnly files("${System.getenv('NSH_EMBED_ANDROID') ?: "$projectDir/../../.nsh-embed/0.11.1/android"}/nsh.aar")
+    compileOnly files("${System.getenv('NSH_EMBED_ANDROID') ?: "$projectDir/../../.nsh-embed/0.12.0/android"}/nsh.aar")
     api project(':bridge')
     api platform('com.google.firebase:firebase-bom:35.1.0')
     api 'com.google.firebase:firebase-messaging'

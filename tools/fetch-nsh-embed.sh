@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-NSH_VERSION=0.11.1
+NSH_VERSION=0.12.0
 BASE_URL="https://github.com/longbridge/nsh/releases/download/v$NSH_VERSION"
-SHA256_IOS=3d01eb66dca7d8f3402506ca27c8c5fe0778e7606e972faf5f62d4787e1d6541
-SHA256_ANDROID=9102f125ad1effbe613f8ba07bb566d066819c179c7f1775907211337ca4e2c8
+SHA256_IOS=9fced4e1a3a887438ed2b417531c5bc59ad8ec2d256e342da302373efbad9d20
+SHA256_ANDROID=ee26cd193524c8117a3e01326942d1c3b61872ddf0dd88f1b31b57998711cf1c
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DEST="${NSH_EMBED_ROOT:-$ROOT/.nsh-embed}/$NSH_VERSION"
