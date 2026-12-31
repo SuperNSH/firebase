@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.3] - 2026-12-31
+
+- Require NSH 0.12.0.
+- Use `nsh-secure-storage` 0.6.1.
+
 ## [0.4.2] - 2026-12-31
 
 - Require NSH 0.12.0.
