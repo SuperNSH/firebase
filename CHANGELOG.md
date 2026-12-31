@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.4.2] - 2026-12-31
+
+- Require NSH 0.12.0.
+- Handle NSH 0.12's shared request body in performance monitoring and tests.
+
 ## [0.4.1] - 2026-12-30
 
 - Require NSH 0.12.0.
