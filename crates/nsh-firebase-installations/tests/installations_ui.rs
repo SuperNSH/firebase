@@ -57,6 +57,7 @@ type RequestLog = Arc<Mutex<Vec<Sent>>>;
 fn snapshot(log: &RequestLog, request: &HttpRequest) {
     let body = match &request.body {
         HttpBody::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        HttpBody::Shared(data) => String::from_utf8_lossy(data.bytes()).into_owned(),
         HttpBody::Empty => String::new(),
         HttpBody::Stream => "<stream>".to_owned(),
     };
@@ -123,6 +124,7 @@ fn token_route(log: &RequestLog, token: &str) -> StubRoute {
 fn request_body(request: &HttpRequest) -> String {
     match &request.body {
         HttpBody::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+        HttpBody::Shared(data) => String::from_utf8_lossy(data.bytes()).into_owned(),
         HttpBody::Empty => String::new(),
         HttpBody::Stream => "<stream>".to_owned(),
     }

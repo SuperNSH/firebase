@@ -25,6 +25,7 @@ pub async fn instrumented_send(
     let url = request.url.clone();
     let request_bytes = match &request.body {
         HttpBody::Bytes(bytes) => Some(bytes.len() as u64),
+        HttpBody::Shared(data) => Some(data.bytes().len() as u64),
         HttpBody::Empty | HttpBody::Stream => None,
     };
 
@@ -79,8 +80,10 @@ pub async fn measured_send(
         return send(request).await;
     }
     let metric = perfmon.http_metric(&request.url, &request.method);
-    if let HttpBody::Bytes(bytes) = &request.body {
-        metric.set_request_payload_size(bytes.len() as u64);
+    match &request.body {
+        HttpBody::Bytes(bytes) => metric.set_request_payload_size(bytes.len() as u64),
+        HttpBody::Shared(data) => metric.set_request_payload_size(data.bytes().len() as u64),
+        HttpBody::Empty | HttpBody::Stream => {}
     }
     let started = metric.start().await;
     let outcome = send(request).await;

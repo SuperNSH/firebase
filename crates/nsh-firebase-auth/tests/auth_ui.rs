@@ -65,6 +65,7 @@ fn recording_route(log: &RequestLog, response: StubResponse) -> StubRoute {
     StubRoute::Handler(Arc::new(move |request: HttpRequest, reply_channel| {
         let body = match &request.body {
             HttpBody::Bytes(bytes) => String::from_utf8_lossy(bytes).into_owned(),
+            HttpBody::Shared(data) => String::from_utf8_lossy(data.bytes()).into_owned(),
             HttpBody::Empty => String::new(),
             HttpBody::Stream => "<stream>".to_owned(),
         };
